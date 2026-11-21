@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Libray – Shared library mockup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: Inter, "Segoe UI", sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    mark { background: #fde68a; color: inherit; border-radius: 2px; }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900">
+
+  <!-- Mockup review switcher (not part of the page) -->
+  <div class="border-b border-dashed border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+    <strong>Mockup review:</strong>
+    <button data-state="library" class="state-btn ml-2 rounded bg-white px-2 py-1 font-medium shadow-sm">Shared library</button>
+    <button data-state="empty" class="state-btn ml-1 rounded bg-white px-2 py-1 font-medium shadow-sm">No results</button>
+    <button data-state="invalid" class="state-btn ml-1 rounded bg-white px-2 py-1 font-medium shadow-sm">Invalid link</button>
+    <button data-state="account" class="state-btn ml-1 rounded bg-white px-2 py-1 font-medium shadow-sm">Account: share panel</button>
+  </div>
+
+  <!-- ============ STATE: SHARED LIBRARY ============ -->
+  <div id="state-library" class="state">
+    <header class="border-b border-slate-200 bg-white">
+      <div class="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 sm:px-6">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Personal library</p>
+          <h1 class="mt-1 text-2xl font-bold tracking-tight">Library of <span class="text-indigo-600">douilles</span></h1>
+        </div>
+        <span class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600">👁 Read-only</span>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-4xl px-4 pb-16 sm:px-6">
+      <div class="sticky top-0 z-20 -mx-4 border-b border-slate-200 bg-slate-50/90 px-4 pb-3 pt-4 backdrop-blur sm:-mx-6 sm:px-6">
+        <div class="relative">
+          <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="search" type="search" placeholder="Search title, author, type or ISBN…  ( / )"
+                 class="w-full rounded-full border border-slate-300 bg-white py-2.5 pl-10 pr-24 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+          <span id="count" class="absolute right-4 top-1/2 -translate-y-1/2 text-xs tabular-nums text-slate-500"></span>
+        </div>
+        <div role="group" aria-label="Filter by type" class="mt-2 flex flex-wrap gap-1.5">
+          <button type="button" data-kind="all" aria-pressed="true" class="kind-btn rounded-full border border-slate-900 bg-slate-900 px-3 py-1 text-xs font-medium text-white">All</button>
+          <button type="button" data-kind="Book" aria-pressed="false" class="kind-btn rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Book</button>
+          <button type="button" data-kind="BD" aria-pressed="false" class="kind-btn rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">BD</button>
+          <button type="button" data-kind="Manga" aria-pressed="false" class="kind-btn rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Manga</button>
+        </div>
+      </div>
+
+      <div class="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table class="w-full text-left text-sm">
+          <thead class="hidden border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:table-header-group">
+            <tr>
+              <th class="px-4 py-2.5">Title</th>
+              <th class="px-4 py-2.5">Type</th>
+              <th class="px-4 py-2.5">Author</th>
+              <th class="px-4 py-2.5">ISBN</th>
+            </tr>
+          </thead>
+          <tbody id="rows" class="divide-y divide-slate-100"></tbody>
+        </table>
+        <p id="none" class="hidden px-4 py-12 text-center text-sm text-slate-500">No book matches your search.</p>
+      </div>
+      <p class="mt-6 text-center text-xs text-slate-400">Libray · shared read-only view</p>
+    </main>
+  </div>
+
+  <!-- ============ STATE: INVALID LINK ============ -->
+  <div id="state-invalid" class="state hidden">
+    <main class="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-6 text-center">
+      <p class="text-5xl">🔒</p>
+      <h1 class="mt-4 text-xl font-bold">This link is invalid or has been disabled.</h1>
+      <p class="mt-2 text-sm text-slate-500">Ask the owner of the library for a new link.</p>
+    </main>
+  </div>
+
+  <!-- ============ STATE: ACCOUNT PANEL (owner side, for review) ============ -->
+  <div id="state-account" class="state hidden">
+    <main class="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+      <section class="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h3 class="text-lg font-semibold">Share my library</h3>
+        <p class="mt-1 text-sm text-slate-500">Anyone with the link can view your titles, authors and ISBNs. They cannot change anything.</p>
+
+        <div class="mt-4 grid gap-4 border-t border-slate-100 pt-5 md:grid-cols-[1fr_1.4fr]">
+          <div>
+            <p class="font-medium">Shared link</p>
+            <p class="mt-1 text-sm text-slate-500">Off by default. Turn it on to get a link.</p>
+          </div>
+          <div class="space-y-3">
+            <div class="flex items-center gap-2">
+              <input readonly value="https://douilles.github.io/libray-app/?share=7f3c…e91a" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs" />
+              <button class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">Copy</button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">Regenerate link</button>
+              <button class="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50">Disable sharing</button>
+            </div>
+            <p class="text-xs text-slate-500">Regenerating breaks the current link immediately.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+<script>
+  const BOOKS = [
+    { title: "Vagabond Vol.7", kind: "Manga", author: "Takehiko Inoue", isbn: "9782351420616", wish: false },
+    { title: "Astérix – T. 12 Le Grand Fossé", kind: "BD", author: "Goscinny, Uderzo", isbn: "9782012101982", wish: false },
+    { title: "Berserk Vol.3", kind: "Manga", author: "Kentaro Miura", isbn: "9781593070120", wish: false },
+    { title: "Dune", kind: "Book", author: "Frank Herbert", isbn: "9782266320481", wish: false },
+    { title: "Blacksad – Âme rouge", kind: "BD", author: "Juanjo Guarnido, Juan Díaz Canales", isbn: "9782505004509", wish: true },
+    { title: "Le Bâtard de Kosigan", kind: "Book", author: "Pierre Pevel", isbn: "9782070448363", wish: false },
+    { title: "Sandman T.1 Préludes et nocturnes", kind: "BD", author: "Neil Gaiman", isbn: "9782871295216", wish: false },
+    { title: "Kujô no Taizai Vol.2", kind: "Manga", author: "Kohei Horikoshi", isbn: "9782889213117", wish: false },
+    { title: "Ésope", kind: "BD", author: "Florence Dupré la Tour", isbn: "9782203194513", wish: true },
+    { title: "L'Arabe du futur T.2", kind: "BD", author: "Riad Sattouf", isbn: "9782849531447", wish: false },
+    { title: "Monster Vol.4", kind: "Manga", author: "Naoki Urasawa", isbn: "9782884743234", wish: false },
+    { title: "The Hobbit", kind: "Book", author: "J.R.R. Tolkien", isbn: "9780261102217", wish: false },
+    { title: "Watchmen", kind: "BD", author: "Alan Moore, Dave Gibbons", isbn: "9782871291225", wish: false },
+    { title: "Le Petit Prince", kind: "Book", author: "Antoine de Saint-Exupéry", isbn: "9782070612758", wish: false },
+    { title: "Naruto Vol.1", kind: "Manga", author: "Masashi Kishimoto", isbn: "9782871290549", wish: false },
+    { title: "Les Misérables", kind: "Book", author: "Victor Hugo", isbn: "9782253096337", wish: true },
+    { title: "Yotsuba&! Vol.5", kind: "Manga", author: "Kiyohiko Azuma", isbn: "9782845997150", wish: false },
+    { title: "1984", kind: "Book", author: "George Orwell", isbn: "9782070368228", wish: false },
+    { title: "Akira T.3", kind: "Manga", author: "Katsuhiro Otomo", isbn: "9782871292048", wish: false },
+    { title: "Le Chat du rabbin T.4", kind: "BD", author: "Joann Sfar", isbn: "9782844146046", wish: false },
+    { title: "Dragon Ball Vol.1", kind: "Manga", author: "Akira Toriyama", isbn: "9782871291775", wish: false },
+    { title: "Fahrenheit 451", kind: "Book", author: "Ray Bradbury", isbn: "9782070415603", wish: false },
+    { title: "Les Cités obscures – La Fièvre d'Urbicande", kind: "BD", author: "Benoît Peeters, François Schuiten", isbn: "9782800124127", wish: false },
+    { title: "Opération Shine", kind: "BD", author: "Ludovic Debeurme", isbn: "9782207259410", wish: false },
+    { title: "Parasyte Vol.1", kind: "Manga", author: "Hitoshi Iwaaki", isbn: "9782844598203", wish: false },
+    { title: "Mon voisin Totoro", kind: "Book", author: "Hayao Miyazaki", isbn: "9782871290365", wish: false },
+  ];
+
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fold = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const digits = (s) => s.replace(/[\s-]/g, "");
+
+  function highlight(text, q) {
+    if (!q) return esc(text);
+    const i = fold(text).indexOf(fold(q));
+    if (i < 0) return esc(text);
+    return esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + q.length)) + "</mark>" + esc(text.slice(i + q.length));
+  }
+
+  const KIND_STYLE = {
+    Book: "bg-sky-100 text-sky-800",
+    BD: "bg-emerald-100 text-emerald-800",
+    Manga: "bg-rose-100 text-rose-800",
+  };
+
+  let kindFilter = "all";
+  document.querySelectorAll(".kind-btn").forEach((btn) => btn.addEventListener("click", () => {
+    kindFilter = btn.dataset.kind;
+    document.querySelectorAll(".kind-btn").forEach((b) => {
+      const on = b === btn;
+      b.setAttribute("aria-pressed", String(on));
+      b.className = `kind-btn rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-100"}`;
+    });
+    render();
+  }));
+
+  function matches(b, q) {
+    if (kindFilter !== "all" && b.kind !== kindFilter) return false;
+    if (!q) return true;
+    const f = fold(q);
+    const qDigits = digits(q);
+    return fold(b.title).includes(f) || fold(b.author).includes(f) || fold(b.kind).includes(f) || (qDigits.length > 0 && digits(b.isbn).includes(qDigits));
+  }
+
+  function render() {
+    const q = document.getElementById("search").value.trim();
+    const list = BOOKS.filter((b) => matches(b, q));
+    document.getElementById("rows").innerHTML = list.map((b) => `
+      <tr class="hover:bg-slate-50">
+        <td class="px-4 py-3 align-top sm:w-[42%]">
+          <div class="font-medium text-slate-900">${highlight(b.title, q)}</div>
+          <div class="mt-0.5 text-xs text-slate-500 sm:hidden">${highlight(b.kind, q)} · ${highlight(b.author, q)} · <span class="font-mono">${highlight(b.isbn, q)}</span></div>
+          ${b.wish ? '<span class="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">Wishlist</span>' : ""}
+        </td>
+        <td class="hidden px-4 py-3 align-top sm:table-cell"><span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${KIND_STYLE[b.kind]}">${highlight(b.kind, q)}</span></td>
+        <td class="hidden px-4 py-3 align-top text-slate-600 sm:table-cell">${highlight(b.author, q)}</td>
+        <td class="hidden px-4 py-3 align-top font-mono text-xs text-slate-500 sm:table-cell">${highlight(b.isbn, q)}</td>
+      </tr>`).join("");
+    document.getElementById("none").classList.toggle("hidden", list.length > 0);
+    document.getElementById("count").textContent = `${list.length} / ${BOOKS.length}`;
+  }
+
+  document.getElementById("search").addEventListener("input", render);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); document.getElementById("search").focus(); }
+    if (e.key === "Escape") { document.getElementById("search").value = ""; render(); }
+  });
+
+  function show(state) {
+    const search = document.getElementById("search");
+    if (state === "empty") { state = "library"; search.value = "xyz"; } else if (state === "library") { search.value = ""; }
+    render();
+    document.querySelectorAll(".state").forEach((el) => el.classList.add("hidden"));
+    document.getElementById("state-" + state).classList.remove("hidden");
+    document.querySelectorAll(".state-btn").forEach((b) => b.classList.toggle("ring-2", b.dataset.state === state));
+  }
+  document.querySelectorAll(".state-btn").forEach((b) => b.addEventListener("click", () => show(b.dataset.state)));
+
+  render();
+  show("library");
+</script>
+</body>
+</html>

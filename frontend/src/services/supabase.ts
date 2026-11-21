@@ -220,6 +220,11 @@ export class SupabaseClient {
     return this.authorized(`/rest/v1${path}`, options);
   }
 
+  /* PostgREST function call with the publishable key only (no user session). Used for the public shared library. */
+  publicRpc<T = any>(fn: string, args: Record<string, unknown>): Promise<T> {
+    return this.call(`/rest/v1/rpc/${fn}`, { method: "POST", body: args });
+  }
+
   /* Private objects of the signed-in user: upload (replaces an existing file), short-lived link, removal. */
   async uploadObject(bucket: string, objectPath: string, blob: Blob) {
     await this.authorized(`/storage/v1/object/${bucket}/${objectPath}`, { method: "POST", body: blob, headers: { "x-upsert": "true" } });

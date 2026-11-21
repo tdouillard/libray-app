@@ -11,6 +11,7 @@ import { useLanguageSync } from "./auth/useLanguage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { SharedLibraryPage } from "./pages/SharedLibraryPage";
 
 const queryClient = new QueryClient();
 
@@ -32,12 +33,18 @@ const navItems = [
 ] as const;
 
 export function App() {
+  // "?share=<token>" opens the public read-only viewer: no sign-in, no app navigation.
+  const shareToken = new URLSearchParams(window.location.search).get("share");
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
-        <AuthProvider>
-          <AuthGate />
-        </AuthProvider>
+        {shareToken ? (
+          <SharedLibraryPage token={shareToken} />
+        ) : (
+          <AuthProvider>
+            <AuthGate />
+          </AuthProvider>
+        )}
       </I18nProvider>
     </QueryClientProvider>
   );

@@ -153,3 +153,56 @@ create policy "scan_logs: admin delete" on public.scan_logs for delete to authen
 
 revoke all on public.scan_logs from anon;
 grant select, insert, delete on public.scan_logs to authenticated;
+
+-- Shared library: a read-only link anyone can open with an unguessable token (244 random bits).
+-- One link per user. The owner manages it with the functions below; anonymous visitors can only call shared_library().
+create table if not exists public.library_shares (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  token text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table public.library_shares enable row level security;
+drop policy if exists "library_shares: owner" on public.library_shares;
+create policy "library_shares: owner" on public.library_shares for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+revoke all on public.library_shares from anon;
+grant select, delete on public.library_shares to authenticated;
+
+-- Creates the caller's link, or keeps the current one. regenerate = true breaks the old link at once.
+create or replace function public.set_library_share(regenerate boolean default false)
+returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := (select auth.uid());
+  fresh text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  result text;
+begin
+  if uid is null then raise exception 'not_signed_in'; end if;
+  insert into public.library_shares as s (user_id, token) values (uid, fresh)
+  on conflict (user_id) do update set token = case when regenerate then excluded.token else s.token end
+  returning s.token into result;
+  return result;
+end $$;
+revoke all on function public.set_library_share(boolean) from public, anon;
+grant execute on function public.set_library_share(boolean) to authenticated;
+
+-- Everything a visitor sees: the owner's username and every book (wishlist included).
+-- Only title, author, ISBN, kind, volume and status are returned: no rating, notes, cover, description or tags.
+-- An unknown or disabled token returns null.
+create or replace function public.shared_library(share_token text)
+returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'owner', coalesce(nullif(u.raw_user_meta_data ->> 'username', ''), ''),
+    'books', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'title', b.title, 'author', b.author, 'isbn', b.isbn,
+               'kind', b.kind, 'volume', b.volume, 'status', b.status)
+             order by b.author, b.title)
+      from public.books b where b.user_id = s.user_id), '[]'::jsonb))
+  from public.library_shares s
+  join auth.users u on u.id = s.user_id
+  where s.token = share_token
+$$;
+revoke all on function public.shared_library(text) from public;
+grant execute on function public.shared_library(text) to anon, authenticated;

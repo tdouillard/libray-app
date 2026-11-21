@@ -17,6 +17,13 @@ const auth = {
 };
 
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => auth }));
+vi.mock("../services/sharing", () => ({
+  getMyShare: vi.fn().mockResolvedValue(null),
+  enableShare: vi.fn(),
+  regenerateShare: vi.fn(),
+  disableShare: vi.fn(),
+  shareUrl: (token: string) => `https://example.test/?share=${token}`,
+}));
 
 beforeEach(() => {
   for (const v of Object.values(auth)) if (typeof v === "function") (v as ReturnType<typeof vi.fn>).mockReset();

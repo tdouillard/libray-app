@@ -4,6 +4,7 @@ import { useChangeLanguage } from "../auth/useLanguage";
 import { Avatar, AVATAR_CHANGED } from "../components/Avatar";
 import { useI18n } from "../i18n/I18nContext";
 import { avatarProblem, toAvatarBlob } from "../services/avatar";
+import { disableShare, enableShare, getMyShare, regenerateShare, shareUrl } from "../services/sharing";
 
 interface Status {
   ok: string;
@@ -344,6 +345,77 @@ function DangerSection() {
   );
 }
 
+function SharingSection() {
+  const { t } = useI18n();
+  const [token, setToken] = useState<string | null | undefined>(undefined);
+  const { state, run } = useAction();
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getMyShare()
+      .then((value) => !cancelled && setToken(value))
+      .catch(() => !cancelled && setToken(null));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function enable() {
+    await run(async () => setToken(await enableShare()), t("account.shareEnabled"));
+  }
+
+  async function regenerate() {
+    if (!window.confirm(t("account.shareRegenerateConfirm"))) return;
+    await run(async () => setToken(await regenerateShare()), t("account.shareRegenerated"));
+  }
+
+  async function disable() {
+    await run(async () => {
+      await disableShare();
+      setToken(null);
+    }, t("account.shareDisabled"));
+  }
+
+  async function copy() {
+    if (!token) return;
+    await navigator.clipboard.writeText(shareUrl(token));
+    setCopied(true);
+  }
+
+  const link = token ? shareUrl(token) : "";
+
+  return (
+    <Panel title={t("account.shareTitle")} hint={t("account.shareHint")}>
+      <Setting title={t("account.shareLinkLabel")} hint={token ? t("account.shareHintOn") : t("account.shareOff")}>
+        {token === undefined ? null : token === null ? (
+          <button type="button" onClick={() => void enable()} disabled={state.busy} className={primaryClass}>
+            {t("account.shareEnable")}
+          </button>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <input readOnly aria-label={t("account.shareLinkLabel")} value={link} onFocus={(e) => e.currentTarget.select()} className={`${inputClass} mt-0 font-mono text-xs`} />
+              <button type="button" onClick={() => void copy()} className={buttonClass}>
+                {copied ? t("account.shareCopied") : t("account.shareCopy")}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void regenerate()} disabled={state.busy} className={buttonClass}>
+                {t("account.shareRegenerate")}
+              </button>
+              <button type="button" onClick={() => void disable()} disabled={state.busy} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
+                {t("account.shareDisable")}
+              </button>
+            </div>
+          </div>
+        )}
+        <Feedback state={state} />
+      </Setting>
+    </Panel>
+  );
+}
+
 export function AccountPage() {
   const { displayName } = useAuth();
   const { t } = useI18n();
@@ -366,6 +438,8 @@ export function AccountPage() {
         <PasswordSetting />
         <SessionsSetting />
       </Panel>
+
+      <SharingSection />
 
       <PreferencesSection />
 
