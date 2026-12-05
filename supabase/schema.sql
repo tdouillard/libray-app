@@ -206,3 +206,20 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.shared_library(text) from public;
 grant execute on function public.shared_library(text) to anon, authenticated;
+
+-- Keep-alive: free Supabase projects pause after 7 days without activity.
+-- .github/workflows/keepalive.yml calls this every 2 days with the publishable key. It only updates one row.
+create table if not exists public.keepalive (
+  id int primary key default 1 check (id = 1),
+  pinged_at timestamptz not null default now()
+);
+insert into public.keepalive (id) values (1) on conflict (id) do nothing;
+alter table public.keepalive enable row level security;
+revoke all on public.keepalive from anon, authenticated;
+
+create or replace function public.keepalive() returns timestamptz
+language sql volatile security definer set search_path = '' as $$
+  update public.keepalive set pinged_at = now() where id = 1 returning pinged_at
+$$;
+revoke all on function public.keepalive() from public;
+grant execute on function public.keepalive() to anon, authenticated;
