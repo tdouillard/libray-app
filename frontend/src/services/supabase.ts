@@ -5,6 +5,19 @@ import { t, type MessageKey } from "../i18n";
 import { appAccessOf, type AppAccess } from "./appAccess";
 
 const SESSION_KEY = "libray.session";
+
+/* True when the token's issuer is this project's Auth server (iss = "<project url>/auth/v1").
+   A token that can't be decoded is kept (the server stays the judge). */
+export function issuedBy(accessToken: string | undefined, projectUrl: string): boolean {
+  if (!accessToken) return false;
+  try {
+    const part = accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const iss = JSON.parse(atob(part.padEnd(part.length + ((4 - (part.length % 4)) % 4), "=")))?.iss;
+    return typeof iss !== "string" || iss.replace(/\/+$/, "").startsWith(projectUrl.replace(/\/+$/, ""));
+  } catch {
+    return true;
+  }
+}
 const EXPIRY_SKEW_SECONDS = 60;
 
 export interface SupabaseUser {
@@ -108,11 +121,19 @@ export class SupabaseClient {
   }
 
   private readSession(): Session | null {
+    let session: Session | null;
     try {
-      return JSON.parse(this.storage?.getItem(SESSION_KEY) ?? "null") || null;
+      session = JSON.parse(this.storage?.getItem(SESSION_KEY) ?? "null") || null;
     } catch {
       return null;
     }
+    // A session saved for another Supabase project (e.g. before the move to the shared project) can never
+    // work here: its token is rejected and its refresh token is unknown. Drop it so the user signs in again.
+    if (session && !issuedBy(session.access_token, this.url)) {
+      this.storage?.removeItem(SESSION_KEY);
+      return null;
+    }
+    return session;
   }
 
   private writeSession(session: Session | null) {
