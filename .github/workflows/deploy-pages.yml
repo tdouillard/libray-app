@@ -36,6 +36,8 @@ jobs:
           # Public values (URL + publishable key) of libray-app's Supabase project.
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          # Public client id of this app's OAuth client on the hub. Empty = password sign-in only.
+          VITE_OAUTH_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
 
       - name: Add SPA fallback
         run: cp frontend/dist/index.html frontend/dist/404.html

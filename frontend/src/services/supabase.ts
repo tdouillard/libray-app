@@ -3,6 +3,18 @@
 
 import { t, type MessageKey } from "../i18n";
 import { appAccessOf, type AppAccess } from "./appAccess";
+import { base64urlDecode } from "./base64url";
+import {
+  OAUTH_CLIENT_ID,
+  OAUTH_STORAGE_KEY,
+  OAuthError,
+  authorizeUrl,
+  callbackRedirectUri,
+  challengeFor,
+  createVerifier,
+  randomBase64url,
+  safeReturnTo,
+} from "./oauth";
 
 const SESSION_KEY = "libray.session";
 
@@ -11,8 +23,7 @@ const SESSION_KEY = "libray.session";
 export function issuedBy(accessToken: string | undefined, projectUrl: string): boolean {
   if (!accessToken) return false;
   try {
-    const part = accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const iss = JSON.parse(atob(part.padEnd(part.length + ((4 - (part.length % 4)) % 4), "=")))?.iss;
+    const iss = JSON.parse(new TextDecoder().decode(base64urlDecode(accessToken.split(".")[1])))?.iss;
     return typeof iss !== "string" || iss.replace(/\/+$/, "").startsWith(projectUrl.replace(/\/+$/, ""));
   } catch {
     return true;
@@ -32,6 +43,8 @@ interface Session {
   refresh_token: string;
   expires_at: number;
   user: SupabaseUser;
+  /* "oauth" when the session came from the hub: refreshed at the OAuth token endpoint with the client id. */
+  via?: "oauth";
 }
 
 export class ApiError extends Error {
@@ -83,6 +96,14 @@ export interface SupabaseOptions {
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   fetchFn?: typeof fetch;
   now?: () => number;
+  /* Public client id of this app's OAuth client on the hub. Empty = no single sign-on. */
+  oauthClientId?: string;
+  /* Holds the sign-in in progress (verifier, state, return path) until the callback. */
+  oauthStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+  /* Origin of this app (redirect_uri = origin + /auth/callback). */
+  origin?: string;
+  /* Leaves the page for the authorize URL (default: a full navigation). */
+  redirect?: (url: string) => void;
 }
 
 interface CallOptions {
@@ -90,6 +111,8 @@ interface CallOptions {
   body?: unknown;
   token?: string;
   headers?: Record<string, string>;
+  /* Sent as an application/x-www-form-urlencoded body (OAuth token endpoint) instead of JSON. */
+  form?: Record<string, string>;
 }
 
 export class SupabaseClient {
@@ -100,15 +123,43 @@ export class SupabaseClient {
   private fetchFn: typeof fetch;
   private now: () => number;
   private session: Session | null;
+  private oauthClientId: string;
+  private oauthStorage: SupabaseOptions["oauthStorage"];
+  private origin: string;
+  private redirect: (url: string) => void;
+  private listeners = new Set<() => void>();
 
-  constructor({ url, key, schema = APP_SCHEMA, storage = globalThis.localStorage, fetchFn = (...a) => globalThis.fetch(...a), now = Date.now }: SupabaseOptions) {
+  constructor({
+    url,
+    key,
+    schema = APP_SCHEMA,
+    storage = globalThis.localStorage,
+    fetchFn = (...a) => globalThis.fetch(...a),
+    now = Date.now,
+    oauthClientId = "",
+    oauthStorage = globalThis.sessionStorage,
+    origin = globalThis.location?.origin ?? "",
+    redirect = (target) => globalThis.location.assign(target),
+  }: SupabaseOptions) {
     this.url = url.replace(/\/$/, "");
     this.key = key;
     this.schema = schema;
     this.storage = storage;
     this.fetchFn = fetchFn;
     this.now = now;
+    this.oauthClientId = oauthClientId;
+    this.oauthStorage = oauthStorage;
+    this.origin = origin;
+    this.redirect = redirect;
     this.session = this.readSession();
+  }
+
+  /* Calls `listener` after every change of the stored session: sign-in, token refresh, sign-out. */
+  onSessionChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   get user(): SupabaseUser | null {
@@ -138,12 +189,14 @@ export class SupabaseClient {
 
   private writeSession(session: Session | null) {
     this.session = session;
-    if (!this.storage) return;
-    if (session) this.storage.setItem(SESSION_KEY, JSON.stringify(session));
-    else this.storage.removeItem(SESSION_KEY);
+    if (this.storage) {
+      if (session) this.storage.setItem(SESSION_KEY, JSON.stringify(session));
+      else this.storage.removeItem(SESSION_KEY);
+    }
+    for (const listener of this.listeners) listener();
   }
 
-  private async call(path: string, { method = "GET", body, token, headers = {} }: CallOptions = {}) {
+  private async call(path: string, { method = "GET", body, token, headers = {}, form }: CallOptions = {}) {
     let res: Response;
     const raw = body instanceof Blob;
     try {
@@ -151,11 +204,11 @@ export class SupabaseClient {
         method,
         headers: {
           apikey: this.key,
-          "Content-Type": raw ? (body as Blob).type : "application/json",
+          "Content-Type": form ? "application/x-www-form-urlencoded" : raw ? (body as Blob).type : "application/json",
           Authorization: "Bearer " + (token || this.key),
           ...headers,
         },
-        body: body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body),
+        body: form ? new URLSearchParams(form).toString() : body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body),
       });
     } catch {
       throw new ApiError(t("error.network"));
@@ -173,18 +226,81 @@ export class SupabaseClient {
     return data;
   }
 
-  private storeTokens(data: any) {
+  private storeTokens(data: any, { via, user }: { via?: "oauth"; user?: SupabaseUser } = {}) {
     this.writeSession({
       access_token: data.access_token,
       refresh_token: data.refresh_token,
       expires_at: data.expires_at || Math.floor(this.now() / 1000) + (data.expires_in || 3600),
-      user: data.user,
+      user: (data.user ?? user) as SupabaseUser,
+      ...(via ? { via } : {}),
     });
   }
 
   async signIn(email: string, password: string): Promise<SupabaseUser | null> {
     this.storeTokens(await this.call("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password } }));
     return this.user;
+  }
+
+  /* Starts the hub sign-in: keeps a PKCE verifier and a state in sessionStorage, then leaves for the authorize URL.
+     `returnTo` is the in-app path to open once signed in. */
+  async signInWithHub(returnTo = "/"): Promise<void> {
+    if (!this.oauthClientId) throw new OAuthError("failed", "Single sign-on is not configured.");
+    const verifier = createVerifier();
+    const state = randomBase64url(32);
+    const challenge = await challengeFor(verifier);
+    this.oauthStorage?.setItem(OAUTH_STORAGE_KEY, JSON.stringify({ verifier, state, returnTo: safeReturnTo(returnTo) }));
+    this.redirect(
+      authorizeUrl({
+        supabaseUrl: this.url,
+        clientId: this.oauthClientId,
+        redirectUri: callbackRedirectUri(this.origin),
+        state,
+        challenge,
+      })
+    );
+  }
+
+  /* Second half of the hub sign-in, on /auth/callback. Checks `state`, then exchanges the one-time code with the
+     verifier and stores the session (marked "oauth"). Returns the in-app path to open. The saved sign-in is
+     removed first, so a callback can be used once. */
+  async completeOAuthSignIn(search: string): Promise<string> {
+    const pending = this.takePendingOAuth();
+    const params = new URLSearchParams(String(search || "").replace(/^\?/, ""));
+    const state = params.get("state");
+    if (!pending || !state || state !== pending.state) throw new OAuthError("state", "State mismatch.");
+    const error = params.get("error");
+    if (error === "access_denied") throw new OAuthError("access_denied", "Access denied.");
+    const code = params.get("code");
+    if (error || !code) throw new OAuthError("failed", params.get("error_description") || error || "No code returned.");
+
+    const data = await this.call("/auth/v1/oauth/token", {
+      method: "POST",
+      form: {
+        grant_type: "authorization_code",
+        code,
+        client_id: this.oauthClientId,
+        redirect_uri: callbackRedirectUri(this.origin),
+        code_verifier: pending.verifier,
+      },
+    });
+    const user: SupabaseUser = data.user ?? (await this.call("/auth/v1/user", { token: data.access_token }));
+    this.storeTokens(data, { via: "oauth", user });
+    return pending.returnTo;
+  }
+
+  private takePendingOAuth(): { verifier: string; state: string; returnTo: string } | null {
+    const raw = this.oauthStorage?.getItem(OAUTH_STORAGE_KEY) ?? null;
+    this.oauthStorage?.removeItem(OAUTH_STORAGE_KEY);
+    if (!raw) return null;
+    try {
+      const saved = JSON.parse(raw);
+      if (typeof saved?.verifier === "string" && typeof saved?.state === "string") {
+        return { verifier: saved.verifier, state: saved.state, returnTo: safeReturnTo(saved.returnTo) };
+      }
+    } catch {
+      /* unreadable: treated as no sign-in in progress */
+    }
+    return null;
   }
 
   async signOut() {
@@ -198,10 +314,18 @@ export class SupabaseClient {
   }
 
   private async refresh() {
-    const refreshToken = this.session?.refresh_token;
-    if (!refreshToken) throw new ApiError(t("error.sessionExpired"), 401);
+    const session = this.session;
+    const refreshToken = session?.refresh_token;
+    if (!session || !refreshToken) throw new ApiError(t("error.sessionExpired"), 401);
+    const viaOAuth = session.via === "oauth";
     try {
-      this.storeTokens(await this.call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: refreshToken } }));
+      const data = viaOAuth
+        ? await this.call("/auth/v1/oauth/token", {
+            method: "POST",
+            form: { grant_type: "refresh_token", refresh_token: refreshToken, client_id: this.oauthClientId },
+          })
+        : await this.call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: refreshToken } });
+      this.storeTokens(data, { via: viaOAuth ? "oauth" : undefined, user: session.user });
     } catch (e) {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) this.writeSession(null);
       throw e;
@@ -299,4 +423,4 @@ const key = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
 export const isSupabaseConfigured = Boolean(url && key);
 
 /* Shared instance. Without configuration it points nowhere and every call fails with a network error. */
-export const supabase = new SupabaseClient({ url: url || "http://localhost:0", key: key || "" });
+export const supabase = new SupabaseClient({ url: url || "http://localhost:0", key: key || "", oauthClientId: OAUTH_CLIENT_ID });
