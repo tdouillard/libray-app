@@ -40,8 +40,9 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
-    # Secrets live in this environment; restrict its deployment branch to dev in repo settings.
-    environment: db-production
+    # Secrets live in this environment (they now point at the shared project A, the same values as the platform's core-db);
+    # restrict its deployment branch to dev in repo settings.
+    environment: core-db
     timeout-minutes: 10
     permissions:
       contents: read
@@ -50,6 +51,7 @@ jobs:
       SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
       SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

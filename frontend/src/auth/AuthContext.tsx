@@ -1,12 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase, type SupabaseUser } from "../services/supabase";
 import { avatarPath } from "../services/avatar";
-import { fetchIsAdmin } from "../services/scanLogs";
+import { hasApp, isAppAdmin, type AppAccess } from "../services/appAccess";
 
 interface AuthValue {
   user: SupabaseUser | null;
   ready: boolean;
-  /* Listed in public.admins: unlocks the scan diagnostics. Only a convenience, the database enforces access. */
+  /* Roles per app from the access token (`app_access`), {} when signed out. */
+  appAccess: AppAccess;
+  /* Signed in, and the token lists the library app: otherwise the no-access page is shown. */
+  hasAccess: boolean;
+  /* app_access.library = "admin": unlocks the scan diagnostics. Only a convenience, the database enforces access. */
   isAdmin: boolean;
   /* True while the user arrived from a password reset email and still has to choose a new password. */
   recovering: boolean;
@@ -41,17 +45,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SupabaseUser | null>(null);
   const [ready, setReady] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  const userId = user?.id;
-  useEffect(() => {
-    let cancelled = false;
-    setIsAdmin(false);
-    if (userId) void fetchIsAdmin().then((admin) => !cancelled && setIsAdmin(admin));
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /* Removes the photo, then the account itself (server-side checks in delete_my_account). */
   const deleteAccount = useCallback(async () => {
     await supabase.removeObject("avatars", avatarPath(supabase.user!.id)).catch(() => {});
-    await supabase.rest("/rpc/delete_my_account", { method: "POST", body: {} });
+    await supabase.rest("/rpc/delete_my_account", { method: "POST", body: {}, schema: "public" });
     supabase.forgetSession();
     setUser(null);
   }, []);
@@ -151,12 +144,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const displayName = user?.user_metadata?.username || (user?.email || "").split("@")[0];
     const parts = displayName.split(/[._\-+\s]+/).filter(Boolean);
     const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : displayName.slice(0, 2) || "?").toUpperCase();
+    // The token is read again whenever the user object changes (sign-in, profile update, page load).
+    const appAccess = user ? supabase.appAccess : {};
     return {
-      user, ready, isAdmin, recovering, displayName, initials,
+      user, ready, appAccess, hasAccess: hasApp(appAccess), isAdmin: isAppAdmin(appAccess), recovering, displayName, initials,
       signIn, signOut, saveProfile, saveLanguage, requestEmailCode, changeEmail, sendResetLink, completeRecovery, skipRecovery,
       signOutOthers, uploadAvatar, removeAvatar, avatarUrl, deleteAccount,
     };
-  }, [user, ready, isAdmin, recovering, signIn, signOut, saveProfile, saveLanguage, requestEmailCode, changeEmail, sendResetLink, completeRecovery, skipRecovery,
+  }, [user, ready, recovering, signIn, signOut, saveProfile, saveLanguage, requestEmailCode, changeEmail, sendResetLink, completeRecovery, skipRecovery,
       signOutOthers, uploadAvatar, removeAvatar, avatarUrl, deleteAccount]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

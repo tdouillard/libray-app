@@ -10,18 +10,20 @@ import { I18nProvider, useI18n } from "./i18n/I18nContext";
 import { useLanguageSync } from "./auth/useLanguage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
+import { NoAccessPage } from "./pages/NoAccessPage";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { SharedLibraryPage } from "./pages/SharedLibraryPage";
 
 const queryClient = new QueryClient();
 
-function AuthGate() {
-  const { user, ready, recovering } = useAuth();
+export function AuthGate() {
+  const { user, ready, recovering, hasAccess } = useAuth();
   useLanguageSync();
 
   if (!ready) return null;
   if (!user) return <LoginPage />;
   if (recovering) return <ResetPasswordPage />;
+  if (!hasAccess) return <NoAccessPage />;
 
   return <Shell />;
 }

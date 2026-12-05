@@ -182,7 +182,10 @@ const de: Dictionary = {
   "admin.delete": "Löschen",
   "admin.clearAll": "Gesamtes Protokoll leeren",
   "admin.confirmClear": "Alle Einträge des Scan-Protokolls löschen?",
-  "admin.count": "{count} Einträge",
+  "admin.count": "{count} Einträge",
+  "noAccess.title": "Kein Zugriff auf die Bibliothek",
+  "noAccess.text": "Sie sind angemeldet, aber dieses Konto hat keinen Zugriff auf die Bibliotheks-App. Bitten Sie einen Administrator um Zugriff. Wenn der Zugriff gerade erst erteilt wurde, melden Sie sich ab und wieder an.",
+  "noAccess.signOut": "⎋ Abmelden",
 };
 
 export default de;

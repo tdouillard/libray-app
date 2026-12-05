@@ -182,7 +182,10 @@ const fr: Dictionary = {
   "admin.delete": "Supprimer",
   "admin.clearAll": "Vider tout le journal",
   "admin.confirmClear": "Supprimer toutes les entrées du journal des scans ?",
-  "admin.count": "{count} entrées",
+  "admin.count": "{count} entrées",
+  "noAccess.title": "Aucun accès à la Bibliothèque",
+  "noAccess.text": "Vous êtes connecté, mais ce compte n’a pas accès à l’application Bibliothèque. Demandez à un administrateur de vous donner accès. Si l’accès vient d’être accordé, déconnectez-vous puis reconnectez-vous.",
+  "noAccess.signOut": "⎋ Se déconnecter",
 };
 
 export default fr;

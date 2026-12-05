@@ -2,6 +2,7 @@
    Same approach as the expense-split project (but against libray-app's own Supabase project). */
 
 import { t, type MessageKey } from "../i18n";
+import { appAccessOf, type AppAccess } from "./appAccess";
 
 const SESSION_KEY = "libray.session";
 const EXPIRY_SKEW_SECONDS = 60;
@@ -29,6 +30,16 @@ export class ApiError extends Error {
   }
 }
 
+/* Schema of this app's tables in the shared Supabase project. */
+export const APP_SCHEMA = "library";
+
+/* PostgREST picks the schema from Accept-Profile (reads) or Content-Profile (writes and RPC calls).
+   No schema = no header (auth and storage calls have none). */
+export function profileHeaders(method: string, schema?: string | null): Record<string, string> {
+  if (!schema) return {};
+  return method === "GET" || method === "HEAD" ? { "Accept-Profile": schema } : { "Content-Profile": schema };
+}
+
 /* Maps Supabase error codes to message keys (see the i18n dictionaries). */
 const KNOWN_ERRORS: Record<string, MessageKey> = {
   invalid_credentials: "error.invalid_credentials",
@@ -54,6 +65,8 @@ function messageOf(data: any, status: number): string {
 export interface SupabaseOptions {
   url: string;
   key: string;
+  /* Database schema of this app's tables (default "library"). PostgREST calls only. */
+  schema?: string;
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   fetchFn?: typeof fetch;
   now?: () => number;
@@ -69,14 +82,16 @@ interface CallOptions {
 export class SupabaseClient {
   private url: string;
   private key: string;
+  private schema: string;
   private storage: SupabaseOptions["storage"];
   private fetchFn: typeof fetch;
   private now: () => number;
   private session: Session | null;
 
-  constructor({ url, key, storage = globalThis.localStorage, fetchFn = (...a) => globalThis.fetch(...a), now = Date.now }: SupabaseOptions) {
+  constructor({ url, key, schema = APP_SCHEMA, storage = globalThis.localStorage, fetchFn = (...a) => globalThis.fetch(...a), now = Date.now }: SupabaseOptions) {
     this.url = url.replace(/\/$/, "");
     this.key = key;
+    this.schema = schema;
     this.storage = storage;
     this.fetchFn = fetchFn;
     this.now = now;
@@ -85,6 +100,11 @@ export class SupabaseClient {
 
   get user(): SupabaseUser | null {
     return this.session?.user ?? null;
+  }
+
+  /* Roles per app from the access token ({} when signed out). Read from the token, so it follows each refresh. */
+  get appAccess(): AppAccess {
+    return appAccessOf(this.session?.access_token);
   }
 
   private readSession(): Session | null {
@@ -215,14 +235,16 @@ export class SupabaseClient {
     await this.call("/auth/v1/reauthenticate", { token: await this.accessToken() });
   }
 
-  /* PostgREST call authenticated as the signed-in user; refreshes the token once on a 401. */
-  rest<T = any>(path: string, options: Omit<CallOptions, "token"> = {}): Promise<T> {
-    return this.authorized(`/rest/v1${path}`, options);
+  /* PostgREST call authenticated as the signed-in user, in this client's schema unless `schema` is given
+     (`profiles` and the platform RPCs live in "public"); refreshes the token once on a 401. */
+  rest<T = any>(path: string, { schema = this.schema, ...options }: Omit<CallOptions, "token"> & { schema?: string | null } = {}): Promise<T> {
+    const method = options.method ?? "GET";
+    return this.authorized(`/rest/v1${path}`, { ...options, headers: { ...profileHeaders(method, schema), ...options.headers } });
   }
 
   /* PostgREST function call with the publishable key only (no user session). Used for the public shared library. */
-  publicRpc<T = any>(fn: string, args: Record<string, unknown>): Promise<T> {
-    return this.call(`/rest/v1/rpc/${fn}`, { method: "POST", body: args });
+  publicRpc<T = any>(fn: string, args: Record<string, unknown>, schema: string | null = this.schema): Promise<T> {
+    return this.call(`/rest/v1/rpc/${fn}`, { method: "POST", body: args, headers: profileHeaders("POST", schema) });
   }
 
   /* Private objects of the signed-in user: upload (replaces an existing file), short-lived link, removal. */

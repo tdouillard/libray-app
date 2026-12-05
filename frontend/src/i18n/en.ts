@@ -182,7 +182,10 @@ const en = {
   "admin.delete": "Delete",
   "admin.clearAll": "Clear the whole log",
   "admin.confirmClear": "Delete every entry of the scan log?",
-  "admin.count": "{count} entries",
+  "admin.count": "{count} entries",
+  "noAccess.title": "No access to Library",
+  "noAccess.text": "You are signed in, but this account has no access to the Library app. Ask an administrator to grant it. If you were just given access, sign out and sign in again.",
+  "noAccess.signOut": "⎋ Sign out",
 };
 
 export type MessageKey = keyof typeof en;

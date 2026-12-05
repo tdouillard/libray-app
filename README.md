@@ -30,7 +30,7 @@ A personal library manager for books, BD (comics) and manga. Track what you own,
 - **Auth and data**: [Supabase](https://supabase.com) (email/password auth, Postgres with owner-only Row Level Security, storage for avatars). The frontend talks to Supabase directly through a small `fetch` client (`frontend/src/services/supabase.ts`).
 - **Tests**: Vitest and Testing Library
 - **Deployment**: GitHub Pages via GitHub Actions
-- **Legacy**: an Express + Drizzle backend and Docker Compose setup remain in the repo but are no longer used by the frontend (the backend still provides the `db:setup` script).
+- **Legacy**: an Express + Drizzle backend and Docker Compose setup remain in the repo but are no longer used by the frontend (the backend still provides the `db:setup` script). They can be deleted (or `db:setup` moved to a small `scripts/` folder) once the migration is done: see the manual steps in `infra/IMPLEMENTATION.md`.
 - **Package management**: npm workspaces
 
 More detail in [docs/technology-decisions.md](docs/technology-decisions.md).
@@ -55,11 +55,30 @@ libray-app/
 └── .github/workflows/    # deploy-pages.yml (frontend), db.yml (schema)
 ```
 
+## One Supabase project
+
+Libray lives in the **same Supabase project as expense-split** (the "core" or "platform" project), in its own schema:
+
+| Where | What |
+| --- | --- |
+| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `library_shares` (`supabase/schema.sql`). The front-end sends `Accept-Profile` / `Content-Profile: library`; `profiles` and the `delete_my_account` RPC are in `public` and are sent there per call. |
+| schema `ciam` (not exposed) | apps, groups, user rules, domains: who may use which app |
+| `public` | shared `profiles`, `delete_my_account()`, the `avatars` bucket (all platform-owned), `has_app()` / `app_role()` |
+| `public.keepalive` | keep-alive objects for the old project B; harmless in A. `.github/workflows/keepalive.yml` keeps B awake until it is deleted, then remove it |
+
+**Access.** The token carries `app_access` (for example `{"library":"member"}`). Every policy in `library` starts with `public.has_app('library')`, so a user without the `library` app gets empty results, and the app shows a *No access to Library* page. `library.is_admin()` is true for `app_access.library = 'admin'` (the scan log). The old `admins` table is gone. By default every account has `library` (`ciam.apps.default_access = 'allow'`); change it, or add a deny rule for one person, in the Access section of the expense-split Administration tab (platform administrators only). Changes apply at the next token refresh (15 minutes).
+
+**Sharing.** `library.shared_library(token)` stays callable without an account: the share page works signed out.
+
+**Platform prerequisite.** The platform repo (`infra/`) must have applied `ciam.sql`, `shared.sql` and `admin.sql` to project A, enabled the token hook, and *Exposed schemas* must list `library`. `supabase/schema.sql` refuses to run otherwise.
+
+**Moving from the old project.** The old libray-app project (B) is replaced by project A. `infra/scripts/migrate-library.js` copies users (by email; same password), books, collections, scan logs, shares, former admins and avatars. The repository variables `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` switch to project A only at cut-over. Order of operations: see `infra/IMPLEMENTATION.md`.
+
 ## Prerequisites
 
 - Node.js 20+
 - npm 10+
-- A Supabase project (free tier is enough)
+- The shared Supabase project ("project A", free tier). See [One Supabase project](#one-supabase-project) below.
 
 ## Quick Start
 
@@ -83,9 +102,9 @@ libray-app/
    ```bash
    npm run db:setup -w backend
    ```
-   This applies `supabase/schema.sql` (safe to run repeatedly).
+   This applies `supabase/schema.sql` (safe to run repeatedly) to the project the `.env` points at (project A). Set `ADMIN_EMAILS` (comma separated) to give accounts the `library` admin role in the platform access tables.
 
-4. **Create your account** in the Supabase dashboard (Authentication > Users > Add user). The app only offers sign-in, no sign-up.
+4. **Create your account** in the Supabase dashboard (Authentication > Users > Add user). The app only offers sign-in, no sign-up. New accounts get `library` by default.
 
 5. **Add redirect URLs** for password-reset and email-change links in Supabase (Authentication > URL Configuration), for example `http://localhost:5173/` and your GitHub Pages URL.
 
@@ -118,7 +137,7 @@ npm run lint
 
 ## Data Model
 
-All tables belong to the signed-in user and are protected by Row Level Security (see `supabase/schema.sql`).
+All tables are in schema `library`, belong to the signed-in user and are protected by Row Level Security that also requires the `library` app (see `supabase/schema.sql`).
 
 - **books**: `id`, `kind` (Book / BD / Manga), `isbn`, `title`, `author`, `year`, `status` (owned / wishlist / reading / borrowed), `description`, `tags`, `cover`, `rating`, `created_at`
 - **collections**: `id`, `name`, `description`, `accent`, `type` (Default / Series / Author / Theme / Wishlist), `created_at`

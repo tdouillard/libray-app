@@ -42,16 +42,6 @@ export function logScanFailure(entry: { isbn: string; kind: string; reason: Scan
     .catch((error) => console.info("scan log not saved", error));
 }
 
-/* True when the signed-in user is listed in public.admins. Any failure (e.g. table not installed) means "no". */
-export async function fetchIsAdmin(): Promise<boolean> {
-  try {
-    const rows = await supabase.rest<unknown[]>("/admins?select=user_id");
-    return Array.isArray(rows) && rows.length > 0;
-  } catch {
-    return false;
-  }
-}
-
 export async function fetchScanLogs(reason: ScanFailureReason | "all", limit = 300): Promise<ScanLog[]> {
   const filter = reason === "all" ? "" : `&reason=eq.${reason}`;
   return (await supabase.rest<ScanLog[]>(`/scan_logs?select=*&order=created_at.desc&limit=${limit}${filter}`)) ?? [];

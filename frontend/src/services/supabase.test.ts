@@ -112,6 +112,80 @@ describe("SupabaseClient", () => {
   });
 });
 
+const b64url = (value: unknown) => btoa(JSON.stringify(value)).split("+").join("-").split("/").join("_").split("=").join("");
+const tokenWith = (app_access: unknown) => `${b64url({ alg: "HS256" })}.${b64url({ sub: "u1", app_access })}.sig`;
+
+describe("schema headers", () => {
+  const signedIn = async (accessToken = "at") => {
+    const ctx = setup((url) => (url.includes("/auth/v1/token") ? json({ ...tokens, access_token: accessToken }) : json([])));
+    await ctx.client.signIn("me@example.com", "pw");
+    return ctx;
+  };
+  const headersOf = (call: { init: RequestInit }) => call.init.headers as Record<string, string>;
+
+  it("reads library tables with Accept-Profile and writes with Content-Profile", async () => {
+    const { client, calls } = await signedIn();
+    await client.rest("/books?select=*");
+    expect(headersOf(calls.at(-1)!)["Accept-Profile"]).toBe("library");
+    expect(headersOf(calls.at(-1)!)["Content-Profile"]).toBeUndefined();
+
+    for (const method of ["POST", "PATCH", "DELETE"]) {
+      await client.rest("/books", { method, body: {} });
+      expect(headersOf(calls.at(-1)!)["Content-Profile"]).toBe("library");
+      expect(headersOf(calls.at(-1)!)["Accept-Profile"]).toBeUndefined();
+    }
+    await client.rest("/rpc/set_library_share", { method: "POST", body: { regenerate: false } });
+    expect(headersOf(calls.at(-1)!)["Content-Profile"]).toBe("library");
+  });
+
+  it("sends objects of the public schema (profiles, platform RPCs) to public, per call", async () => {
+    const { client, calls } = await signedIn();
+    await client.rest("/profiles?select=id", { schema: "public" });
+    expect(headersOf(calls.at(-1)!)["Accept-Profile"]).toBe("public");
+    await client.rest("/rpc/delete_my_account", { method: "POST", body: {}, schema: "public" });
+    expect(headersOf(calls.at(-1)!)["Content-Profile"]).toBe("public");
+  });
+
+  it("sends no profile header on auth and storage calls", async () => {
+    const { client, calls } = await signedIn();
+    await client.updateUser({ data: { username: "x" } });
+    await client.uploadObject("avatars", "u1/avatar.jpg", new Blob(["x"], { type: "image/jpeg" }));
+    await client.signedUrl("avatars", "u1/avatar.jpg", 60).catch(() => {});
+    for (const call of calls) {
+      expect(headersOf(call)["Accept-Profile"]).toBeUndefined();
+      expect(headersOf(call)["Content-Profile"]).toBeUndefined();
+    }
+    expect(calls.length).toBeGreaterThan(3);
+  });
+
+  it("calls the public shared-library RPC without a session, in the library schema", async () => {
+    const { client, calls } = setup(() => json(null));
+    await client.publicRpc("shared_library", { share_token: "t" });
+    const call = calls[0];
+    expect(call.url).toBe("https://x.supabase.co/rest/v1/rpc/shared_library");
+    expect(headersOf(call)["Content-Profile"]).toBe("library");
+    expect(headersOf(call).Authorization).toBe("Bearer anon");
+  });
+
+  it("a client can be pointed at another schema", async () => {
+    const calls: { init: RequestInit }[] = [];
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      calls.push({ init });
+      return json([]);
+    }) as unknown as typeof fetch;
+    const client = new SupabaseClient({ url: "https://x.supabase.co", key: "k", schema: "other", storage: memoryStorage(), fetchFn });
+    await client.publicRpc("f", {});
+    expect(headersOf(calls[0])["Content-Profile"]).toBe("other");
+  });
+
+  it("exposes app_access from the access token", async () => {
+    const { client } = await signedIn(tokenWith({ library: "admin", expenses: "member" }));
+    expect(client.appAccess).toEqual({ library: "admin", expenses: "member" });
+    client.forgetSession();
+    expect(client.appAccess).toEqual({});
+  });
+});
+
 describe("avatar", () => {
   it("accepts only small JPEG, PNG or WebP files", () => {
     expect(avatarProblem({ type: "image/png", size: 1000 })).toBe("");
