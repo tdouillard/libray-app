@@ -3,14 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const backendRoot = path.join(here, "..", "..");
-const repoRoot = path.join(backendRoot, "..");
+const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const schemaFile = path.join(repoRoot, "supabase", "schema.sql");
 
 /* Minimal .env reader (KEY=value) for the repo-root .env; process env wins. Same variable names as expense-split. */
-function loadEnv(): Record<string, string | undefined> {
-  const out: Record<string, string> = {};
+function loadEnv() {
+  const out = {};
   const file = path.join(repoRoot, ".env");
   if (existsSync(file)) {
     for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
@@ -45,7 +43,7 @@ async function main() {
     console.log("Library schema ready");
 
     // ADMIN_EMAILS (comma separated) lists the accounts that get the admin scan log: a `library` admin rule in the
-    // platform access tables (ciam.user_app_access), replacing the old public.admins. Idempotent.
+    // platform access tables (ciam.user_app_access). Idempotent.
     const emails = (env.ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
     if (emails.length > 0) {
       const { rowCount } = await client.query(

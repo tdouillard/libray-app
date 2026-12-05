@@ -47,15 +47,7 @@ chore: Maintenance tasks
 
 - Functional components only
 - Use hooks for state management
-- Prop types from shared package
 - Keep components under 200 lines
-
-### Backend
-
-- Use async/await
-- Keep functions focused and under 50 lines
-- Use dependency injection
-- Repository pattern for data access
 
 ## Testing
 
@@ -79,11 +71,10 @@ npm run test --workspaces
 
 When modifying the database schema:
 
-1. Update `backend/src/db/schema.ts`
-2. Generate migration: `npm run db:generate -w backend`
-3. Review generated migration file
-4. Test migration locally
-5. Commit migration with schema changes
+1. Edit `supabase/schema.sql` (it must stay idempotent: safe to run repeatedly)
+2. Apply it with `npm run db:setup` (the `db` workflow does the same on merges to `dev`)
+3. Update the frontend services and tests that touch the changed tables
+4. Commit the schema with the code that needs it
 
 ## Release Process
 

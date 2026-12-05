@@ -1,96 +1,41 @@
 # Setup Steps
 
-Follow these steps to get the project running:
+Libray is a static React app that talks to Supabase directly. There is no backend or Docker setup any more
+(the Express backend was removed on 2026-12-05).
 
-## 1. Clone and Install
+## 1. Clone and install
 
 ```bash
 git clone https://github.com/tdouillard/libray-app.git
 cd libray-app
-npm install --workspaces
+npm install
 ```
 
-## 2. Configure Environment
+## 2. Configure the environment
+
+Copy `.env.example` to `.env` at the repo root and fill it in (see [environment.md](environment.md)).
+
+## 3. Database
 
 ```bash
-cd backend
-cp .env.example .env
-# Edit .env if needed
-cd ..
+npm run db:setup
 ```
 
-## 3. Database Setup
+This applies `supabase/schema.sql` to the Supabase project the `.env` points at. It needs the platform
+schema (infra repo) to be applied first.
 
-### Option A: Docker (Recommended for development)
-
-```bash
-docker-compose up db -d
-npm run db:migrate -w backend
-```
-
-### Option B: Local PostgreSQL
+## 4. Start the app
 
 ```bash
-# Create database
-createdb libray_db
-
-# Update DATABASE_URL in backend/.env
-# Then run migrations
-npm run db:migrate -w backend
-```
-
-## 4. Start Development Servers
-
-In separate terminals:
-
-```bash
-# Terminal 1: Backend
-npm run dev -w backend
-
-# Terminal 2: Frontend
 npm run dev -w frontend
 ```
 
-## 5. Access Application
-
-- Frontend: http://localhost:5173
-- Backend API: http://localhost:3000
-- API Documentation: See docs/api.md
-
-## Full Stack with Docker
-
-```bash
-docker-compose up
-```
-
-Then access:
-- Frontend: http://localhost
-- API: http://localhost/api
-- Database: localhost:5432
+Open http://localhost:5173.
 
 ## Troubleshooting
 
-### Database Connection Issues
+- Database connection issues: check `SUPABASE_URL`, `SUPABASE_DB_PASSWORD` and, for the pooler, `SUPABASE_DB_HOST` / `SUPABASE_DB_USER` in `.env`.
+- Port 5173 in use: change it in `frontend/vite.config.ts`.
+- Module not found: run `npm install` at the repo root.
 
-1. Check DATABASE_URL in backend/.env
-2. Ensure PostgreSQL is running
-3. Verify database exists: `psql -U postgres -l | grep libray`
-
-### Port Already in Use
-
-- Frontend (5173): Change in `frontend/vite.config.ts`
-- Backend (3000): Set PORT environment variable
-- Database (5432): Change in `docker-compose.yml`
-
-### Module Not Found Errors
-
-```bash
-npm install --workspaces
-npm run build -w shared
-```
-
-## Next Steps
-
-1. Read [docs/architecture.md](../docs/architecture.md) for architectural overview
-2. Check [docs/technology-decisions.md](../docs/technology-decisions.md) for tech stack rationale
-3. See [README.md](../README.md) for API documentation
+See [README.md](../README.md) for the overview.

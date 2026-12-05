@@ -30,8 +30,7 @@ A personal library manager for books, BD (comics) and manga. Track what you own,
 - **Auth and data**: [Supabase](https://supabase.com) (email/password auth, Postgres with owner-only Row Level Security, storage for avatars). The frontend talks to Supabase directly through a small `fetch` client (`frontend/src/services/supabase.ts`).
 - **Tests**: Vitest and Testing Library
 - **Deployment**: GitHub Pages via GitHub Actions
-- **Legacy**: an Express + Drizzle backend and Docker Compose setup remain in the repo but are no longer used by the frontend (the backend still provides the `db:setup` script). They can be deleted (or `db:setup` moved to a small `scripts/` folder) once the migration is done: see the manual steps in `infra/IMPLEMENTATION.md`.
-- **Package management**: npm workspaces
+- **Package management**: npm workspaces (`frontend`), with `scripts/setup-db.mjs` at the root for the database
 
 More detail in [docs/technology-decisions.md](docs/technology-decisions.md).
 
@@ -48,8 +47,7 @@ libray-app/
 │       ├── i18n/         # en / fr / de dictionaries
 │       └── data/         # Mock data
 ├── supabase/schema.sql   # Tables, Row Level Security, avatar storage policies
-├── backend/              # Legacy Express API + db:setup script that applies supabase/schema.sql
-├── shared/               # Shared types
+├── scripts/setup-db.mjs  # db:setup: applies supabase/schema.sql (+ ADMIN_EMAILS) to the Supabase project
 ├── docs/                 # Documentation and screenshots
 ├── mockups/              # Static HTML design mockups
 └── .github/workflows/    # deploy-pages.yml (frontend), db.yml (schema)
@@ -100,7 +98,7 @@ Libray lives in the **same Supabase project as expense-split** (the "core" or "p
 
 3. **Create the tables**
    ```bash
-   npm run db:setup -w backend
+   npm run db:setup
    ```
    This applies `supabase/schema.sql` (safe to run repeatedly) to the project the `.env` points at (project A). Set `ADMIN_EMAILS` (comma separated) to give accounts the `library` admin role in the platform access tables.
 
@@ -127,7 +125,7 @@ npm run test -w frontend      # Vitest
 npm run lint -w frontend      # ESLint
 
 # Database
-npm run db:setup -w backend   # Apply supabase/schema.sql to your Supabase project
+npm run db:setup   # Apply supabase/schema.sql to your Supabase project
 
 # Root (all workspaces)
 npm run build

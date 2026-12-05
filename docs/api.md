@@ -1,3 +1,5 @@
+> **Historical document.** It describes the Express/Drizzle/Docker architecture that was removed on 2026-12-05. The app is now a static React frontend talking to Supabase directly: see the [README](../README.md).
+
 # API Documentation
 
 ## Base URL

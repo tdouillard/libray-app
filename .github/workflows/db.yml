@@ -9,7 +9,7 @@ on:
     branches: [dev]
     paths:
       - supabase/**
-      - backend/src/db/setup-supabase.ts
+      - scripts/setup-db.mjs
       - .github/workflows/db.yml
   workflow_dispatch:
 
@@ -62,4 +62,4 @@ jobs:
       - run: npm ci --ignore-scripts
 
       - name: Apply schema
-        run: npm run db:setup -w backend
+        run: npm run db:setup
