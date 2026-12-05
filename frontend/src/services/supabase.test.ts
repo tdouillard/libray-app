@@ -1,5 +1,6 @@
 import { SupabaseClient } from "./supabase";
 import { avatarPath, avatarProblem } from "./avatar";
+import { base64urlOfText } from "./base64url";
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -112,7 +113,7 @@ describe("SupabaseClient", () => {
   });
 });
 
-const b64url = (value: unknown) => btoa(JSON.stringify(value)).split("+").join("-").split("/").join("_").split("=").join("");
+const b64url = (value: unknown) => base64urlOfText(JSON.stringify(value));
 const tokenWith = (app_access: unknown) => `${b64url({ alg: "HS256" })}.${b64url({ sub: "u1", app_access })}.sig`;
 
 describe("schema headers", () => {

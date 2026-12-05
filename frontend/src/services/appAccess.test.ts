@@ -1,6 +1,7 @@
 import { appAccessOf, decodeJwtPayload, hasApp, isAppAdmin } from "./appAccess";
 
-const b64url = (value: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+import { base64urlOfText } from "./base64url";
+const b64url = (value: unknown) => base64urlOfText(JSON.stringify(value));
 const jwt = (payload: unknown) => `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url(payload)}.signature`;
 
 describe("app access from the token", () => {

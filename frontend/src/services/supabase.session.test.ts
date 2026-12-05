@@ -1,6 +1,7 @@
 import { SupabaseClient, issuedBy } from "./supabase";
 
-const b64url = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+import { base64urlOfText } from "./base64url";
+const b64url = (o: unknown) => base64urlOfText(JSON.stringify(o));
 const token = (iss: string) => `${b64url({ alg: "HS256" })}.${b64url({ iss, sub: "u1", exp: 9999999999 })}.sig`;
 
 function storageWith(session: unknown) {
