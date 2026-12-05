@@ -72,6 +72,30 @@ Libray lives in the **same Supabase project as expense-split** (the "core" or "p
 
 **Moving from the old project.** The old libray-app project (B) is replaced by project A. `infra/scripts/migrate-library.js` copies users (by email; same password), books, collections, scan logs, shares, former admins and avatars. The repository variables `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` switch to project A only at cut-over. Order of operations: see `infra/IMPLEMENTATION.md`.
 
+## Sign in through the hub (single sign-on)
+
+Libray can sign users in through the hub (`hub.tdouillard.fr`) instead of asking for a password in the app. The password form stays available behind a link, so nothing breaks while the two sign-in paths coexist.
+
+**How it works.** This is OAuth 2.1 authorization code with PKCE (S256), with Supabase Auth as the OAuth server.
+
+1. "Sign in with your account" creates a PKCE verifier and a random `state`, keeps them in `sessionStorage` (key `library.oauth`, with the page to return to), and opens `{SUPABASE_URL}/auth/v1/oauth/authorize` with `redirect_uri = <app origin>/auth/callback`.
+2. The hub signs the user in (if needed), checks that they have `library` access, and approves the request. A user without access gets *No access* on the hub, and the browser comes back with `error=access_denied`.
+3. `/auth/callback` checks `state`, then exchanges the one-time code at `/auth/v1/oauth/token` with the verifier. The session is stored under the usual key, marked `via: "oauth"`, and the app reopens the page the user wanted.
+4. The session refreshes at `/auth/v1/oauth/token` with `client_id` (password sessions keep using `/auth/v1/token`). Sign-out stays local.
+
+No token ever travels in a URL: only the one-time code does. The app removes the code from the address bar as soon as the callback loads. `app_access` is read from each new token, so a role change shows up at the next token refresh (about 15 minutes at most), not only on reload.
+
+**Configuration.**
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `VITE_OAUTH_CLIENT_ID` | `.env` (local) · repository variable `OAUTH_CLIENT_ID` (GitHub Pages, mapped in `deploy-pages.yml`) | Public OAuth client id of Libray on the hub. **Empty = single sign-on off**: the app behaves as before, with the password form only. |
+| `VITE_HUB_URL` | `.env` (optional) | Hub URL, default `https://hub.tdouillard.fr/`. Used by the "← Hub" link in the profile menu. |
+
+The OAuth client must be registered as a public client (no secret) with these redirect URIs: `https://library.tdouillard.fr/auth/callback` (production) and `http://localhost:5173/auth/callback` (local `npm run dev -w frontend`). Use a separate client per environment if they should not share the id.
+
+**Fallback.** If the client id is missing, or the hub is unavailable, users sign in with their password as before. The "← Hub" link is shown in every build.
+
 ## Prerequisites
 
 - Node.js 20+
@@ -95,6 +119,8 @@ Libray lives in the **same Supabase project as expense-split** (the "core" or "p
    | `SUPABASE_PUBLISHABLE_KEY` | frontend | Publishable (anon) key |
    | `SUPABASE_DB_PASSWORD` | `db:setup` only | Database password, never exposed to the browser |
    | `SUPABASE_DB_HOST`, `SUPABASE_DB_PORT`, `SUPABASE_DB_USER` | `db:setup` (optional) | Pooler connection (`postgres.<project-ref>`) |
+   | `VITE_OAUTH_CLIENT_ID` | frontend | Optional. Hub single sign-on client id; empty = password only (see [Sign in through the hub](#sign-in-through-the-hub-single-sign-on)) |
+   | `VITE_HUB_URL` | frontend | Optional. Hub URL (default `https://hub.tdouillard.fr/`) |
 
 3. **Create the tables**
    ```bash
@@ -143,7 +169,7 @@ All tables are in schema `library`, belong to the signed-in user and are protect
 
 ## Deployment
 
-The frontend deploys to GitHub Pages through `.github/workflows/deploy-pages.yml` on every push to `dev` (or manually via `workflow_dispatch`).
+The frontend deploys to GitHub Pages through `.github/workflows/deploy-pages.yml` on every push to `dev` (or manually via `workflow_dispatch`). The build reads the repository variables `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and, for hub sign-in, `OAUTH_CLIENT_ID` (empty leaves single sign-on off). The workflow copies `index.html` to `404.html`, so `/auth/callback` loads on a hard refresh.
 
 ## Contributing
 
