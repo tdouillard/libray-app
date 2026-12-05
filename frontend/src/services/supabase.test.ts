@@ -99,8 +99,8 @@ describe("SupabaseClient", () => {
   it("asks for a reset email with the redirect URL", async () => {
     const { client, calls } = setup(() => new Response(null, { status: 200 }));
     await client.resetPasswordForEmail("me@example.com", "https://app/");
-    expect(calls[0].url).toBe("https://x.supabase.co/auth/v1/recover");
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({ email: "me@example.com", redirect_to: "https://app/" });
+    expect(calls[0].url).toBe("https://x.supabase.co/auth/v1/recover?redirect_to=" + encodeURIComponent("https://app/"));
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ email: "me@example.com" });
   });
 
   it("forgets the session without calling the server", async () => {

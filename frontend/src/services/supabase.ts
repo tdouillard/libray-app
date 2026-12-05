@@ -310,7 +310,9 @@ export class SupabaseClient {
   }
 
   async resetPasswordForEmail(email: string, redirectTo?: string) {
-    await this.call("/auth/v1/recover", { method: "POST", body: { email, redirect_to: redirectTo } });
+    // GoTrue reads redirect_to from the query string only (a body field is ignored and the Site URL is used).
+    const query = redirectTo ? "?redirect_to=" + encodeURIComponent(redirectTo) : "";
+    await this.call("/auth/v1/recover" + query, { method: "POST", body: { email } });
   }
 
   private async refresh() {
