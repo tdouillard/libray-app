@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useChangeLanguage } from "../auth/useLanguage";
 import { isLanguage } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
+import { HUB_URL } from "../services/oauth";
 import { useTheme } from "../theme";
 import { Avatar } from "./Avatar";
 
@@ -58,6 +59,29 @@ export function ProfileMenu() {
 
       {open && (
         <div role="menu" className="absolute right-0 z-30 mt-2 w-72 origin-top-right rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+          <a
+            role="menuitem"
+            href={HUB_URL}
+            className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4 shrink-0"
+            >
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span>{t("menu.hub")}</span>
+          </a>
+          <div className="mx-1 my-1 border-t border-slate-100" />
           <div className="flex items-center gap-3 px-3 py-3">
             <Avatar size="lg" />
             <div className="min-w-0">

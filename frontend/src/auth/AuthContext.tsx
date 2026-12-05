@@ -2,12 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { supabase, type SupabaseUser } from "../services/supabase";
 import { avatarPath } from "../services/avatar";
 import { hasApp, isAppAdmin, type AppAccess } from "../services/appAccess";
+import { isOAuthCallbackPath, isOAuthConfigured } from "../services/oauth";
 
 interface AuthValue {
   user: SupabaseUser | null;
   ready: boolean;
   /* Roles per app from the access token (`app_access`), {} when signed out. */
   appAccess: AppAccess;
+  /* True when this build has a hub OAuth client id: the sign-in page offers "Sign in with your account". */
+  ssoEnabled: boolean;
+  /* Starts the sign-in through the hub; `returnTo` is the in-app path to open afterwards. */
+  signInWithHub: (returnTo: string) => Promise<void>;
   /* Signed in, and the token lists the library app: otherwise the no-access page is shown. */
   hasAccess: boolean;
   /* app_access.library = "admin": unlocks the scan diagnostics. Only a convenience, the database enforces access. */
@@ -43,8 +48,19 @@ const appUrl = () => location.origin + import.meta.env.BASE_URL;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SupabaseUser | null>(null);
+  // Roles from the token, kept in state so a token stored mid-session (refresh, sign-in) is picked up at once.
+  const [access, setAccess] = useState<AppAccess>(() => supabase.appAccess);
   const [ready, setReady] = useState(false);
   const [recovering, setRecovering] = useState(false);
+
+  useEffect(
+    () =>
+      supabase.onSessionChange(() => {
+        setUser(supabase.user);
+        setAccess(supabase.appAccess);
+      }),
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -59,7 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         /* an invalid link just leaves the login form */
       }
-      if (supabase.user) {
+      // On the hub callback the code exchange may store a new session: do not race it with a refresh.
+      if (supabase.user && !isOAuthCallbackPath()) {
         try {
           await supabase.accessToken(); // refreshes an expired token
         } catch {
@@ -86,6 +103,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRecovering(false);
     setUser(null);
   }, []);
+
+  const signInWithHub = useCallback((returnTo: string) => supabase.signInWithHub(returnTo), []);
 
   const saveProfile = useCallback(async (username: string) => {
     setUser(await supabase.updateUser({ data: { username: username.trim() } }));
@@ -144,14 +163,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const displayName = user?.user_metadata?.username || (user?.email || "").split("@")[0];
     const parts = displayName.split(/[._\-+\s]+/).filter(Boolean);
     const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : displayName.slice(0, 2) || "?").toUpperCase();
-    // The token is read again whenever the user object changes (sign-in, profile update, page load).
-    const appAccess = user ? supabase.appAccess : {};
+    const appAccess = user ? access : {};
     return {
-      user, ready, appAccess, hasAccess: hasApp(appAccess), isAdmin: isAppAdmin(appAccess), recovering, displayName, initials,
+      user, ready, appAccess, ssoEnabled: isOAuthConfigured, signInWithHub, hasAccess: hasApp(appAccess), isAdmin: isAppAdmin(appAccess), recovering, displayName, initials,
       signIn, signOut, saveProfile, saveLanguage, requestEmailCode, changeEmail, sendResetLink, completeRecovery, skipRecovery,
       signOutOthers, uploadAvatar, removeAvatar, avatarUrl, deleteAccount,
     };
-  }, [user, ready, recovering, signIn, signOut, saveProfile, saveLanguage, requestEmailCode, changeEmail, sendResetLink, completeRecovery, skipRecovery,
+  }, [user, access, ready, recovering, signInWithHub, signIn, signOut, saveProfile, saveLanguage, requestEmailCode, changeEmail, sendResetLink, completeRecovery, skipRecovery,
       signOutOthers, uploadAvatar, removeAvatar, avatarUrl, deleteAccount]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

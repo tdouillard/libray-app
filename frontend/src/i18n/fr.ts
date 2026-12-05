@@ -47,6 +47,7 @@ const fr: Dictionary = {
   "nav.collections": "Collections",
 
   "menu.profile": "Menu du profil",
+  "menu.hub": "← Hub",
   "menu.settings": "⚙️ Paramètres",
   "menu.signOut": "⎋ Se déconnecter",
   "language.label": "🌐 Langue",
@@ -59,6 +60,13 @@ const fr: Dictionary = {
   "login.submit": "Se connecter",
   "login.busy": "Connexion…",
   "login.failed": "Échec de la connexion.",
+  "login.sso": "Se connecter avec votre compte",
+  "login.usePassword": "Utiliser un mot de passe ici",
+  "oauth.redirecting": "Redirection vers votre compte…",
+  "oauth.signingIn": "Connexion en cours…",
+  "oauth.errorTitle": "La connexion n’a pas pu aboutir",
+  "oauth.errorText": "Le lien de connexion est invalide ou a expiré. Revenez à la page de connexion et réessayez.",
+  "oauth.back": "Retour à la connexion",
   "login.notConfigured":
     "Supabase n’est pas configuré. Renseignez SUPABASE_URL et SUPABASE_PUBLISHABLE_KEY dans le .env à la racine (voir .env.example), ou comme variables du dépôt pour le build GitHub Pages.",
 

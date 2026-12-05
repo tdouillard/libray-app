@@ -47,6 +47,7 @@ const de: Dictionary = {
   "nav.collections": "Sammlungen",
 
   "menu.profile": "Profilmenü",
+  "menu.hub": "← Hub",
   "menu.settings": "⚙️ Einstellungen",
   "menu.signOut": "⎋ Abmelden",
   "language.label": "🌐 Sprache",
@@ -59,6 +60,13 @@ const de: Dictionary = {
   "login.submit": "Anmelden",
   "login.busy": "Anmeldung…",
   "login.failed": "Anmeldung fehlgeschlagen.",
+  "login.sso": "Mit deinem Konto anmelden",
+  "login.usePassword": "Hier mit Passwort anmelden",
+  "oauth.redirecting": "Weiterleitung zu deinem Konto…",
+  "oauth.signingIn": "Anmeldung läuft…",
+  "oauth.errorTitle": "Die Anmeldung konnte nicht abgeschlossen werden",
+  "oauth.errorText": "Der Anmeldelink ist ungültig oder abgelaufen. Gehen Sie zurück zur Anmeldeseite und versuchen Sie es erneut.",
+  "oauth.back": "Zurück zur Anmeldung",
   "login.notConfigured":
     "Supabase ist nicht konfiguriert. Setzen Sie SUPABASE_URL und SUPABASE_PUBLISHABLE_KEY in der .env im Stammverzeichnis (siehe .env.example) oder als Repository-Variablen für den GitHub-Pages-Build.",
 

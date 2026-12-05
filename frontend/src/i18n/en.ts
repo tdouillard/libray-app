@@ -47,6 +47,7 @@ const en = {
   "nav.collections": "Collections",
 
   "menu.profile": "Profile menu",
+  "menu.hub": "← Hub",
   "menu.settings": "⚙️ Settings",
   "menu.signOut": "⎋ Sign out",
   "language.label": "🌐 Language",
@@ -59,6 +60,13 @@ const en = {
   "login.submit": "Sign in",
   "login.busy": "Signing in…",
   "login.failed": "Sign-in failed.",
+  "login.sso": "Sign in with your account",
+  "login.usePassword": "Use password here",
+  "oauth.redirecting": "Redirecting to your account…",
+  "oauth.signingIn": "Signing you in…",
+  "oauth.errorTitle": "Sign-in could not be completed",
+  "oauth.errorText": "The sign-in link is invalid or has expired. Go back to the sign-in page and try again.",
+  "oauth.back": "Back to sign-in",
   "login.notConfigured":
     "Supabase is not configured. Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the root .env (see .env.example), or as repository variables for the GitHub Pages build.",
 
