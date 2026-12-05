@@ -3,7 +3,8 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 import { supabaseDefine } from "./supabaseEnv";
 
-const pagesBase = process.env.GITHUB_ACTIONS === "true" ? "/libray-app/" : "/";
+// Served at the root of its custom domain (library.tdouillard.fr), so no sub-path, locally or on Pages.
+const pagesBase = "/";
 
 export default defineConfig(({ mode }) => ({
   base: pagesBase,
