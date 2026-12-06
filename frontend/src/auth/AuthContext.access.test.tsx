@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 
 import { base64urlOfText } from "../services/base64url";
 const b64url = (value: unknown) => base64urlOfText(JSON.stringify(value));
 const tokenWith = (app_access: unknown) => `${b64url({ alg: "HS256" })}.${b64url({ sub: "u1", app_access })}.sig`;
 
-/* The shared client reads its session from localStorage when the module loads, so each case seeds it first and
+/* The Hub kit's client reads its session from localStorage when the module loads, so each case seeds it first and
    loads AuthContext afresh. */
 async function mountWith(access: unknown) {
   window.localStorage.setItem(
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("AuthProvider keeps app_access current", () => {
-  it("re-reads app_access when the client stores new tokens mid-session", async () => {
+  it("re-reads app_access when the Hub kit stores a refreshed token mid-session", async () => {
     window.localStorage.setItem(
       "libray.session",
       JSON.stringify({
@@ -45,7 +45,7 @@ describe("AuthProvider keeps app_access current", () => {
     );
     vi.resetModules();
     const { AuthProvider, useAuth } = await import("./AuthContext");
-    const { supabase } = await import("../services/supabase");
+    const { hub } = await import("../services/hub");
     function Probe() {
       const { ready, hasAccess, isAdmin } = useAuth();
       return <p data-testid="probe">{ready ? `${hasAccess}/${isAdmin}` : "loading"}</p>;
@@ -53,7 +53,7 @@ describe("AuthProvider keeps app_access current", () => {
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(screen.getByTestId("probe").textContent).toBe("true/false"));
 
-    // A new token arrives while the app is open (here a sign-in; a token refresh stores tokens the same way).
+    // The token has expired; the next call refreshes it, which stores the new token (as the kit does).
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -63,7 +63,10 @@ describe("AuthProvider keeps app_access current", () => {
         )
       )
     );
-    await supabase.signIn("me@example.com", "pw");
+    hub.session!.expires_at = 0;
+    await act(async () => {
+      await hub.accessToken();
+    });
     await waitFor(() => expect(screen.getByTestId("probe").textContent).toBe("true/true"));
   });
 });

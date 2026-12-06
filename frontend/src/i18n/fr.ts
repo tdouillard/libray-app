@@ -67,6 +67,7 @@ const fr: Dictionary = {
   "oauth.errorTitle": "La connexion n’a pas pu aboutir",
   "oauth.errorText": "Le lien de connexion est invalide ou a expiré. Revenez à la page de connexion et réessayez.",
   "oauth.back": "Retour à la connexion",
+  "login.ssoNotConfigured": "La connexion avec votre compte n’est pas configurée dans cette version (pas d’identifiant client OAuth).",
   "login.notConfigured":
     "Supabase n’est pas configuré. Renseignez SUPABASE_URL et SUPABASE_PUBLISHABLE_KEY dans le .env à la racine (voir .env.example), ou comme variables du dépôt pour le build GitHub Pages.",
 

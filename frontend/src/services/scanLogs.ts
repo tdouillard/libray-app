@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { hub, rest } from "./hub";
 import type { ProviderTrace } from "./bookLookup";
 
 /* "not-found": every catalogue answered but none knows the ISBN. "error": a catalogue failed (network, timeout,
@@ -24,10 +24,9 @@ export function failureReason(trace: ProviderTrace[] | undefined): ScanFailureRe
 
 /* Records a failed identification. Fire and forget: logging must never disturb scanning. */
 export function logScanFailure(entry: { isbn: string; kind: string; reason: ScanFailureReason; trace?: ProviderTrace[] }): void {
-  const user = supabase.user;
+  const user = hub.user;
   if (!user) return;
-  supabase
-    .rest("/scan_logs", {
+  rest("/scan_logs", {
       method: "POST",
       headers: { Prefer: "return=minimal" },
       body: {
@@ -44,10 +43,10 @@ export function logScanFailure(entry: { isbn: string; kind: string; reason: Scan
 
 export async function fetchScanLogs(reason: ScanFailureReason | "all", limit = 300): Promise<ScanLog[]> {
   const filter = reason === "all" ? "" : `&reason=eq.${reason}`;
-  return (await supabase.rest<ScanLog[]>(`/scan_logs?select=*&order=created_at.desc&limit=${limit}${filter}`)) ?? [];
+  return (await rest<ScanLog[]>(`/scan_logs?select=*&order=created_at.desc&limit=${limit}${filter}`)) ?? [];
 }
 
 export async function deleteScanLogs(ids: string[] | "all"): Promise<void> {
   const filter = ids === "all" ? "id=not.is.null" : `id=in.(${ids.join(",")})`;
-  await supabase.rest(`/scan_logs?${filter}`, { method: "DELETE" });
+  await rest(`/scan_logs?${filter}`, { method: "DELETE" });
 }

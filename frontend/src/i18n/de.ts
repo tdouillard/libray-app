@@ -67,6 +67,7 @@ const de: Dictionary = {
   "oauth.errorTitle": "Die Anmeldung konnte nicht abgeschlossen werden",
   "oauth.errorText": "Der Anmeldelink ist ungültig oder abgelaufen. Gehen Sie zurück zur Anmeldeseite und versuchen Sie es erneut.",
   "oauth.back": "Zurück zur Anmeldung",
+  "login.ssoNotConfigured": "Anmeldung mit Ihrem Konto ist in dieser Version nicht eingerichtet (keine OAuth-Client-ID).",
   "login.notConfigured":
     "Supabase ist nicht konfiguriert. Setzen Sie SUPABASE_URL und SUPABASE_PUBLISHABLE_KEY in der .env im Stammverzeichnis (siehe .env.example) oder als Repository-Variablen für den GitHub-Pages-Build.",
 

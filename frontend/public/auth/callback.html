@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Ready-made callback page of the Hub sign-in. Copy it to <app>/auth/callback.html (see kit/README.md) and register that
+     address as the redirect URI of the app's OAuth client on the Hub. It finishes the sign-in and goes back to the page the
+     user was on. The text is in English: change the `copy` object for other languages. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signing in…</title>
+  <!-- window.APP_CONFIG: supabaseUrl, supabaseKey, oauthClientId (public values). Optional: kitUrl (where kit/index.js is,
+       default ../kit/index.js), hubUrl, storageKey, oauthStorageKey. -->
+  <script src="../config.js"></script>
+</head>
+<body>
+  <main class="callback" role="status" aria-live="polite">
+    <section class="card">
+      <h1 id="sso-app"></h1>
+      <h2 id="sso-title"></h2>
+      <p id="sso-text"></p>
+      <p><a class="btn" id="sso-link" href="./"></a></p>
+    </section>
+  </main>
+  <script type="module">
+    const copy = {
+      title: 'Signing in…',
+      failedTitle: 'Sign-in failed',
+      deniedTitle: 'No access',
+      denied: 'Your account does not have access to this app.',
+      stateError: 'This sign-in link is out of date. Start the sign-in again from the app.',
+      back: 'Back to the app',
+      toHub: 'Back to the Hub',
+      error: 'The sign-in could not be finished.',
+    };
+    const config = window.APP_CONFIG || {};
+    const $ = (id) => document.getElementById(id);
+
+    function show(title, text, link) {
+      $('sso-title').textContent = title;
+      $('sso-text').textContent = text;
+      if (link) {
+        $('sso-link').href = link.href;
+        $('sso-link').textContent = link.label;
+      }
+    }
+
+    async function main() {
+      const kit = await import(config.kitUrl || '../kit/index.js');
+      const base = location.pathname.replace(/auth\/callback\.html$/, '');
+      $('sso-title').textContent = copy.title;
+      const client = new kit.SupabaseClient({
+        url: config.supabaseUrl,
+        key: config.supabaseKey,
+        oauthClientId: config.oauthClientId,
+        storageKey: config.storageKey,
+      });
+      const result = await kit.handleCallback({
+        params: location.search,
+        client,
+        storage: sessionStorage,
+        redirectUri: kit.redirectUriFor(location.origin, base),
+        base,
+        storageKey: config.oauthStorageKey,
+      });
+      if (result.ok) {
+        location.replace(result.returnTo);
+      } else if (result.reason === 'denied') {
+        show(copy.deniedTitle, copy.denied, { href: config.hubUrl || kit.DEFAULT_HUB_URL, label: copy.toHub });
+      } else if (result.reason === 'state') {
+        show(copy.failedTitle, copy.stateError, { href: base, label: copy.back });
+      } else {
+        show(copy.failedTitle, result.message ? `${copy.error} ${result.message}` : copy.error, { href: base, label: copy.back });
+      }
+    }
+
+    main().catch((error) => {
+      $('sso-title').textContent = copy.failedTitle;
+      $('sso-text').textContent = `${copy.error} ${error?.message || ''}`.trim();
+    });
+  </script>
+</body>
+</html>

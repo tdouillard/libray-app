@@ -4,13 +4,12 @@ import { useAuth } from "../auth/AuthContext";
 import { useChangeLanguage } from "../auth/useLanguage";
 import { isLanguage } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
-import { HUB_URL } from "../services/oauth";
 import { useTheme } from "../theme";
 import { Avatar } from "./Avatar";
 
 /* Avatar button with a dropdown: who is signed in, language, settings and sign out (same menu as expense-split). */
 export function ProfileMenu() {
-  const { user, displayName, signOut, isAdmin } = useAuth();
+  const { user, displayName, signOut, isAdmin, hubUrl } = useAuth();
   const { lang, languages, t } = useI18n();
   const changeLanguage = useChangeLanguage();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -61,7 +60,7 @@ export function ProfileMenu() {
         <div role="menu" className="absolute right-0 z-30 mt-2 w-72 origin-top-right rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
           <a
             role="menuitem"
-            href={HUB_URL}
+            href={hubUrl}
             className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
           >
             <svg

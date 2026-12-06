@@ -1,7 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-import { supabaseDefine } from "./supabaseEnv";
+import { browserValues, supabaseDefine } from "./supabaseEnv";
+import { hubAssets } from "./hubAssets";
 
 // Served at the root of its custom domain (library.tdouillard.fr), so no sub-path, locally or on Pages.
 const pagesBase = "/";
@@ -9,7 +10,7 @@ const pagesBase = "/";
 export default defineConfig(({ mode }) => ({
   base: pagesBase,
   define: supabaseDefine(mode),
-  plugins: [react()],
+  plugins: [react(), hubAssets(browserValues(mode))],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

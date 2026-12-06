@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { rest } from "./hub";
 import type { Book, BookKind, BookStatus, Collection } from "../types";
 
 interface BookRow {
@@ -87,19 +87,19 @@ const bookColumns = (b: Partial<Book>) => {
 /* Rows are owned by the signed-in user (user_id defaults to auth.uid(), enforced by Row Level Security). */
 export const libraryApi = {
   async getBooks(): Promise<Book[]> {
-    const rows = await supabase.rest<BookRow[]>("/books?select=*,collection_books(collection_id)&order=created_at.desc");
+    const rows = await rest<BookRow[]>("/books?select=*,collection_books(collection_id)&order=created_at.desc");
     return rows.map(toBook);
   },
 
   async getCollections(): Promise<Collection[]> {
-    const rows = await supabase.rest<CollectionRow[]>("/collections?select=*,collection_books(book_id)&order=created_at.desc");
+    const rows = await rest<CollectionRow[]>("/collections?select=*,collection_books(book_id)&order=created_at.desc");
     return rows.map(toCollection);
   },
 
   async createBook(book: Book): Promise<void> {
-    await supabase.rest("/books", { method: "POST", body: { id: book.id, ...bookColumns(book) } });
+    await rest("/books", { method: "POST", body: { id: book.id, ...bookColumns(book) } });
     if (book.collectionIds.length > 0) {
-      await supabase.rest("/collection_books", {
+      await rest("/collection_books", {
         method: "POST",
         body: book.collectionIds.map((collection_id) => ({ collection_id, book_id: book.id })),
       });
@@ -109,7 +109,7 @@ export const libraryApi = {
   /** Inserts many books in a single request (all or nothing). */
   async createBooks(books: Book[]): Promise<void> {
     if (books.length === 0) return;
-    await supabase.rest("/books", {
+    await rest("/books", {
       method: "POST",
       body: books.map((book) => ({ id: book.id, ...bookColumns(book) })),
     });
@@ -118,23 +118,23 @@ export const libraryApi = {
   async updateBook(id: string, updates: Partial<Book>): Promise<void> {
     const columns = bookColumns(updates);
     if (Object.keys(columns).length === 0) return;
-    await supabase.rest(`/books?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: columns });
+    await rest(`/books?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: columns });
   },
 
   async deleteBook(id: string): Promise<void> {
-    await supabase.rest(`/books?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+    await rest(`/books?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async addBooksToCollection(collectionId: string, bookIds: string[]): Promise<void> {
     if (bookIds.length === 0) return;
-    await supabase.rest("/collection_books", {
+    await rest("/collection_books", {
       method: "POST",
       body: bookIds.map((book_id) => ({ collection_id: collectionId, book_id })),
     });
   },
 
   async createCollection(collection: Collection): Promise<void> {
-    await supabase.rest("/collections", {
+    await rest("/collections", {
       method: "POST",
       body: {
         id: collection.id,
@@ -145,7 +145,7 @@ export const libraryApi = {
       },
     });
     if (collection.bookIds.length > 0) {
-      await supabase.rest("/collection_books", {
+      await rest("/collection_books", {
         method: "POST",
         body: collection.bookIds.map((book_id) => ({ collection_id: collection.id, book_id })),
       });

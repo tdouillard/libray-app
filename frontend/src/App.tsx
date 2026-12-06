@@ -1,8 +1,5 @@
-import { useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { OAuthCallbackPage } from "./pages/OAuthCallbackPage";
-import { isOAuthCallbackPath } from "./services/oauth";
 import { BooksPage } from "./pages/BooksPage";
 import { BatchScanPage } from "./pages/BatchScanPage";
 import { CollectionsPage } from "./pages/CollectionsPage";
@@ -21,11 +18,9 @@ const queryClient = new QueryClient();
 
 export function AuthGate() {
   const { user, ready, recovering, hasAccess } = useAuth();
-  // The hub sends the browser back to /auth/callback: that screen finishes the sign-in before anything else.
-  const [inCallback, setInCallback] = useState(() => isOAuthCallbackPath());
   useLanguageSync();
 
-  if (inCallback) return <OAuthCallbackPage onLeave={() => setInCallback(false)} />;
+  // The Hub sign-in ends on the static page auth/callback.html (kit callback), which then opens the app.
   if (!ready) return null;
   if (!user) return <LoginPage />;
   if (recovering) return <ResetPasswordPage />;

@@ -67,6 +67,7 @@ const en = {
   "oauth.errorTitle": "Sign-in could not be completed",
   "oauth.errorText": "The sign-in link is invalid or has expired. Go back to the sign-in page and try again.",
   "oauth.back": "Back to sign-in",
+  "login.ssoNotConfigured": "Sign-in with your account is not set up in this build (no OAuth client id).",
   "login.notConfigured":
     "Supabase is not configured. Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the root .env (see .env.example), or as repository variables for the GitHub Pages build.",
 
