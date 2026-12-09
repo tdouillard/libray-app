@@ -45,6 +45,7 @@ const ACTIVITY_LIMIT = 50;
 const VIEWS = [...GROUPINGS, "manual", "all"] as const;
 const SORTS = ["recent", "name", "size", "completion"] as const;
 const LAYOUTS = ["grid", "list"] as const;
+const KINDS = ["all", "Book", "BD", "Manga"] as const;
 const EVENT_KINDS = ["created", "updated", "removed"] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -113,6 +114,7 @@ function mergePrefs(raw: unknown): AutoCollectionPrefs {
     view: pick(source.view, VIEWS, DEFAULT_PREFS.view),
     sort: pick(source.sort, SORTS, DEFAULT_PREFS.sort),
     layout: pick(source.layout, LAYOUTS, DEFAULT_PREFS.layout),
+    kind: pick(source.kind, KINDS, DEFAULT_PREFS.kind),
   };
 }
 

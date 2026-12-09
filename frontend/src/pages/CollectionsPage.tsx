@@ -8,6 +8,7 @@ import {
   GROUPINGS,
   GROUPING_TO_TYPE,
   type AutoCollection,
+  type CollectionsKindFilter,
   type CollectionsLayout,
   type CollectionsSort,
   type CollectionsView,
@@ -17,7 +18,6 @@ import {
 import type { Book, Collection } from "../types";
 import { accentForKey } from "../components/collections/accent";
 import { ActivityPanel } from "../components/collections/ActivityPanel";
-import { AlmostThereStrip } from "../components/collections/AlmostThereStrip";
 import { AutoCollectionCard } from "../components/collections/AutoCollectionCard";
 import { CollectionPreviewDrawer } from "../components/collections/CollectionPreviewDrawer";
 import { CollectionsSettingsModal } from "../components/collections/CollectionsSettingsModal";
@@ -103,7 +103,9 @@ export function CollectionsPage() {
     prefs.view === "all" || prefs.view === "manual" || settings.enabled[prefs.view] ? prefs.view : "all";
   const sort: CollectionsSort = prefs.sort === "completion" && view !== "series" ? "size" : prefs.sort;
   const layout: CollectionsLayout = prefs.layout;
+  const kind: CollectionsKindFilter = prefs.kind ?? "all";
   const searching = query.trim().length > 0;
+  const filtering = searching || kind !== "all";
   const locale = getLocale();
 
   // "/" focuses the search, unless the user is already typing somewhere.
@@ -118,6 +120,17 @@ export function CollectionsPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // A collection matches the type filter when it holds at least one book of that type.
+  const hasKind = useMemo(
+    () => (bookIds: string[]) => kind === "all" || bookIds.some((id) => booksById.get(id)?.kind === kind),
+    [kind, booksById]
+  );
+  const autoOfKind = useMemo(
+    () => result.collections.filter((collection) => hasKind(collection.bookIds)),
+    [result.collections, hasKind]
+  );
+  const savedOfKind = useMemo(() => collections.filter((collection) => hasKind(collection.bookIds)), [collections, hasKind]);
 
   const activityRank = useMemo(() => {
     const rank = new Map<string, number>();
@@ -139,12 +152,12 @@ export function CollectionsPage() {
 
   const autoInView = useMemo(
     () =>
-      result.collections.filter(
+      autoOfKind.filter(
         (collection) =>
           (view === "all" || collection.grouping === view) &&
           matchesQuery(collection.name, collection.bookIds, booksById, query)
       ),
-    [result.collections, view, booksById, query]
+    [autoOfKind, view, booksById, query]
   );
   const sortedAuto = useMemo(
     () => sortAutoCollections(autoInView, sort, { activityRank, ratioOf, locale }),
@@ -154,26 +167,23 @@ export function CollectionsPage() {
   const savedInView = useMemo(
     () =>
       view === "all" || view === "manual"
-        ? collections.filter((collection) => matchesQuery(collection.name, collection.bookIds, booksById, query))
+        ? savedOfKind.filter((collection) => matchesQuery(collection.name, collection.bookIds, booksById, query))
         : [],
-    [collections, view, booksById, query]
+    [savedOfKind, view, booksById, query]
   );
   const sortedSaved = useMemo(() => sortSavedCollections(savedInView, sort, locale), [savedInView, sort, locale]);
 
   const groupCounts = useMemo(() => {
     const counts = Object.fromEntries(GROUPINGS.map((grouping) => [grouping, 0])) as Record<Grouping, number>;
-    for (const collection of result.collections) counts[collection.grouping] += 1;
+    for (const collection of autoOfKind) counts[collection.grouping] += 1;
     return counts;
-  }, [result.collections]);
+  }, [autoOfKind]);
 
   const tabs: { view: CollectionsView; count: number }[] = [
-    { view: "all", count: result.collections.length + collections.length },
+    { view: "all", count: autoOfKind.length + savedOfKind.length },
     ...enabledGroupings.map((grouping) => ({ view: grouping, count: groupCounts[grouping] })),
-    { view: "manual", count: collections.length },
+    { view: "manual", count: savedOfKind.length },
   ];
-
-  const almostItems =
-    view === "manual" || searching ? [] : result.almost.filter((item) => view === "all" || item.grouping === view);
 
   const stats = useMemo(() => {
     const covered = new Set<string>();
@@ -256,6 +266,8 @@ export function CollectionsPage() {
   } else if (visibleCount === 0) {
     const message = searching
       ? t("collections.index.noMatch", { query: query.trim() })
+      : kind !== "all"
+        ? t("collections.index.noKindMatch", { kind: t(`collections.kind.${kind}` as const) })
       : books.length === 0
         ? null
         : view === "manual"
@@ -271,13 +283,16 @@ export function CollectionsPage() {
         ) : (
           <p>{message}</p>
         )}
-        {searching && (
+        {filtering && (
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={() => {
+              setQuery("");
+              if (kind !== "all") setPrefs({ kind: "all" });
+            }}
             className="mt-4 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
           >
-            {t("collections.index.clearSearch")}
+            {kind !== "all" ? t("collections.index.clearFilters") : t("collections.index.clearSearch")}
           </button>
         )}
       </div>
@@ -388,12 +403,12 @@ export function CollectionsPage() {
           searchRef={searchRef}
           sort={sort}
           onSort={(next) => setPrefs({ sort: next })}
+          kind={kind}
+          onKind={(next) => setPrefs({ kind: next })}
           showCompletion={view === "series"}
           layout={layout}
           onLayout={(next) => setPrefs({ layout: next })}
         />
-
-        <AlmostThereStrip items={almostItems} />
 
         {content}
       </div>

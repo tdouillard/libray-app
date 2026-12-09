@@ -3,7 +3,6 @@ import type { Book, BookKind, Collection } from "../types";
 import type {
   ActivityEvent,
   ActivitySnapshot,
-  AlmostCollection,
   AutoCollection,
   AutoCollectionPrefs,
   AutoCollectionSettings,
@@ -27,12 +26,10 @@ export const DEFAULT_PREFS: AutoCollectionPrefs = {
   view: "series",
   sort: "size",
   layout: "grid",
+  kind: "all",
 };
 
 const MIN_THRESHOLD = 2;
-const ALMOST_LIMIT = 12;
-/** Tags and artists never show as "almost": that would crowd the strip. */
-const ALMOST_GROUPINGS: readonly Grouping[] = ["series", "author", "publisher", "imprint"];
 
 /** "12" -> 12, "2.5" -> 2.5, "Intégrale" / "" -> null. */
 export function volumeNumber(volume: string): number | null {
@@ -179,7 +176,6 @@ export function computeAutoCollections(
   const hiddenIds = new Set(prefs.hidden);
   const visible: AutoCollection[] = [];
   const hidden: AutoCollection[] = [];
-  const almost: AlmostCollection[] = [];
 
   for (const [id, group] of groups) {
     // A saved collection with the same name wins over the automatic one.
@@ -207,21 +203,13 @@ export function computeAutoCollections(
         ...(originalTitle ? { originalTitle } : {}),
       };
       (hiddenIds.has(id) ? hidden : visible).push(collection);
-    } else if (
-      size === threshold - 1 &&
-      size >= 1 &&
-      ALMOST_GROUPINGS.includes(group.grouping) &&
-      !hiddenIds.has(id)
-    ) {
-      almost.push({ id, grouping: group.grouping, key: group.key, name, bookIds, missing: 1 });
     }
   }
 
   visible.sort(compareCollections);
   hidden.sort(compareCollections);
-  almost.sort((a, b) => groupIndex(a.grouping) - groupIndex(b.grouping) || a.name.localeCompare(b.name));
 
-  return { collections: visible, hidden, almost: almost.slice(0, ALMOST_LIMIT) };
+  return { collections: visible, hidden };
 }
 
 export function snapshotOf(collections: AutoCollection[]): ActivitySnapshot {

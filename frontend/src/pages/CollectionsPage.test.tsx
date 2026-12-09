@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   hide: vi.fn(),
   addCollection: vi.fn().mockResolvedValue(undefined),
   deleteCollection: vi.fn().mockResolvedValue(undefined),
+  kind: "all" as string,
 }));
 
 const fixtures = vi.hoisted(() => {
@@ -76,9 +77,7 @@ const fixtures = vi.hoisted(() => {
     },
   ];
 
-  const almost = [{ id: "tag:classic", grouping: "tag", key: "classic", name: "Classic", bookIds: ["b5"], missing: 1 }];
-
-  return { books, collections, saved, almost };
+  return { books, collections, saved };
 });
 
 vi.mock("../hooks/useLibraryData", () => ({
@@ -93,14 +92,14 @@ vi.mock("../hooks/useLibraryData", () => ({
 
 vi.mock("../hooks/useAutoCollections", () => ({
   useAutoCollections: () => ({
-    result: { collections: fixtures.collections, hidden: [], almost: fixtures.almost },
+    result: { collections: fixtures.collections, hidden: [] },
     settings: {
       enabled: { series: true, author: true, artist: true, publisher: true, imprint: true, tag: false },
       thresholds: { series: 2, author: 2, artist: 2, publisher: 3, imprint: 2, tag: 3 },
       countWishlist: false,
     },
     setSettings: vi.fn(),
-    prefs: { pinned: [], hidden: [], renamed: {}, view: "all", sort: "name", layout: "grid" },
+    prefs: { pinned: [], hidden: [], renamed: {}, view: "all", sort: "name", layout: "grid", kind: mocks.kind },
     setPrefs: mocks.setPrefs,
     togglePin: vi.fn(),
     hide: mocks.hide,
@@ -134,6 +133,7 @@ describe("CollectionsPage", () => {
     mocks.setPrefs.mockReset();
     mocks.hide.mockReset();
     mocks.addCollection.mockClear();
+    mocks.kind = "all";
   });
 
   it("shows the view tabs with counts and switching a view saves it", () => {
@@ -202,5 +202,36 @@ describe("CollectionsPage", () => {
       )
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("saves the type filter when a type is picked", () => {
+    renderPage();
+
+    const types = screen.getByRole("group", { name: "Filter by type" });
+    fireEvent.click(within(types).getByRole("button", { name: "Manga" }));
+
+    expect(mocks.setPrefs).toHaveBeenCalledWith({ kind: "Manga" });
+  });
+
+  it("keeps only collections holding a book of the chosen type, counts included", () => {
+    mocks.kind = "Manga";
+    renderPage();
+
+    expect(screen.getByText("Vinland Saga")).toBeInTheDocument();
+    expect(screen.queryByText("Frank Herbert")).toBeNull();
+    expect(screen.queryByText("Summer reads")).toBeNull();
+
+    const tabs = screen.getByRole("group", { name: "Collection views" });
+    expect(within(tabs).getByRole("button", { name: /^All\s*1$/ })).not.toBeNull();
+    expect(within(tabs).getByRole("button", { name: /^Manual\s*0$/ })).not.toBeNull();
+  });
+
+  it("offers to clear the type filter when nothing matches", () => {
+    mocks.kind = "BD";
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(mocks.setPrefs).toHaveBeenCalledWith({ kind: "all" });
   });
 });

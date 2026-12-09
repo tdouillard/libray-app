@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { useI18n } from "../../i18n/I18nContext";
-import type { CollectionsLayout, CollectionsSort, CollectionsView } from "../../collections/types";
+import type { CollectionsKindFilter, CollectionsLayout, CollectionsSort, CollectionsView } from "../../collections/types";
 import { viewLabelKey } from "./indexHelpers";
 
 export interface CollectionsToolbarProps {
@@ -12,6 +12,9 @@ export interface CollectionsToolbarProps {
   searchRef: RefObject<HTMLInputElement>;
   sort: CollectionsSort;
   onSort: (sort: CollectionsSort) => void;
+  /** Book type filter (Book / BD / Manga). */
+  kind: CollectionsKindFilter;
+  onKind: (kind: CollectionsKindFilter) => void;
   /** The "Completion" sort only makes sense for the Series view. */
   showCompletion: boolean;
   layout: CollectionsLayout;
@@ -31,6 +34,8 @@ export function CollectionsToolbar({
   searchRef,
   sort,
   onSort,
+  kind,
+  onKind,
   showCompletion,
   layout,
   onLayout,
@@ -92,6 +97,25 @@ export function CollectionsToolbar({
           >
             /
           </kbd>
+        </div>
+
+        <div role="group" aria-label={t("collections.index.kindLabel")} className="flex rounded-full border border-slate-200 bg-white p-0.5">
+          {(["all", "Book", "BD", "Manga"] as const).map((option) => {
+            const active = kind === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onKind(option)}
+                className={`rounded-full px-3 py-1.5 text-sm transition ${
+                  active ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {option === "all" ? t("collections.index.kindAll") : t(`collections.kind.${option}` as const)}
+              </button>
+            );
+          })}
         </div>
 
         <label className="sr-only" htmlFor="collections-sort">

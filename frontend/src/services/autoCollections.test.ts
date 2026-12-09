@@ -72,7 +72,6 @@ describe("series", () => {
       book("n2", { title: "Dune", author: "" }),
     ]);
     expect(r.collections.filter((c) => c.grouping === "series")).toHaveLength(0);
-    expect(r.almost.filter((c) => c.grouping === "series")).toHaveLength(0);
   });
 
   it("keys a series by its original title when set", () => {
@@ -91,7 +90,6 @@ describe("series", () => {
     ];
     const byDefault = compute(books);
     expect(byDefault.collections.filter((c) => c.grouping === "series")).toHaveLength(0);
-    expect(byDefault.almost.find((c) => c.id === "series:akira")?.bookIds).toEqual(["a1"]);
 
     const withWishlist = compute(books, { settings: { ...DEFAULT_SETTINGS, countWishlist: true } });
     expect(withWishlist.collections.find((c) => c.id === "series:akira")?.bookIds).toEqual(["a1", "a2"]);
@@ -116,7 +114,6 @@ describe("series", () => {
       { saved: [saved("s1", "  AKIRA! ")] }
     );
     expect(ids(r.collections)).not.toContain("series:akira");
-    expect(ids(r.almost)).not.toContain("series:akira");
   });
 });
 
@@ -165,14 +162,13 @@ describe("author / artist", () => {
   });
 });
 
-describe("publisher, thresholds and almost", () => {
+describe("publisher and thresholds", () => {
   it("needs three books for a publisher by default", () => {
     const two = compute([
       book("p1", { publisher: "Glénat" }),
       book("p2", { publisher: "Glenat" }),
     ]);
     expect(two.collections.some((c) => c.grouping === "publisher")).toBe(false);
-    expect(two.almost.find((c) => c.id === "publisher:glenat")?.missing).toBe(1);
 
     const three = compute([
       book("p1", { publisher: "Glénat" }),
@@ -180,21 +176,12 @@ describe("publisher, thresholds and almost", () => {
       book("p3", { publisher: "GLÉNAT" }),
     ]);
     expect(three.collections.find((c) => c.id === "publisher:glenat")?.bookIds).toEqual(["p1", "p2", "p3"]);
-    expect(three.almost.some((c) => c.grouping === "publisher")).toBe(false);
   });
 
-  it("never lists tags as almost, and caps the almost list at 12", () => {
-    const books = [
-      // Letters, not numbers: stripVolume would fold "Solo 1" and "Solo 2" into one series.
-      ...Array.from({ length: 13 }, (_, i) =>
-        book(`s${i}`, { kind: "Manga", title: `Solo ${String.fromCharCode(65 + i)}`, volume: "1" })
-      ),
-      book("t1", { tags: ["Shonen"] }),
-      book("t2", { tags: ["Shonen"] }),
-    ];
-    const r = compute(books, { settings: { ...DEFAULT_SETTINGS, enabled: { ...DEFAULT_SETTINGS.enabled, tag: true } } });
-    expect(r.almost).toHaveLength(12);
-    expect(r.almost.some((c) => c.grouping === "tag")).toBe(false);
+  it("needs three books for a tag by default", () => {
+    const r = compute([book("t1", { tags: ["Shonen"] }), book("t2", { tags: ["Shonen"] })], {
+      settings: { ...DEFAULT_SETTINGS, enabled: { ...DEFAULT_SETTINGS.enabled, tag: true } },
+    });
     expect(r.collections.some((c) => c.grouping === "tag")).toBe(false);
   });
 });

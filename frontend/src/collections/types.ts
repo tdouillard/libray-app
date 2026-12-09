@@ -14,6 +14,9 @@ export type CollectionsView = Grouping | "manual" | "all";
 export type CollectionsSort = "recent" | "name" | "size" | "completion";
 export type CollectionsLayout = "grid" | "list";
 
+/** Book type filter of the Collections page: a collection shows when it holds at least one book of that type. */
+export type CollectionsKindFilter = BookKind | "all";
+
 /** Saved collection type used when an automatic collection is converted to a manual one. */
 export const GROUPING_TO_TYPE: Record<Grouping, Collection["type"]> = {
   series: "Series",
@@ -48,6 +51,8 @@ export interface AutoCollectionPrefs {
   sort: CollectionsSort;
   /** Default "grid". */
   layout: CollectionsLayout;
+  /** Default "all". */
+  kind: CollectionsKindFilter;
 }
 
 /** A collection derived from the library. Never stored in the database. */
@@ -72,23 +77,11 @@ export interface AutoCollection {
   pinned: boolean;
 }
 
-/** A group that is exactly one book short of its threshold. */
-export interface AlmostCollection {
-  id: string;
-  grouping: Grouping;
-  key: string;
-  name: string;
-  bookIds: string[];
-  /** How many more books are needed (always 1 today, kept for future thresholds). */
-  missing: number;
-}
-
 export interface AutoCollectionsResult {
   /** Visible automatic collections (not hidden, not shadowed by a saved collection), pinned first. */
   collections: AutoCollection[];
   /** Hidden by the user; restorable from settings. */
   hidden: AutoCollection[];
-  almost: AlmostCollection[];
 }
 
 /** One line of the activity feed. */

@@ -79,7 +79,7 @@ function setup({ books, collections = [], autos = [], totals = {} }: Setup) {
   };
   mocks.library.mockReturnValue(lib);
   mocks.auto.mockReturnValue({
-    result: { collections: autos, hidden: [], almost: [] },
+    result: { collections: autos, hidden: [] },
     findById: (id: string) => autos.find((auto) => auto.id === id),
     togglePin: vi.fn(),
     hide: vi.fn(),
