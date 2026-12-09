@@ -13,13 +13,10 @@ import type { RefreshFields } from "../services/bookLookup";
 import { normalizeIsbn } from "../services/isbn";
 import { BOOK_KINDS } from "../types";
 import type { Book, BookKind, BookStatus } from "../types";
+import { updateAppSetting, useAppSettings, type SortKey, type ViewMode } from "../appSettings";
 
 type StatusFilter = "all" | BookStatus;
 type KindFilter = "all" | BookKind;
-type SortKey = "recent" | "title" | "author" | "rating";
-type ViewMode = "grid" | "list" | "shelf";
-
-const VIEW_STORAGE_KEY = "library.books.view";
 
 const initialForm: Omit<Book, "id" | "rating" | "collectionIds"> = {
   kind: "Book",
@@ -42,22 +39,15 @@ const initialForm: Omit<Book, "id" | "rating" | "collectionIds"> = {
 const inputClass =
   "mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 outline-none transition focus:border-indigo-400 focus:bg-white";
 
-function readStoredView(): ViewMode {
-  try {
-    const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    return stored === "list" || stored === "shelf" ? stored : "grid";
-  } catch {
-    return "grid";
-  }
-}
-
 export function BooksPage() {
   const { books: bookList, collections, isLoading, addBook, updateBook, deleteBook } = useLibraryData();
+  // The library's settings (settings page): the view and the sort the page opens with.
+  const settings = useAppSettings();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [kind, setKind] = useState<KindFilter>("all");
-  const [sort, setSort] = useState<SortKey>("recent");
-  const [view, setView] = useState<ViewMode>(readStoredView);
+  const [sort, setSort] = useState<SortKey>(settings.defaultSort);
+  const [view, setView] = useState<ViewMode>(settings.defaultView);
   const [showForm, setShowForm] = useState(false);
   const [formValues, setFormValues] = useState(initialForm);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -87,13 +77,10 @@ export function BooksPage() {
 
   const handleBookClick = (book: Book) => (selectionMode ? toggleChecked(book.id) : setSelectedId(book.id));
 
+  // The view switched here is the default from now on (the settings page shows it too).
   const changeView = (next: ViewMode) => {
     setView(next);
-    try {
-      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
-    } catch {
-      // Preference just won't persist.
-    }
+    updateAppSetting("defaultView", next);
   };
 
   // "/" focuses the search box, like most catalogue UIs.

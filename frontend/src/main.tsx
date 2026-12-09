@@ -1,7 +1,23 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { defineHubElements } from "hub/kit";
+// Pebble, the shared style of the Hub kit's elements (profile menu, settings page): the tokens and the components they use.
+// base.css is left out: Tailwind's preflight already resets the page.
+import "shared-style-lib/pebble/src/css/tokens.css";
+import "shared-style-lib/pebble/src/css/button.css";
+import "shared-style-lib/pebble/src/css/form.css";
+import "shared-style-lib/pebble/src/css/dropdown.css";
+import "shared-style-lib/pebble/src/css/menu.css";
+import "shared-style-lib/pebble/src/css/appbar.css";
+import "shared-style-lib/pebble/src/css/settings.css";
 import { App } from "./App.tsx";
+import { initAppSettings } from "./appSettings";
+import { initTheme } from "./theme";
 import "./index.css";
+
+defineHubElements();
+initTheme();
+void initAppSettings();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

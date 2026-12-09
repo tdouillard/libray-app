@@ -6,13 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Libray - Track your book collection</title>
     <script>
+      /* Before first paint. The theme key of earlier builds of this app ("theme") moves to the Hub kit's key
+         (hub.theme) once, so the kit's boot script below already sees the saved choice. */
       try {
-        var t = localStorage.getItem("theme");
-        if (t === "dark" || (t !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
-          document.documentElement.classList.add("dark");
+        var legacyTheme = localStorage.getItem("theme");
+        if ((legacyTheme === "light" || legacyTheme === "dark") && !localStorage.getItem("hub.theme")) {
+          localStorage.setItem("hub.theme", legacyTheme);
         }
       } catch (e) {}
     </script>
+    <!-- The Hub kit's theme boot: sets data-theme on <html> from the cookie hub_prefs, then hub.theme, then the OS. -->
+    <script src="/vendor/hub-kit/theme-boot.js"></script>
   </head>
   <body>
     <div id="root"></div>

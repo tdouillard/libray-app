@@ -89,7 +89,6 @@ const Spine = memo(function Spine({ item, entering, selected, onSelect, onHover 
       { duration: 500, easing: "cubic-bezier(.22,.8,.3,1)" }
     );
     // runs once, at mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const kind = book.kind;

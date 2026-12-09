@@ -1,4 +1,4 @@
-/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.2.x). The kit is plain JavaScript;
+/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.3.x). The kit is plain JavaScript;
    these declarations describe the parts this app uses. See the kit's README for the behaviour. */
 declare module "hub/kit" {
   export interface HubUser {
@@ -95,4 +95,87 @@ declare module "hub/kit" {
   }
 
   export function createAuth(client: SupabaseClient, options?: AuthOptions): HubAuth;
+
+  /* Language and theme (kit/prefs.js). */
+  export const LANGS: readonly ("en" | "fr" | "de")[];
+  export const THEMES: readonly ("light" | "dark")[];
+  export type HubLang = "en" | "fr" | "de";
+  export type HubTheme = "light" | "dark";
+  export const LANG_KEY: string;
+  export const THEME_KEY: string;
+  export function validLang(value: unknown): HubLang | null;
+  export function validTheme(value: unknown): HubTheme | null;
+  export function languageFromUser(user: HubUser | null | undefined): HubLang | null;
+  export function getLang(user?: HubUser | null): HubLang;
+  export function setLang(lang: string): HubLang;
+  export function getTheme(): HubTheme;
+  export function setTheme(theme: string): HubTheme;
+  export function applyTheme(): HubTheme;
+  export function applyLang(user?: HubUser | null): HubLang;
+  export function onPrefsChange(callback: (prefs: { lang: HubLang; theme: HubTheme }) => void): () => void;
+
+  /* Custom elements (kit/elements/index.js). */
+  export function defineHubElements(): boolean;
+
+  /* App settings (kit/settings-schema.js). */
+  export type Label = string | { en?: string; fr?: string; de?: string };
+  export type FieldType = "toggle" | "select" | "segmented" | "number" | "text" | "color";
+  export interface FieldOption {
+    value: string | number;
+    label?: Label;
+  }
+  export interface SettingField {
+    key: string;
+    type: FieldType;
+    label?: Label;
+    hint?: Label;
+    default?: unknown;
+    options?: (FieldOption | string | number)[];
+    min?: number;
+    max?: number;
+    step?: number;
+    maxLength?: number;
+    required?: boolean;
+    validate?: (value: unknown) => string | null;
+  }
+  export interface SettingsSectionContext {
+    lang: HubLang;
+    values: Record<string, unknown>;
+    set: (key: string, value: unknown) => Promise<boolean>;
+    auth: HubAuth | null;
+    element: HTMLElement;
+  }
+  export interface SettingsSection {
+    id: string;
+    title: Label;
+    icon?: string;
+    hint?: Label;
+    danger?: boolean;
+    fields?: SettingField[];
+    render?: (container: HTMLElement, ctx: SettingsSectionContext) => void | (() => void);
+  }
+  export interface SettingsConfig {
+    appId: string;
+    title?: Label;
+    subtitle?: Label;
+    account?: "link" | "none";
+    preferences?: boolean | "after";
+    store?: "device" | "account" | { load(): unknown; save(values: Record<string, unknown>): unknown };
+    sections: SettingsSection[];
+  }
+  export interface NormalizedSchema {
+    appId: string;
+    store: unknown;
+    sections: { id: string; fields: { key: string; default: unknown }[] }[];
+  }
+  export function normalizeSchema(config: SettingsConfig): NormalizedSchema;
+  export function mergeDefaults(schema: NormalizedSchema, stored: Record<string, unknown> | null): Record<string, unknown>;
+  export function createDeviceStore(
+    appId: string,
+    storage?: KitStorage | null,
+  ): { load(): Record<string, unknown>; save(values: Record<string, unknown>): void };
+  export function loadAppSettings(
+    config: SettingsConfig,
+    options?: { client?: SupabaseClient; storage?: KitStorage | null },
+  ): Promise<Record<string, unknown>>;
 }

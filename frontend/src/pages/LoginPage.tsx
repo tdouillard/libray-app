@@ -32,7 +32,7 @@ export function LoginPage() {
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{t("login.title")}</h1>
           </div>
           <select
-            aria-label={t("account.language")}
+            aria-label={t("menu.language")}
             value={lang}
             onChange={(e) => isLanguage(e.target.value) && setLang(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm"

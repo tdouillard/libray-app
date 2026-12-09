@@ -48,6 +48,8 @@ export function joinNames(...lists: Array<string | undefined>): string {
 /** "井上雄彦 (Takehiko Inoue)" -> "Takehiko Inoue" (native script followed by the romanised name). */
 export function cleanPersonName(name: string): string {
   const match = name.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  // \u0000 is the start of the Latin range here, not a stray control character.
+  // eslint-disable-next-line no-control-regex
   const nonLatin = /[^\u0000-ɏ]/;
   if (match && nonLatin.test(match[1]) && !nonLatin.test(match[2])) return match[2].trim();
   return name.trim();

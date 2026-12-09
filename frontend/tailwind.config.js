@@ -4,6 +4,8 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
+  // The dark variant follows the Hub kit's theme: data-theme="dark" on <html> (set by the kit, see src/theme.ts).
+  darkMode: ["class", '[data-theme="dark"]'],
   theme: {
     extend: {},
   },

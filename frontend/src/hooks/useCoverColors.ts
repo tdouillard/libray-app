@@ -35,7 +35,6 @@ export function useCoverColors(books: Pick<Book, "id" | "cover" | "isbn">[]): Re
       cancelled = true;
     };
     // `colors` is intentionally left out: only newly seen books need work.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [books]);
 
   return colors;

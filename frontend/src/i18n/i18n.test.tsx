@@ -1,27 +1,16 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { LANG_KEY, setLang as setKitLang } from "hub/kit";
 import en from "./en";
 import fr from "./fr";
 import de from "./de";
 import { getLocale, setLanguage, t } from "./index";
 import { I18nProvider, useI18n } from "./I18nContext";
-import { ProfileMenu } from "../components/ProfileMenu";
-import { MemoryRouter } from "react-router-dom";
-
-const auth = {
-  user: { id: "u1", email: "me@example.com", user_metadata: {} } as Record<string, unknown>,
-  displayName: "me",
-  initials: "ME",
-  signOut: vi.fn(),
-  saveLanguage: vi.fn(),
-  avatarUrl: vi.fn().mockResolvedValue(""),
-};
-vi.mock("../auth/AuthContext", () => ({ useAuth: () => auth }));
 
 afterEach(() => {
   setLanguage("en");
   window.localStorage.clear();
-  auth.saveLanguage.mockReset().mockResolvedValue(undefined);
-  auth.signOut.mockReset();
+  // The kit also keeps the choice in the cookie hub_prefs.
+  document.cookie = "hub_prefs=; Path=/; Max-Age=0";
 });
 
 describe("dictionaries", () => {
@@ -42,9 +31,9 @@ describe("dictionaries", () => {
 
 describe("t()", () => {
   it("translates, fills placeholders and follows the current language", () => {
-    expect(t("account.currentEmail", { email: "a@b.c" })).toBe("Currently a@b.c");
+    expect(t("shared.count", { shown: 2, total: 5 })).toBe("2 / 5 books");
     setLanguage("fr");
-    expect(t("account.currentEmail", { email: "a@b.c" })).toBe("Actuellement a@b.c");
+    expect(t("shared.count", { shown: 2, total: 5 })).toBe("2 / 5 livres");
     expect(getLocale()).toBe("fr-FR");
     setLanguage("de");
     expect(t("nav.collections")).toBe("Sammlungen");
@@ -53,7 +42,7 @@ describe("t()", () => {
   it("ignores unknown languages and leaves unknown placeholders alone", () => {
     setLanguage("xx");
     expect(t("nav.books")).toBe("Books");
-    expect(t("account.currentEmail")).toBe("Currently {email}");
+    expect(t("shared.count")).toBe("{shown} / {total} books");
   });
 });
 
@@ -69,68 +58,32 @@ describe("I18nProvider", () => {
     );
   }
 
-  it("applies a language at once and remembers it on this device", () => {
+  it("applies a language at once and keeps it in the Hub kit's preference (shared with the other apps)", () => {
     const { unmount } = render(<I18nProvider><Probe /></I18nProvider>);
     expect(screen.getByTestId("text").textContent).toBe("Books");
 
     fireEvent.click(screen.getByText("fr"));
     expect(screen.getByTestId("text").textContent).toBe("Livres");
     expect(document.documentElement.lang).toBe("fr");
-    expect(window.localStorage.getItem("libray.language")).toBe("fr");
+    expect(window.localStorage.getItem(LANG_KEY)).toBe("fr");
     unmount();
 
     render(<I18nProvider><Probe /></I18nProvider>);
     expect(screen.getByTestId("lang").textContent).toBe("fr");
   });
-});
 
-describe("ProfileMenu", () => {
-  const renderMenu = () =>
-    render(
-      <MemoryRouter>
-        <I18nProvider>
-          <ProfileMenu />
-        </I18nProvider>
-      </MemoryRouter>
-    );
-
-  it("opens with the user, a language select, settings and sign out, and closes on Escape", () => {
-    renderMenu();
-    expect(screen.queryByRole("menu")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Profile menu" }));
-    expect(screen.getByRole("menu")).not.toBeNull();
-    expect(screen.getByText("me@example.com")).not.toBeNull();
-    expect(screen.getByRole("menuitem", { name: /Settings/ }).getAttribute("href")).toBe("/account");
-
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
+  it("follows a language changed on the kit (the profile menu or the settings page)", () => {
+    render(<I18nProvider><Probe /></I18nProvider>);
+    act(() => setKitLang("de"));
+    expect(screen.getByTestId("text").textContent).toBe("Bücher");
+    expect(screen.getByTestId("lang").textContent).toBe("de");
   });
 
-  it("changes the language, translates the menu and saves it to the account", async () => {
-    renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: "Profile menu" }));
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "de" } });
-
-    expect(await screen.findByRole("menuitem", { name: /Einstellungen/ })).not.toBeNull();
-    await waitFor(() => expect(auth.saveLanguage).toHaveBeenCalledWith("de"));
-  });
-
-  it("keeps the new language but reports it when saving to the account fails", async () => {
-    auth.saveLanguage.mockRejectedValue(new Error("offline"));
-    renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: "Profile menu" }));
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "fr" } });
-
-    expect(await screen.findByText("Impossible d’enregistrer votre langue : offline")).not.toBeNull();
-    expect(screen.getByRole("menuitem", { name: /Paramètres/ })).not.toBeNull();
-  });
-
-  it("signs out from the menu", () => {
-    renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: "Profile menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Sign out/ }));
-    expect(auth.signOut).toHaveBeenCalled();
-    expect(screen.queryByRole("menu")).toBeNull();
+  it("moves a language saved by an earlier build of the app to the kit's preference, once", () => {
+    window.localStorage.setItem("libray.language", "de");
+    render(<I18nProvider><Probe /></I18nProvider>);
+    expect(screen.getByTestId("lang").textContent).toBe("de");
+    expect(window.localStorage.getItem(LANG_KEY)).toBe("de");
+    expect(window.localStorage.getItem("libray.language")).toBeNull();
   });
 });

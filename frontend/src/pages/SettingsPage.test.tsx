@@ -1,0 +1,113 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { createDeviceStore, defineHubElements, setLang as setKitLang, THEME_KEY } from "hub/kit";
+import { ProfileMenu } from "../components/ProfileMenu";
+import { SettingsPage } from "./SettingsPage";
+import { I18nProvider } from "../i18n/I18nContext";
+import { initAppSettings, SETTINGS_APP_ID } from "../appSettings";
+
+// The kit's auth object, signed in as "me" (services/hub.ts exports it).
+const { auth, user } = vi.hoisted(() => {
+  const user = { id: "u1", email: "me@example.com", user_metadata: {} } as Record<string, unknown>;
+  return {
+    user,
+    auth: {
+      signedIn: true,
+      user,
+      displayName: "me",
+      email: "me@example.com",
+      hubUrl: "https://hub.tdouillard.fr/",
+      ssoEnabled: true,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+      accountUrl: () => "https://hub.tdouillard.fr/account?return=%2F",
+    },
+  };
+});
+vi.mock("../services/hub", () => ({ auth }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user }) }));
+// No library shares in these tests: the Sharing section shows its "off" state.
+vi.mock("../services/sharing", () => ({
+  getMyShare: vi.fn().mockResolvedValue(null),
+  enableShare: vi.fn(),
+  regenerateShare: vi.fn(),
+  disableShare: vi.fn(),
+  shareUrl: (token: string) => `https://library.tdouillard.fr/?share=${token}`,
+}));
+
+defineHubElements();
+
+// Menu on the home page, settings page on /settings: the way a user reaches them.
+const renderApp = () =>
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <I18nProvider>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <>
+                <ProfileMenu />
+                <p>Books page</p>
+              </>
+            }
+          />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Routes>
+      </I18nProvider>
+    </MemoryRouter>
+  );
+
+const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+
+describe("settings from the profile menu", () => {
+  beforeAll(async () => {
+    await initAppSettings();
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    document.cookie = "hub_prefs=; Path=/; Max-Age=0";
+    document.documentElement.removeAttribute("data-theme");
+    act(() => setKitLang("en"));
+  });
+
+  it("opens the settings page from the menu, with the Account, Preferences and the library's sections", async () => {
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(await screen.findByRole("button", { name: /Books/ })).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Sharing/ })).not.toBeNull();
+    expect(screen.getByText("Manage account on Hub")).not.toBeNull();
+  });
+
+  it("switches the theme from the menu: the page and the saved choice follow", () => {
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem(THEME_KEY)).toBe("dark");
+  });
+
+  it("switches the language from the menu: the menu and the app's text change", () => {
+    renderApp();
+    openMenu();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "fr" } });
+
+    expect(document.documentElement.lang).toBe("fr");
+    expect(screen.getByRole("button", { name: "Menu du compte" })).not.toBeNull();
+    expect(window.localStorage.getItem("hub.lang")).toBe("fr");
+  });
+
+  it("keeps a library setting changed on the settings page on this device", async () => {
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+
+    await waitFor(() => expect(createDeviceStore(SETTINGS_APP_ID).load()).toMatchObject({ defaultView: "list" }));
+  });
+});

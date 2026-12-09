@@ -8,7 +8,6 @@ const auth = {
   recovering: false,
   hasAccess: false,
   signOut: vi.fn(),
-  saveLanguage: vi.fn(),
 };
 vi.mock("./auth/AuthContext", () => ({ useAuth: () => auth }));
 vi.mock("./auth/useLanguage", () => ({ useLanguageSync: () => {} }));

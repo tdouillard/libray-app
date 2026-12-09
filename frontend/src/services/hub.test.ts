@@ -196,40 +196,6 @@ describe("calls as the signed-in user", () => {
     stop();
   });
 
-  it("uploads a photo untouched and builds a signed URL", async () => {
-    const hub = await loadHub(session());
-    const calls = fetchMock((url) =>
-      url.includes("/object/sign/") ? json({ signedURL: "/object/sign/avatars/u1/avatar.jpg?token=t" }) : json({})
-    );
-    const blob = new Blob(["x"], { type: "image/jpeg" });
-    await hub.uploadObject("avatars", "u1/avatar.jpg", blob);
-    expect(calls[0].init.body).toBe(blob);
-    expect(headersOf(calls[0].init)["Content-Type"]).toBe("image/jpeg");
-    expect(headersOf(calls[0].init)["x-upsert"]).toBe("true");
-    expect(headersOf(calls[0].init)["Accept-Profile"]).toBeUndefined();
-
-    expect(await hub.signedUrl("avatars", "u1/avatar.jpg", 3600)).toBe(
-      `${PROJECT}/storage/v1/object/sign/avatars/u1/avatar.jpg?token=t`
-    );
-  });
-
-  it("asks for a reset email with the redirect URL, with the publishable key", async () => {
-    const hub = await loadHub();
-    const calls = fetchMock(() => new Response(null, { status: 200 }));
-    await hub.resetPasswordForEmail("me@example.com", "https://app/");
-    expect(calls[0].url).toBe(`${PROJECT}/auth/v1/recover?redirect_to=${encodeURIComponent("https://app/")}`);
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({ email: "me@example.com" });
-    expect(headersOf(calls[0].init).Authorization).toBe("Bearer anon");
-  });
-
-  it("signs out other sessions only", async () => {
-    const hub = await loadHub(session());
-    const calls = fetchMock(() => new Response(null, { status: 204 }));
-    await hub.signOutOthers();
-    expect(calls[0].url).toBe(`${PROJECT}/auth/v1/logout?scope=others`);
-    expect(hub.hub.user).not.toBeNull();
-  });
-
   it("consumes the session handed over in the URL hash, and recognises a password reset link", async () => {
     const hub = await loadHub();
     fetchMock(() => json(user));
@@ -237,14 +203,6 @@ describe("calls as the signed-in user", () => {
     expect(await hub.consumeHashSession("#access_token=at2&refresh_token=rt2&expires_in=100&type=signup")).toBe("session");
     expect(hub.hub.user?.id).toBe("u1");
     expect(await hub.consumeHashSession("#access_token=at3&refresh_token=rt3&type=recovery")).toBe("recovery");
-  });
-
-  it("forgets the session without calling the server", async () => {
-    const hub = await loadHub(session());
-    const calls = fetchMock();
-    hub.forgetSession();
-    expect(hub.hub.user).toBeNull();
-    expect(calls).toHaveLength(0);
   });
 });
 

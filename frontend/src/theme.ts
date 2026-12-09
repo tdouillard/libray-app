@@ -1,47 +1,31 @@
-import { useSyncExternalStore } from "react";
+import { applyTheme, getTheme, setTheme, THEME_KEY, THEMES, type HubTheme } from "hub/kit";
 
-/* Light/dark theme, remembered on this device. The initial class is applied by the inline script in index.html
-   (before first paint, to avoid a flash); without a saved choice the OS preference is used. */
-export type Theme = "light" | "dark";
+/* Light/dark theme: the Hub kit's preference (shared by every app, see the kit's prefs.js). The kit sets data-theme on
+   <html>; Tailwind's `dark:` variant and the remapped colours in index.css follow that attribute. The first paint is
+   set by the kit's theme-boot.js (see index.html). */
+export type Theme = HubTheme;
 
-const KEY = "theme";
-const listeners = new Set<() => void>();
+/* The key earlier builds of this app stored the theme under. It is moved to the kit's preference once. */
+const LEGACY_KEY = "theme";
 
-function readStored(): Theme | null {
+/* Moves a theme saved under the old key to the kit's preference, then removes the old key. index.html copies it before
+   the first paint; this writes it through the kit too, so the cookie the other apps read is set. */
+export function migrateLegacyTheme(): void {
   try {
-    const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : null;
+    const legacy = localStorage.getItem(LEGACY_KEY);
+    // The kit's own value wins when it differs (another app chose it since); equal or missing, the old one is written.
+    const kit = localStorage.getItem(THEME_KEY) ?? legacy;
+    if (legacy && legacy === kit && (THEMES as readonly string[]).includes(legacy)) setTheme(legacy);
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
-    return null;
+    /* storage blocked: nothing to move */
   }
 }
 
-export function getTheme(): Theme {
-  const stored = readStored();
-  if (stored) return stored;
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+/* Start-up: the old key is moved, then the saved theme is applied to <html>. */
+export function initTheme(): Theme {
+  migrateLegacyTheme();
+  return applyTheme();
 }
 
-export function applyTheme(theme: Theme) {
-  document.documentElement.classList.toggle("dark", theme === "dark");
-}
-
-export function setTheme(theme: Theme) {
-  try {
-    localStorage.setItem(KEY, theme);
-  } catch {
-    /* storage unavailable: the theme still applies for this session */
-  }
-  applyTheme(theme);
-  listeners.forEach((l) => l());
-}
-
-const subscribe = (cb: () => void) => {
-  listeners.add(cb);
-  return () => void listeners.delete(cb);
-};
-
-export function useTheme() {
-  const theme = useSyncExternalStore(subscribe, getTheme, () => "light" as Theme);
-  return { theme, setTheme, toggle: () => setTheme(theme === "dark" ? "light" : "dark") };
-}
+export { getTheme, setTheme, applyTheme };

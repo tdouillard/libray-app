@@ -159,7 +159,6 @@ interface CallInit {
 /* A call to the Supabase Auth, Storage or PostgREST API. The session's token is refreshed first when it is close to expiry. */
 async function call(path: string, { method = "GET", body, headers = {}, token, anonymous = false }: CallInit = {}): Promise<any> {
   const bearer = anonymous ? hub.key : (token ?? (await hub.accessToken()));
-  const blob = body instanceof Blob ? body : null;
   let res: Response;
   try {
     res = await globalThis.fetch(hub.url + path, {
@@ -167,10 +166,10 @@ async function call(path: string, { method = "GET", body, headers = {}, token, a
       headers: {
         apikey: hub.key,
         Authorization: "Bearer " + bearer,
-        "Content-Type": blob ? blob.type : "application/json",
+        "Content-Type": "application/json",
         ...headers,
       },
-      body: body === undefined ? undefined : blob ?? JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(t("error.network"), 0, "network");
@@ -199,22 +198,6 @@ export async function updateUser(attributes: Record<string, unknown>, redirectTo
   return user;
 }
 
-/* Emails a one-time code (nonce) that confirms a sensitive change such as an email update. */
-export async function reauthenticate(): Promise<void> {
-  await call("/auth/v1/reauthenticate");
-}
-
-/* Emails a link that leads to the "new password" screen of the app. */
-export async function resetPasswordForEmail(email: string, redirectTo?: string): Promise<void> {
-  // GoTrue reads redirect_to from the query string only.
-  await call(withRedirect("/auth/v1/recover", redirectTo), { method: "POST", body: { email }, anonymous: true });
-}
-
-/* Ends every other session of the signed-in user; this browser stays signed in. */
-export async function signOutOthers(): Promise<void> {
-  await call("/auth/v1/logout?scope=others", { method: "POST" });
-}
-
 /* Session handed over in the URL hash after an email link. Returns the link type ("recovery" for a password reset link,
    "session" for any other) or false when the hash holds no session. */
 export async function consumeHashSession(hash: string): Promise<false | "recovery" | "session"> {
@@ -232,26 +215,8 @@ export async function consumeHashSession(hash: string): Promise<false | "recover
   return params.get("type") === "recovery" ? "recovery" : "session";
 }
 
-/* Private objects of the signed-in user (the photo). */
-export async function uploadObject(bucket: string, objectPath: string, blob: Blob): Promise<void> {
-  await call(`/storage/v1/object/${bucket}/${objectPath}`, { method: "POST", body: blob, headers: { "x-upsert": "true" } });
-}
-
-export async function signedUrl(bucket: string, objectPath: string, expiresIn: number): Promise<string> {
-  const { signedURL } = await call(`/storage/v1/object/sign/${bucket}/${objectPath}`, { method: "POST", body: { expiresIn } });
-  return `${hub.url}/storage/v1${signedURL}`;
-}
-
-export async function removeObject(bucket: string, objectPath: string): Promise<void> {
-  await call(`/storage/v1/object/${bucket}`, { method: "DELETE", body: { prefixes: [objectPath] } });
-}
-
 /* PostgREST function call with the publishable key only (no user session). Used for the public shared library. */
 export function publicRpc<T = any>(fn: string, args: Record<string, unknown>, schema: string | null = APP_SCHEMA): Promise<T> {
   return call(`/rest/v1/rpc/${fn}`, { method: "POST", body: args, headers: profileHeaders("POST", schema), anonymous: true });
 }
 
-/* Drops the session without calling the server (used once the account no longer exists). */
-export function forgetSession(): void {
-  hub.forgetSession();
-}
