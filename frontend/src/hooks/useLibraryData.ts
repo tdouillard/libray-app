@@ -26,19 +26,13 @@ export function useLibraryData() {
   }, []);
 
   /**
-   * Creates a "Series" collection for every series with more than one volume that has none,
-   * and completes the existing one otherwise. Runs one at a time; idempotent.
+   * Completes the saved "Series" collections with new volumes. Series without a saved collection are
+   * no longer created here: they are derived on the fly (see services/autoCollections). Runs one at a
+   * time; idempotent.
    */
   const syncSeriesCollections = useCallback(() => {
     const run = async () => {
       const plan = planSeriesCollections(booksRef.current, collectionsRef.current);
-      for (const collection of plan.create) {
-        await libraryApi.createCollection(collection);
-        setCollections((current) => [collection, ...current]);
-        setBooks((current) =>
-          current.map((b) => (collection.bookIds.includes(b.id) ? { ...b, collectionIds: [...b.collectionIds, collection.id] } : b))
-        );
-      }
       for (const { collectionId, bookIds } of plan.addBooks) {
         await libraryApi.addBooksToCollection(collectionId, bookIds);
         setCollections((current) =>
@@ -91,8 +85,15 @@ export function useLibraryData() {
     async (collection: Collection) => {
       await libraryApi.createCollection(collection);
       setCollections((current) => [collection, ...current]);
+      if (collection.bookIds.length > 0) {
+        setBooks((current) =>
+          current.map((b) =>
+            collection.bookIds.includes(b.id) ? { ...b, collectionIds: [...b.collectionIds, collection.id] } : b
+          )
+        );
+      }
     },
-    [setCollections]
+    [setBooks, setCollections]
   );
 
   const updateBook = useCallback(
@@ -102,6 +103,55 @@ export function useLibraryData() {
       if (SERIES_FIELDS.some((field) => field in updates)) await syncSeriesCollections();
     },
     [setBooks, syncSeriesCollections]
+  );
+
+  const updateCollection = useCallback(
+    async (collectionId: string, updates: Partial<Pick<Collection, "name" | "description" | "accent" | "type">>) => {
+      await libraryApi.updateCollection(collectionId, updates);
+      setCollections((current) => current.map((c) => (c.id === collectionId ? { ...c, ...updates } : c)));
+    },
+    [setCollections]
+  );
+
+  const deleteCollection = useCallback(
+    async (collectionId: string) => {
+      await libraryApi.deleteCollection(collectionId);
+      setCollections((current) => current.filter((c) => c.id !== collectionId));
+      setBooks((current) =>
+        current.map((b) => ({ ...b, collectionIds: b.collectionIds.filter((id) => id !== collectionId) }))
+      );
+    },
+    [setBooks, setCollections]
+  );
+
+  const addBooksToCollection = useCallback(
+    async (collectionId: string, bookIds: string[]) => {
+      const collection = collectionsRef.current.find((c) => c.id === collectionId);
+      const fresh = bookIds.filter((id) => !collection?.bookIds.includes(id));
+      await libraryApi.addBooksToCollection(collectionId, fresh);
+      setCollections((current) =>
+        current.map((c) => (c.id === collectionId ? { ...c, bookIds: [...c.bookIds, ...fresh] } : c))
+      );
+      setBooks((current) =>
+        current.map((b) => (fresh.includes(b.id) ? { ...b, collectionIds: [...b.collectionIds, collectionId] } : b))
+      );
+    },
+    [setBooks, setCollections]
+  );
+
+  const removeBooksFromCollection = useCallback(
+    async (collectionId: string, bookIds: string[]) => {
+      await libraryApi.removeBooksFromCollection(collectionId, bookIds);
+      setCollections((current) =>
+        current.map((c) => (c.id === collectionId ? { ...c, bookIds: c.bookIds.filter((id) => !bookIds.includes(id)) } : c))
+      );
+      setBooks((current) =>
+        current.map((b) =>
+          bookIds.includes(b.id) ? { ...b, collectionIds: b.collectionIds.filter((id) => id !== collectionId) } : b
+        )
+      );
+    },
+    [setBooks, setCollections]
   );
 
   const deleteBook = useCallback(
@@ -124,6 +174,10 @@ export function useLibraryData() {
     addBook,
     addBooks,
     addCollection,
+    updateCollection,
+    deleteCollection,
+    addBooksToCollection,
+    removeBooksFromCollection,
     updateBook,
     deleteBook,
     refreshLibrary,

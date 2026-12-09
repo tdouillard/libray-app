@@ -1,6 +1,13 @@
+import * as collectionsShared from "./parts/collectionsShared";
+import * as collectionsIndex from "./parts/collectionsIndex";
+import * as collectionDetail from "./parts/collectionDetail";
 /* English dictionary: the source of truth for message keys (fr.ts and de.ts must define every key).
    `{name}` placeholders are filled by t(key, { name }). */
 const en = {
+  ...collectionsShared.en,
+  ...collectionsIndex.en,
+  ...collectionDetail.en,
+
   "app.tagline": "Personal library",
 
   "shared.loading": "Loading…",

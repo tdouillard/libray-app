@@ -1,167 +1,426 @@
-import { useState } from "react";
-import { displayTitle } from "../bookTitle";
-import { BookCover } from "../components/BookCover";
-import { CollectionCard } from "../components/CollectionCard";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAutoCollections } from "../hooks/useAutoCollections";
 import { useLibraryData } from "../hooks/useLibraryData";
-import type { Collection } from "../types";
+import { useSeriesTotals } from "../hooks/useSeriesTotals";
+import { getLocale } from "../i18n";
+import { useI18n } from "../i18n/I18nContext";
+import {
+  GROUPINGS,
+  GROUPING_TO_TYPE,
+  type AutoCollection,
+  type CollectionsLayout,
+  type CollectionsSort,
+  type CollectionsView,
+  type Grouping,
+  type SeriesQuery,
+} from "../collections/types";
+import type { Book, Collection } from "../types";
+import { accentForKey } from "../components/collections/accent";
+import { ActivityPanel } from "../components/collections/ActivityPanel";
+import { AlmostThereStrip } from "../components/collections/AlmostThereStrip";
+import { AutoCollectionCard } from "../components/collections/AutoCollectionCard";
+import { CollectionPreviewDrawer } from "../components/collections/CollectionPreviewDrawer";
+import { CollectionsSettingsModal } from "../components/collections/CollectionsSettingsModal";
+import { CollectionsToolbar } from "../components/collections/CollectionsToolbar";
+import { NewCollectionModal } from "../components/collections/NewCollectionModal";
+import { SavedCollectionCard } from "../components/collections/SavedCollectionCard";
+import {
+  GROUPING_LABEL,
+  matchesQuery,
+  ownedVolumeCount,
+  sortAutoCollections,
+  sortSavedCollections,
+} from "../components/collections/indexHelpers";
 
-const defaultCollectionForm = {
-  name: "",
-  description: "",
-  accent: "from-violet-500 to-fuchsia-500",
-};
+const SECTION_PREVIEW = 3;
+
+/** Title row of one section of the "All" view, with its "Show all" button. */
+function Section({
+  title,
+  count,
+  showAllLabel,
+  onShowAll,
+  children,
+}: {
+  title: string;
+  count: number;
+  showAllLabel: string;
+  onShowAll: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-lg font-semibold tracking-tight text-slate-900">
+          {title} <span className="text-sm font-normal text-slate-400">{count}</span>
+        </h3>
+        {count > SECTION_PREVIEW && (
+          <button
+            type="button"
+            onClick={onShowAll}
+            className="rounded-full px-3 py-1 text-sm font-semibold text-violet-700 transition hover:bg-violet-50"
+          >
+            {showAllLabel}
+          </button>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export function CollectionsPage() {
-  const { books, collections, isLoading, addCollection } = useLibraryData();
-  const [showForm, setShowForm] = useState(false);
-  const [formValues, setFormValues] = useState(defaultCollectionForm);
+  const { t } = useI18n();
+  const { books, collections, isLoading, addCollection, deleteCollection } = useLibraryData();
+  const auto = useAutoCollections(books, collections, isLoading);
+  const { result, settings, prefs, setPrefs } = auto;
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const [query, setQuery] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
-    const newCollection: Collection = {
-      id: crypto.randomUUID(),
-      name: formValues.name,
-      description: formValues.description || "A curated shelf of favorites.",
-      accent: formValues.accent,
-      type: "Default",
-      bookIds: [],
+  const booksById = useMemo(() => new Map(books.map((book): [string, Book] => [book.id, book])), [books]);
+
+  const seriesQueries = useMemo<SeriesQuery[]>(
+    () =>
+      result.collections
+        .filter((collection) => collection.grouping === "series")
+        .map((collection) => ({
+          id: collection.id,
+          name: collection.name,
+          kind: collection.kind,
+          originalTitle: collection.originalTitle,
+        })),
+    [result.collections]
+  );
+  const { totals } = useSeriesTotals(seriesQueries);
+
+  const enabledGroupings = GROUPINGS.filter((grouping) => settings.enabled[grouping]);
+  // A view whose grouping was switched off falls back to All.
+  const view: CollectionsView =
+    prefs.view === "all" || prefs.view === "manual" || settings.enabled[prefs.view] ? prefs.view : "all";
+  const sort: CollectionsSort = prefs.sort === "completion" && view !== "series" ? "size" : prefs.sort;
+  const layout: CollectionsLayout = prefs.layout;
+  const searching = query.trim().length > 0;
+  const locale = getLocale();
+
+  // "/" focuses the search, unless the user is already typing somewhere.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      event.preventDefault();
+      searchRef.current?.focus();
     };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-    await addCollection(newCollection);
-    setFormValues(defaultCollectionForm);
-    setShowForm(false);
+  const activityRank = useMemo(() => {
+    const rank = new Map<string, number>();
+    auto.activity.forEach((event, index) => {
+      if (!rank.has(event.collectionId)) rank.set(event.collectionId, index);
+    });
+    return rank;
+  }, [auto.activity]);
+
+  const ratioOf = useMemo(
+    () => (collection: AutoCollection) => {
+      if (collection.grouping !== "series") return -1;
+      const total = totals[collection.id]?.total;
+      if (!total) return -1;
+      return Math.min(1, ownedVolumeCount(collection.bookIds, booksById) / total);
+    },
+    [totals, booksById]
+  );
+
+  const autoInView = useMemo(
+    () =>
+      result.collections.filter(
+        (collection) =>
+          (view === "all" || collection.grouping === view) &&
+          matchesQuery(collection.name, collection.bookIds, booksById, query)
+      ),
+    [result.collections, view, booksById, query]
+  );
+  const sortedAuto = useMemo(
+    () => sortAutoCollections(autoInView, sort, { activityRank, ratioOf, locale }),
+    [autoInView, sort, activityRank, ratioOf, locale]
+  );
+
+  const savedInView = useMemo(
+    () =>
+      view === "all" || view === "manual"
+        ? collections.filter((collection) => matchesQuery(collection.name, collection.bookIds, booksById, query))
+        : [],
+    [collections, view, booksById, query]
+  );
+  const sortedSaved = useMemo(() => sortSavedCollections(savedInView, sort, locale), [savedInView, sort, locale]);
+
+  const groupCounts = useMemo(() => {
+    const counts = Object.fromEntries(GROUPINGS.map((grouping) => [grouping, 0])) as Record<Grouping, number>;
+    for (const collection of result.collections) counts[collection.grouping] += 1;
+    return counts;
+  }, [result.collections]);
+
+  const tabs: { view: CollectionsView; count: number }[] = [
+    { view: "all", count: result.collections.length + collections.length },
+    ...enabledGroupings.map((grouping) => ({ view: grouping, count: groupCounts[grouping] })),
+    { view: "manual", count: collections.length },
+  ];
+
+  const almostItems =
+    view === "manual" || searching ? [] : result.almost.filter((item) => view === "all" || item.grouping === view);
+
+  const stats = useMemo(() => {
+    const covered = new Set<string>();
+    for (const collection of result.collections) collection.bookIds.forEach((id) => covered.add(id));
+    for (const collection of collections) collection.bookIds.forEach((id) => covered.add(id));
+
+    let owned = 0;
+    let total = 0;
+    for (const collection of result.collections) {
+      if (collection.grouping !== "series") continue;
+      const known = totals[collection.id]?.total;
+      if (!known) continue;
+      owned += Math.min(known, ownedVolumeCount(collection.bookIds, booksById));
+      total += known;
+    }
+    return {
+      automatic: result.collections.length,
+      saved: collections.length,
+      covered: covered.size,
+      completion: total > 0 ? Math.round((owned / total) * 100) : null,
+    };
+  }, [result.collections, collections, totals, booksById]);
+
+  const previewCollection = previewId ? auto.findById(previewId) : undefined;
+  const visibleCount = autoInView.length + savedInView.length;
+
+  const handleConvert = (collection: AutoCollection) => {
+    void addCollection({
+      id: crypto.randomUUID(),
+      name: collection.name,
+      description: "",
+      accent: accentForKey(collection.id),
+      type: GROUPING_TO_TYPE[collection.grouping],
+      bookIds: [...collection.bookIds],
+    });
   };
+
+  const handleDelete = (collection: Collection) => {
+    if (window.confirm(t("collections.index.deleteConfirm", { name: collection.name }))) {
+      void deleteCollection(collection.id);
+    }
+  };
+
+  const gridClass = layout === "grid" ? "grid gap-5 sm:grid-cols-2 xl:grid-cols-3" : "flex flex-col gap-3";
+
+  const renderAuto = (list: AutoCollection[]) =>
+    list.map((collection) => (
+      <AutoCollectionCard
+        key={collection.id}
+        collection={collection}
+        booksById={booksById}
+        total={totals[collection.id]}
+        layout={layout}
+        onOpen={setPreviewId}
+        onTogglePin={auto.togglePin}
+        onHide={auto.hide}
+        onRename={auto.rename}
+        onConvert={handleConvert}
+      />
+    ));
+
+  const renderSaved = (list: Collection[]) =>
+    list.map((collection) => (
+      <SavedCollectionCard
+        key={collection.id}
+        collection={collection}
+        booksById={booksById}
+        layout={layout}
+        onDelete={handleDelete}
+      />
+    ));
+
+  let content: ReactNode;
+  if (isLoading) {
+    content = (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-slate-500">
+        {t("collections.index.loading")}
+      </div>
+    );
+  } else if (visibleCount === 0) {
+    const message = searching
+      ? t("collections.index.noMatch", { query: query.trim() })
+      : books.length === 0
+        ? null
+        : view === "manual"
+          ? t("collections.index.noSaved")
+          : t("collections.index.noViewItems");
+    content = (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-slate-500">
+        {message === null ? (
+          <>
+            <p className="text-lg font-semibold text-slate-800">{t("collections.index.emptyLibraryTitle")}</p>
+            <p className="mt-2 text-sm">{t("collections.index.emptyLibraryBody")}</p>
+          </>
+        ) : (
+          <p>{message}</p>
+        )}
+        {searching && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="mt-4 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+          >
+            {t("collections.index.clearSearch")}
+          </button>
+        )}
+      </div>
+    );
+  } else if (view === "all") {
+    const sections: (Grouping | "manual")[] = [...enabledGroupings, "manual"];
+    content = (
+      <div className="space-y-10">
+        {sections.map((group) => {
+          if (group === "manual") {
+            if (sortedSaved.length === 0) return null;
+            return (
+              <Section
+                key="manual"
+                title={t("collections.grouping.manual")}
+                count={sortedSaved.length}
+                showAllLabel={t("collections.index.showAll", { count: sortedSaved.length })}
+                onShowAll={() => setPrefs({ view: "manual" })}
+              >
+                <div className={gridClass}>{renderSaved(sortedSaved.slice(0, SECTION_PREVIEW))}</div>
+              </Section>
+            );
+          }
+          const items = sortedAuto.filter((collection) => collection.grouping === group);
+          if (items.length === 0) return null;
+          return (
+            <Section
+              key={group}
+              title={t(GROUPING_LABEL[group])}
+              count={items.length}
+              showAllLabel={t("collections.index.showAll", { count: items.length })}
+              onShowAll={() => setPrefs({ view: group })}
+            >
+              <div className={gridClass}>{renderAuto(items.slice(0, SECTION_PREVIEW))}</div>
+            </Section>
+          );
+        })}
+      </div>
+    );
+  } else if (view === "manual") {
+    content = <div className={gridClass}>{renderSaved(sortedSaved)}</div>;
+  } else {
+    content = <div className={gridClass}>{renderAuto(sortedAuto)}</div>;
+  }
 
   return (
     <div className="space-y-8">
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-600">
-              Collections
-            </p>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-900">
-              Organize your shelves by mood, theme, or series
-            </h2>
-          </div>
-
+      <section className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
+            {t("collections.index.eyebrow")}
+          </p>
+          <h2 className="mt-1 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+            {t("collections.index.title")}
+          </h2>
+          <p className="mt-2 text-slate-500">{t("collections.index.subtitle")}</p>
+        </div>
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setShowForm((current) => !current)}
-            className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-slate-50 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-white"
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
           >
-            {showForm ? "Close form" : "+ New collection"}
+            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+              <circle cx="16" cy="6" r="2" />
+              <circle cx="10" cy="12" r="2" />
+              <circle cx="16" cy="18" r="2" />
+            </svg>
+            {t("collections.index.settings")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setNewOpen(true)}
+            className="inline-flex items-center justify-center rounded-full bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-500"
+          >
+            {t("collections.index.newCollection")}
           </button>
         </div>
       </section>
 
-      {showForm && (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <form className="grid gap-4 md:grid-cols-2" onSubmit={handleSubmit}>
-            <label className="block text-sm text-slate-700 md:col-span-2">
-              Collection name
-              <input
-                value={formValues.name}
-                onChange={(event) => setFormValues((current) => ({ ...current, name: event.target.value }))}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 outline-none transition focus:border-violet-400 focus:bg-white"
-                placeholder="My favorite fantasy reads"
-                required
-              />
-            </label>
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+        {[
+          { label: t("collections.index.statAuto"), value: String(stats.automatic) },
+          { label: t("collections.index.statSaved"), value: String(stats.saved) },
+          { label: t("collections.index.statBooks"), value: String(stats.covered) },
+          {
+            label: t("collections.index.statCompletion"),
+            value: stats.completion === null ? "—" : `${stats.completion}%`,
+            hint: stats.completion === null ? t("collections.index.statNone") : undefined,
+          },
+        ].map((stat) => (
+          <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{stat.label}</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{stat.value}</p>
+            {stat.hint && <p className="mt-0.5 text-xs text-slate-400">{stat.hint}</p>}
+          </div>
+        ))}
+      </section>
 
-            <label className="block text-sm text-slate-700 md:col-span-2">
-              Description
-              <textarea
-                value={formValues.description}
-                onChange={(event) => setFormValues((current) => ({ ...current, description: event.target.value }))}
-                rows={3}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 outline-none transition focus:border-violet-400 focus:bg-white"
-                placeholder="A short description ..."
-              />
-            </label>
+      <div className="space-y-6">
+        <CollectionsToolbar
+          view={view}
+          tabs={tabs}
+          onView={(next) => setPrefs({ view: next })}
+          query={query}
+          onQuery={setQuery}
+          searchRef={searchRef}
+          sort={sort}
+          onSort={(next) => setPrefs({ sort: next })}
+          showCompletion={view === "series"}
+          layout={layout}
+          onLayout={(next) => setPrefs({ layout: next })}
+        />
 
-            <label className="block text-sm text-slate-700">
-              Accent style
-              <select
-                value={formValues.accent}
-                onChange={(event) => setFormValues((current) => ({ ...current, accent: event.target.value }))}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 outline-none transition focus:border-violet-400 focus:bg-white"
-              >
-                <option value="from-violet-500 to-fuchsia-500">Violet</option>
-                <option value="from-sky-500 to-cyan-500">Sky</option>
-                <option value="from-emerald-500 to-teal-500">Emerald</option>
-                <option value="from-amber-500 to-orange-500">Amber</option>
-                <option value="from-pink-500 to-rose-500">Pink</option>
-              </select>
-            </label>
+        <AlmostThereStrip items={almostItems} />
 
-            <div className="flex items-end justify-end gap-3 md:col-span-2">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-full bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500"
-              >
-                Save collection
-              </button>
-            </div>
-          </form>
-        </section>
+        {content}
+      </div>
+
+      <ActivityPanel events={auto.activity} onClear={auto.clearActivity} />
+
+      {settingsOpen && (
+        <CollectionsSettingsModal
+          settings={settings}
+          onChange={auto.setSettings}
+          hidden={result.hidden}
+          onRestore={auto.unhide}
+          all={[...result.collections, ...result.hidden]}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
 
-      <section className="grid gap-6 lg:grid-cols-[1.4fr_0.6fr]">
-        <div className="grid gap-5 md:grid-cols-2">
-          {isLoading ? (
-            <div className="md:col-span-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-slate-500">
-              Loading collections…
-            </div>
-          ) : collections.length > 0 ? (
-            collections.map((collection) => {
-              const collectionBooks = books.filter((book) => collection.bookIds.includes(book.id));
+      {newOpen && <NewCollectionModal onSave={(collection) => addCollection(collection)} onClose={() => setNewOpen(false)} />}
 
-              return (
-                <CollectionCard
-                  key={collection.id}
-                  collection={collection}
-                  bookCount={collectionBooks.length}
-                />
-              );
-            })
-          ) : (
-            <div className="md:col-span-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-slate-500">
-              No collections yet. Start by creating one.
-            </div>
-          )}
-        </div>
-
-        <aside className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">
-            Recent picks
-          </p>
-          <div className="mt-5 space-y-4">
-            {books.slice(0, 4).map((book) => (
-              <div key={book.id} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                <div className="h-16 w-12 shrink-0 overflow-hidden rounded-xl">
-                  <BookCover book={book} variant="compact" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-900">{displayTitle(book)}</p>
-                  <p className="text-xs text-slate-500">{book.author}</p>
-                </div>
-                <span className="rounded-full bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-600">
-                  {book.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </aside>
-      </section>
+      {previewCollection && (
+        <CollectionPreviewDrawer
+          collection={previewCollection}
+          booksById={booksById}
+          total={totals[previewCollection.id]}
+          onClose={() => setPreviewId(null)}
+        />
+      )}
     </div>
   );
 }

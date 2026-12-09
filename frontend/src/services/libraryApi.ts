@@ -133,6 +133,29 @@ export const libraryApi = {
     });
   },
 
+  async removeBooksFromCollection(collectionId: string, bookIds: string[]): Promise<void> {
+    if (bookIds.length === 0) return;
+    const ids = bookIds.map(encodeURIComponent).join(",");
+    await rest(`/collection_books?collection_id=eq.${encodeURIComponent(collectionId)}&book_id=in.(${ids})`, {
+      method: "DELETE",
+    });
+  },
+
+  async updateCollection(
+    id: string,
+    updates: Partial<Pick<Collection, "name" | "description" | "accent" | "type">>
+  ): Promise<void> {
+    const row: Record<string, unknown> = { ...updates };
+    for (const k of Object.keys(row)) if (row[k] === undefined) delete row[k];
+    if (Object.keys(row).length === 0) return;
+    await rest(`/collections?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: row });
+  },
+
+  /** Deletes the collection only; its books stay in the library (collection_books cascade). */
+  async deleteCollection(id: string): Promise<void> {
+    await rest(`/collections?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
   async createCollection(collection: Collection): Promise<void> {
     await rest("/collections", {
       method: "POST",

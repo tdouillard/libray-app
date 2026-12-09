@@ -327,7 +327,8 @@ const ANILIST_TIMEOUT_MS = 10000;
 let anilistQueue: Promise<unknown> = Promise.resolve();
 let anilistNextAt = 0;
 
-function anilistSlot(): Promise<void> {
+/** Waits for the next free AniList request slot. Every AniList caller (series totals too) must go through it. */
+export function anilistSlot(): Promise<void> {
   const slot = anilistQueue.then(async () => {
     const wait = anilistNextAt - Date.now();
     if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait));

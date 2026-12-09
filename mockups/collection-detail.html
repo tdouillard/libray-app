@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Library – Collection detail mock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: Inter, "Segoe UI", sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; }
+    .spine-text { writing-mode: vertical-rl; transform: rotate(180deg); }
+    .wood {
+      background-color: #92400e;
+      background-image:
+        repeating-linear-gradient(90deg, rgba(0,0,0,.07) 0 2px, transparent 2px 11px),
+        linear-gradient(180deg, #b45309 0%, #92400e 60%, #78350f 100%);
+    }
+    /* Designed covers scale their type to the cover width (cqw = 1% of the cover). */
+    .dc { container-type: inline-size; }
+    @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+    .pop { animation: pop .18s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900">
+
+  <!-- App header (same as Books mock) -->
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-8">
+        <span class="text-lg font-bold tracking-tight">📚 Library</span>
+        <nav class="hidden gap-1 text-sm font-medium sm:flex">
+          <a class="rounded-full px-3 py-1.5 text-slate-600 hover:bg-slate-100" href="books-redesign.html">Books</a>
+          <a class="rounded-full bg-slate-900 px-3 py-1.5 text-white" href="collections-redesign.html">Collections</a>
+          <a class="rounded-full px-3 py-1.5 text-slate-600 hover:bg-slate-100" href="#">Batch scan</a>
+        </nav>
+      </div>
+      <div class="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">D</div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6">
+
+    <!-- 1. Breadcrumb -->
+    <nav class="flex items-center gap-2 text-sm text-slate-500" aria-label="Breadcrumb">
+      <a href="collections-redesign.html" class="inline-flex items-center gap-1 rounded-full px-2 py-1 hover:bg-slate-200/70 hover:text-slate-800">← Collections</a>
+      <span class="text-slate-300">/</span>
+      <span id="crumb" class="font-medium text-slate-800"></span>
+    </nav>
+
+    <!-- 2. Hero banner -->
+    <section id="hero" class="relative mt-4 rounded-3xl text-white shadow-xl"></section>
+
+    <!-- 3. Volume tracker (Series only) -->
+    <section id="tracker" class="mt-6 hidden rounded-3xl border border-slate-200 bg-white p-5 sm:p-6"></section>
+
+    <div id="collection-body">
+      <!-- 4. Toolbar -->
+      <div id="toolbar" class="sticky top-0 z-20 mt-6 -mx-4 border-b border-slate-200 bg-slate-50/90 px-4 pb-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="relative min-w-[200px] flex-1">
+            <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="search" placeholder="Search within this collection…  ( / )"
+              class="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+          </div>
+          <select id="sort" class="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-400">
+            <option value="volume">Volume order</option>
+            <option value="title">Title A–Z</option>
+            <option value="author">Author A–Z</option>
+            <option value="recent">Recently added</option>
+            <option value="rating">Rating</option>
+          </select>
+          <div class="flex rounded-full border border-slate-200 bg-white p-0.5" role="group" aria-label="View">
+            <button data-view="grid" class="rounded-full px-3 py-1.5 text-sm">▦ Grid</button>
+            <button data-view="shelf" class="rounded-full px-3 py-1.5 text-sm">▤ Shelf</button>
+            <button data-view="list" class="rounded-full px-3 py-1.5 text-sm">☰ List</button>
+          </div>
+          <button id="select-toggle" class="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100"></button>
+        </div>
+        <div id="chips" class="no-scrollbar mt-3 flex items-center gap-1 overflow-x-auto"></div>
+      </div>
+
+      <p id="summary" class="mt-5 text-sm text-slate-500"></p>
+
+      <!-- 5. Books area -->
+      <section id="results" class="mt-4"></section>
+    </div>
+
+    <!-- 8. Empty collection state -->
+    <section id="empty" class="mx-auto mt-8 hidden max-w-xl rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+      <svg viewBox="0 0 200 120" class="mx-auto h-32 w-48" aria-hidden="true">
+        <rect x="10" y="104" width="180" height="8" rx="3" fill="#cbd5e1"/>
+        <rect x="30" y="34" width="26" height="70" rx="3" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4"/>
+        <rect x="62" y="44" width="26" height="60" rx="3" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4"/>
+        <rect x="94" y="26" width="26" height="78" rx="3" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4"/>
+        <g transform="translate(136 40) rotate(12)">
+          <rect width="40" height="54" rx="4" fill="#c7d2fe"/>
+          <path d="M8 14h24M8 22h18" stroke="#6366f1" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        <text x="150" y="28" font-size="14" fill="#a5b4fc">✦</text>
+      </svg>
+      <h3 class="mt-4 text-xl font-bold">This collection is empty</h3>
+      <p class="mx-auto mt-2 max-w-sm text-sm text-slate-500">Books you add will show up here. Start with something you already own, or a wish you want to keep track of.</p>
+      <div class="mt-6 flex flex-wrap justify-center gap-2">
+        <button data-add class="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow hover:bg-indigo-500">+ Add books</button>
+        <a href="collections-redesign.html" class="rounded-full border border-slate-200 px-4 py-2.5 text-sm font-medium hover:bg-slate-50">Back to collections</a>
+      </div>
+    </section>
+
+    <!-- Dev-only switcher -->
+    <footer class="mt-16 border-t border-dashed border-slate-300 pt-4 text-xs text-slate-500">
+      <span class="font-semibold uppercase tracking-wider">Dev · jump to collection</span>
+      <div id="dev" class="mt-2 flex flex-wrap gap-2"></div>
+    </footer>
+  </main>
+
+  <!-- 7. Edit modal -->
+  <div id="modal" class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 opacity-0 transition-opacity duration-200">
+    <div id="modal-panel" class="w-full max-w-lg scale-95 rounded-3xl bg-white p-6 shadow-2xl transition duration-200 sm:p-7" role="dialog" aria-labelledby="modal-title">
+      <div class="flex items-center justify-between">
+        <h2 id="modal-title" class="text-xl font-bold">Edit collection</h2>
+        <button data-close="modal" aria-label="Close" class="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100">✕</button>
+      </div>
+      <div class="mt-5 space-y-5">
+        <label class="block">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Name</span>
+          <input id="e-name" class="mt-1.5 w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+        </label>
+        <label class="block">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Description</span>
+          <textarea id="e-desc" rows="3" class="mt-1.5 w-full resize-none rounded-xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"></textarea>
+        </label>
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Type</span>
+          <div id="e-type" class="mt-1.5 grid grid-cols-5 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold"></div>
+        </div>
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Accent</span>
+          <div id="e-accent" class="mt-2 flex flex-wrap gap-3"></div>
+        </div>
+      </div>
+      <div class="mt-7 flex justify-end gap-2">
+        <button data-close="modal" class="rounded-full border border-slate-200 px-4 py-2 text-sm font-medium hover:bg-slate-50">Cancel</button>
+        <button id="e-save" class="rounded-full bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-700">Save changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Add books drawer -->
+  <div id="drawer" class="pointer-events-none fixed inset-0 z-50 bg-slate-950/50 opacity-0 transition-opacity duration-200">
+    <aside id="drawer-panel" class="absolute right-0 top-0 flex h-full w-full translate-x-full flex-col bg-white shadow-2xl transition-transform duration-300 sm:max-w-md">
+      <div class="flex items-start justify-between gap-4 border-b border-slate-200 p-5">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600">Add books</p>
+          <h2 id="drawer-title" class="mt-1 truncate text-xl font-bold"></h2>
+          <p id="drawer-sub" class="text-sm text-slate-500"></p>
+        </div>
+        <button data-close="drawer" aria-label="Close" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100">✕</button>
+      </div>
+      <div class="border-b border-slate-200 p-4">
+        <div class="relative">
+          <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="d-search" placeholder="Search your whole library…" class="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+        </div>
+      </div>
+      <div id="drawer-list" class="flex-1 space-y-1 overflow-y-auto p-3"></div>
+      <div class="flex items-center justify-between gap-3 border-t border-slate-200 p-4">
+        <span class="text-xs text-slate-500">Books already here are greyed out.</span>
+        <button id="d-add" disabled class="shrink-0 rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300">Add 0 books</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bulk action bar (select mode) -->
+  <div id="bulkbar" style="display:none" class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 items-center gap-1 rounded-2xl bg-slate-900 px-3 py-2 text-white shadow-2xl">
+    <span id="bulk-count" class="px-2 text-sm font-semibold"></span>
+    <button data-bulk="Move to…" class="rounded-full px-3 py-1.5 text-sm hover:bg-white/10">Move to…</button>
+    <button data-bulk="Change status" class="rounded-full px-3 py-1.5 text-sm hover:bg-white/10">Change status</button>
+    <button data-bulk="Remove" class="rounded-full px-3 py-1.5 text-sm text-red-300 hover:bg-red-500/20">Remove</button>
+    <button id="bulk-clear" aria-label="Clear selection" class="rounded-full px-2 py-1.5 text-sm text-slate-400 hover:text-white">✕</button>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="pointer-events-none fixed left-1/2 top-4 z-[70] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white opacity-0 shadow-xl transition duration-200"></div>
+
+<script>
+  /* ---------- Static config ---------- */
+  const STATUS = {
+    owned:    { label: "Owned",    dot: "bg-emerald-500", chip: "bg-emerald-100 text-emerald-700", tile: "border-emerald-500" },
+    reading:  { label: "Reading",  dot: "bg-sky-500",     chip: "bg-sky-100 text-sky-700",         tile: "border-sky-500" },
+    borrowed: { label: "Borrowed", dot: "bg-amber-500",   chip: "bg-amber-100 text-amber-700",     tile: "border-amber-500" },
+    wishlist: { label: "Wishlist", dot: "bg-violet-500",  chip: "bg-violet-100 text-violet-700",   tile: "border-violet-500" },
+  };
+  const TYPES = ["Default", "Series", "Author", "Theme", "Wishlist"];
+  const TYPE_ICON = { Default: "📁", Series: "📚", Author: "✍️", Theme: "🎨", Wishlist: "🛒" };
+  const ACCENTS = [
+    ["#818cf8", "#4338ca"], ["#f472b6", "#be185d"], ["#fb923c", "#be123c"], ["#34d399", "#0f766e"],
+    ["#38bdf8", "#0369a1"], ["#a78bfa", "#6d28d9"], ["#fbbf24", "#b45309"], ["#94a3b8", "#334155"],
+  ];
+
+  /* ---------- Mock library (ids and ISBNs match collections-redesign.html) ---------- */
+  // status: owned | reading | borrowed | wishlist. "Have it" = owned or reading.
+  const coverUrl = (b) => b.isbn ? `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false` : null;
+  const B = (id, kind, title, author, volume, publisher, year, status, isbn, rating) =>
+    ({ id, kind, title, author, volume, publisher, year, status, isbn, rating });
+
+  const library = [
+    B(1,  "Manga", "Vinland Saga", "Makoto Yukimura", 1, "Kodansha", 2014, "owned",    "9781612624204", 4.7),
+    B(2,  "Manga", "Vinland Saga", "Makoto Yukimura", 2, "Kodansha", 2014, "owned",    null, 4.6),
+    B(3,  "Manga", "Vinland Saga", "Makoto Yukimura", 3, "Kodansha", 2015, "reading",  null, 4.6),
+    B(4,  "Manga", "Vinland Saga", "Makoto Yukimura", 4, "Kodansha", 2015, "owned",    null, 4.5),
+    B(5,  "Manga", "Vinland Saga", "Makoto Yukimura", 5, "Kodansha", 2016, "borrowed", null, 4.5),
+    B(6,  "Manga", "Vinland Saga", "Makoto Yukimura", 6, "Kodansha", 2016, "owned",    null, 4.6),
+    B(7,  "Manga", "Vinland Saga", "Makoto Yukimura", 7, "Kodansha", 2017, "owned",    null, 4.7),
+    B(8,  "Manga", "Vinland Saga", "Makoto Yukimura", 8, "Kodansha", 2017, "owned",    null, 4.8),
+    B(9,  "Manga", "Vinland Saga", "Makoto Yukimura", 9, "Kodansha", 2018, "wishlist", null, 4.7),
+    B(10, "Manga", "Akira", "Katsuhiro Otomo", 1, "Kodansha", 2009, "owned",    "9781935429005", 4.6),
+    B(11, "Manga", "Akira", "Katsuhiro Otomo", 2, "Kodansha", 2009, "owned",    null, 4.6),
+    B(12, "Manga", "Akira", "Katsuhiro Otomo", 3, "Kodansha", 2009, "owned",    null, 4.5),
+    B(13, "Manga", "Akira", "Katsuhiro Otomo", 4, "Kodansha", 2009, "borrowed", null, 4.5),
+    B(14, "Manga", "Akira", "Katsuhiro Otomo", 5, "Kodansha", 2009, "wishlist", null, 4.6),
+    B(15, "BD", "Blacksad", "Juan Díaz Canales", 1, "Dargaud", 2000, "owned",    "9782205049190", 4.4),
+    B(16, "BD", "Blacksad", "Juan Díaz Canales", 2, "Dargaud", 2001, "owned",    null, 4.5),
+    B(17, "BD", "Blacksad", "Juan Díaz Canales", 3, "Dargaud", 2003, "reading",  null, 4.3),
+    B(18, "BD", "Blacksad", "Juan Díaz Canales", 4, "Dargaud", 2004, "wishlist", null, 4.4),
+    B(19, "Book", "A Wizard of Earthsea", "Ursula K. Le Guin", null, "Parnassus", 1968, "owned", "9780547722023", 4.5),
+    B(20, "Book", "The Left Hand of Darkness", "Ursula K. Le Guin", null, "Ace", 1969, "owned", "9780441478125", 4.6),
+    B(21, "Book", "The Dispossessed", "Ursula K. Le Guin", null, "Harper", 1974, "reading", "9780061054884", 4.7),
+    B(22, "Book", "A Christmas Carol", "Charles Dickens", null, "Penguin", 1843, "owned", "9780141439600", 4.3),
+    B(23, "Book", "Anne of Green Gables", "L. M. Montgomery", null, "Signet", 1908, "owned", "9780451419439", 4.4),
+    B(24, "Book", "Jane Eyre", "Charlotte Brontë", null, "Penguin", 1847, "reading", "9780141441146", 4.5),
+    B(25, "Book", "Pride and Prejudice", "Jane Austen", null, "Penguin", 1813, "owned", "9780141439518", 4.7),
+    B(26, "Book", "Dune", "Frank Herbert", null, "Ace", 1965, "owned", "9780441172719", 4.8),
+    B(27, "Book", "Piranesi", "Susanna Clarke", null, "Bloomsbury", 2020, "owned", "9781635575637", 4.5),
+    B(28, "Book", "Project Hail Mary", "Andy Weir", null, "Ballantine", 2021, "borrowed", "9780593135204", 4.7),
+    B(29, "Book", "The Name of the Wind", "Patrick Rothfuss", null, "DAW", 2007, "reading", "9780756404741", 4.6),
+    B(30, "Book", "Good Omens", "Terry Pratchett & Neil Gaiman", null, "Harper", 1990, "owned", "9780060853983", 4.6),
+    B(31, "Book", "Hyperion", "Dan Simmons", null, "Bantam", 1989, "wishlist", "9780553283686", 4.4),
+    B(32, "Book", "Foundation", "Isaac Asimov", null, "Bantam", 1951, "wishlist", "9780553293357", 4.5),
+    B(33, "Book", "The Fifth Season", "N. K. Jemisin", null, "Orbit", 2015, "wishlist", "9780316229296", 4.6),
+    B(34, "Book", "Neuromancer", "William Gibson", null, "Ace", 1984, "wishlist", "9780441569595", 4.1),
+    B(35, "Book", "The Pragmatic Programmer", "Hunt & Thomas", null, "Addison-Wesley", 1999, "wishlist", "9780135957059", 4.2),
+    B(36, "BD", "Les Cités obscures", "Schuiten & Peeters", null, "Casterman", 1983, "wishlist", null, 4.3),
+    // Volumes that complete the series totals. They sit on the shelf but in no collection yet, so the drawer can add them.
+    B(37, "Manga", "Vinland Saga", "Makoto Yukimura", 10, "Kodansha", 2019, "owned", null, 4.7),
+    B(38, "Manga", "Akira", "Katsuhiro Otomo", 6, "Kodansha", 2009, "owned", null, 4.6),
+    B(39, "BD", "Blacksad", "Juan Díaz Canales", 5, "Dargaud", 2010, "owned", null, 4.4),
+    B(40, "BD", "Blacksad", "Juan Díaz Canales", 6, "Dargaud", 2013, "owned", null, 4.5),
+  ];
+  const byId = Object.fromEntries(library.map(b => [b.id, b]));
+
+  // total is only used by Series. Order = dev switcher order.
+  const collections = [
+    { id: "favourites", name: "Favourites", type: "Default", accent: ["#a78bfa", "#6d28d9"],
+      description: "The books I’d rescue from a fire. Re-read on rotation.", bookIds: [26,27,28,29,30,25] },
+    { id: "vinland-saga", name: "Vinland Saga", type: "Series", total: 10, accent: ["#fb923c", "#be123c"],
+      description: "Makoto Yukimura’s epic of vengeance and redemption. Ten volumes in the Kodansha edition.", bookIds: [1,2,3,4,5,6,7,8,9] },
+    { id: "le-guin", name: "Ursula K. Le Guin", type: "Author", accent: ["#34d399", "#0f766e"],
+      description: "Earthsea, the Hainish cycle and the short stories in between. Start with the trilogy.", bookIds: [19,20,21] },
+    { id: "next-to-buy", name: "Next to buy", type: "Wishlist", accent: ["#f472b6", "#be185d"],
+      description: "The list for the next bookshop trip. Prices checked monthly.", bookIds: [31,32,33,34,35,36] },
+    { id: "akira", name: "Akira", type: "Series", total: 6, accent: ["#f87171", "#1e1b4b"],
+      description: "Katsuhiro Otomo’s cyberpunk classic. Six volumes, read them in order.", bookIds: [10,11,12,13,14] },
+    { id: "winter-reads", name: "Cozy winter reads", type: "Theme", accent: ["#38bdf8", "#4338ca"],
+      description: "Candlelight, snow outside, a kettle on. Classics that make the cold bearable.", bookIds: [22,23,24,25] },
+    { id: "blacksad", name: "Blacksad", type: "Series", total: 6, accent: ["#fbbf24", "#92400e"],
+      description: "Noir detective stories in a city of animal-people. Guarnido’s painting is the reason to read.", bookIds: [15,16,17,18] },
+    { id: "summer-2027", name: "Summer 2027 reading", type: "Theme", accent: ["#94a3b8", "#334155"],
+      description: "", bookIds: [] },
+  ];
+
+  /* ---------- Designed covers ----------
+     Deterministic: a hash of the title (and author) picks the hue. Series volumes reuse their
+     collection accent, nudged a few degrees per volume so neighbours in the tracker differ. */
+  function hashStr(s) {
+    let h = 2166136261;
+    for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function hexToHsl(hex) {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+    let h = 0, s = 0;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return [h, s * 100, l * 100];
+  }
+  const seriesOf = (b) => collections.find(c => c.type === "Series" && c.name === b.title);
+  function tint(b) {
+    const s = seriesOf(b);
+    if (s) {
+      const [h1, s1, l1] = hexToHsl(s.accent[0]), [h2, s2, l2] = hexToHsl(s.accent[1]);
+      const shift = ((b.volume || 0) * 11) % 25 - 12;
+      return [`hsl(${(h1 + shift + 360) % 360} ${s1}% ${l1}%)`, `hsl(${(h2 + shift + 360) % 360} ${s2}% ${l2}%)`];
+    }
+    const h = hashStr(`${b.title}|${b.author}`) % 360;
+    return [`hsl(${h} 55% 42%)`, `hsl(${(h + 38) % 360} 60% 24%)`];
+  }
+
+  /* ---------- Helpers ---------- */
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const norm = s => s.toLowerCase().replace(/\./g, "");
+  const col = () => collections.find(c => c.id === state.id);
+  const booksOf = c => c.bookIds.map(id => byId[id]).filter(Boolean);
+  const haveOf = list => list.filter(b => b.status === "owned" || b.status === "reading").length;
+  const gradOf = c => `linear-gradient(135deg, ${c.accent[0]}, ${c.accent[1]})`;
+  const volLabel = b => b.volume ? `Vol. ${b.volume}` : b.kind;
+  const stars = b => b.rating
+    ? `<span class="text-amber-500">★ ${b.rating.toFixed(1)}</span>`
+    : `<span class="text-slate-400">Unrated</span>`;
+
+  /* Cover = designed gradient underneath, real Open Library image on top (fades in, removes itself on error). */
+  function cover(b, text = true) {
+    const [c1, c2] = tint(b), url = coverUrl(b);
+    const sheen = `background:radial-gradient(120% 55% at 18% 0%,rgba(255,255,255,.30),transparent 60%),radial-gradient(90% 50% at 100% 100%,rgba(0,0,0,.28),transparent 70%)`;
+    const body = text
+      ? `<div class="absolute inset-0 flex flex-col justify-between p-[9cqw]">
+           <span class="font-semibold uppercase tracking-[.2em] opacity-80" style="font-size:6.5cqw">${b.kind}</span>
+           <div class="font-serif font-bold leading-[1.05] line-clamp-4 drop-shadow" style="font-size:12cqw">${esc(b.title)}</div>
+           <div class="flex items-end justify-between gap-2">
+             ${b.volume ? `<div class="font-serif"><div class="font-semibold uppercase tracking-widest opacity-80" style="font-size:6cqw">vol.</div><div class="font-black leading-none" style="font-size:28cqw">${b.volume}</div></div>` : "<span></span>"}
+           </div>
+           <div class="truncate font-medium italic opacity-90" style="font-size:7cqw">${esc(b.author)}</div>
+         </div>`
+      : `<div class="absolute inset-0 flex items-center justify-center font-serif font-bold drop-shadow" style="font-size:${b.volume ? 34 : 40}cqw">${b.volume ?? esc(b.title.charAt(0))}</div>`;
+    return `<div class="dc relative h-full w-full overflow-hidden text-white" style="background:linear-gradient(155deg,${c1},${c2})">
+      <div class="absolute inset-0" style="${sheen}"></div>
+      ${body}
+      ${url ? `<img src="${url}" alt="Cover of ${esc(b.title)}" loading="lazy"
+        class="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
+        onload="if(this.naturalWidth<10){this.remove()}else{this.classList.remove('opacity-0')}" onerror="this.remove()" />` : ""}
+    </div>`;
+  }
+
+  function visible() {
+    const c = col(), q = norm(state.q.trim());
+    const list = booksOf(c).filter(b =>
+      (state.status === "all" || b.status === state.status) &&
+      (!q || norm(`${b.title} ${b.author} ${b.publisher}`).includes(q)));
+    const cmp = {
+      volume: (a, b) => (a.volume ?? 999) - (b.volume ?? 999) || a.title.localeCompare(b.title),
+      title:  (a, b) => a.title.localeCompare(b.title),
+      author: (a, b) => a.author.localeCompare(b.author),
+      recent: (a, b) => c.bookIds.indexOf(b.id) - c.bookIds.indexOf(a.id),
+      rating: (a, b) => b.rating - a.rating,
+    }[state.sort];
+    return list.sort(cmp);
+  }
+
+  /* ---------- Hero ---------- */
+  function renderHero(c, list) {
+    const reading = list.filter(b => b.status === "reading").length;
+    const wish = list.filter(b => b.status === "wishlist").length;
+    const rated = list.filter(b => b.rating > 0);
+    const avg = rated.length ? (rated.reduce((s, b) => s + b.rating, 0) / rated.length).toFixed(1) : "–";
+    const stat = (v, l) => `<span class="rounded-full bg-white/15 px-3 py-1.5 backdrop-blur"><b class="font-semibold">${v}</b> <span class="text-white/80">${l}</span></span>`;
+    const collage = list.slice(0, 6).map(b => `<div class="aspect-[2/3] overflow-hidden rounded-lg">${cover(b, false)}</div>`).join("");
+
+    $("hero").innerHTML = `
+      <div class="absolute inset-0 overflow-hidden rounded-3xl">
+        <div class="absolute inset-0" style="background:${gradOf(c)}"></div>
+        <div class="absolute inset-0 grid scale-110 grid-cols-3 gap-4 p-6 opacity-40 blur-2xl md:grid-cols-6">${collage}</div>
+        <div class="absolute inset-0 bg-gradient-to-t from-slate-950/50 to-transparent"></div>
+      </div>
+      <div class="relative flex flex-col gap-8 p-6 sm:p-8 lg:flex-row lg:items-end lg:justify-between">
+        <div class="min-w-0 max-w-2xl">
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-semibold uppercase tracking-wider backdrop-blur">${TYPE_ICON[c.type]} ${c.type} collection</span>
+          <h1 class="mt-4 text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl">${esc(c.name)}</h1>
+          <p class="mt-3 text-base leading-relaxed text-white/85">${c.description ? esc(c.description) : "No description yet. Use Edit to add one."}</p>
+          <div class="mt-6 flex flex-wrap gap-2 text-sm">
+            ${stat(list.length, "books")}${stat(haveOf(list), "owned or reading")}${stat(reading, "reading")}${stat(wish, "on wishlist")}${stat("★ " + avg, "avg rating")}
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button data-add class="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-indigo-700 shadow-lg hover:bg-indigo-50">+ Add books</button>
+          <button data-act="edit" class="rounded-full border border-white/30 bg-white/15 px-4 py-2.5 text-sm font-semibold backdrop-blur hover:bg-white/25">✎ Edit</button>
+          <button data-act="share" class="rounded-full border border-white/30 bg-white/15 px-4 py-2.5 text-sm font-semibold backdrop-blur hover:bg-white/25">↗ Share</button>
+          <div class="relative">
+            <button data-act="menu" aria-label="More actions" aria-haspopup="menu" class="flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-white/15 text-lg backdrop-blur hover:bg-white/25">⋯</button>
+            <div id="menu" class="${state.menu ? "" : "hidden"} absolute right-0 top-12 z-30 w-48 rounded-2xl bg-white p-1.5 text-sm text-slate-700 shadow-xl ring-1 ring-black/5" role="menu">
+              <button data-act="duplicate" role="menuitem" class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-slate-100">⧉ Duplicate</button>
+              <button data-act="delete" role="menuitem" class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-red-600 hover:bg-red-50">🗑 Delete collection</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* ---------- Volume tracker (any Series collection) ---------- */
+  function renderTracker(c, list) {
+    const el = $("tracker");
+    el.classList.toggle("hidden", c.type !== "Series");
+    if (c.type !== "Series") return;
+
+    const total = c.total;
+    const have = new Map(list.map(b => [b.volume, b]));
+    const owned = haveOf(list);
+    const pct = Math.round(owned / total * 100);
+    const missing = Array.from({ length: total }, (_, i) => i + 1).filter(v => !have.has(v));
+
+    const tile = v => {
+      const b = have.get(v);
+      if (b) return `<button data-card="${b.id}" title="Vol. ${v} · ${STATUS[b.status].label}" class="group relative min-w-[3.5rem] max-w-[6rem] flex-1 shrink-0">
+          <div class="aspect-[2/3] overflow-hidden rounded-lg border-b-4 ${STATUS[b.status].tile} shadow ring-1 ring-black/10 transition group-hover:-translate-y-1">${cover(b, false)}</div>
+          <span class="absolute -left-1 -top-2 rounded-md bg-slate-900 px-1.5 text-[10px] font-bold text-white">${v}</span>
+        </button>`;
+      return `<button data-add-vol="${v}" class="group relative min-w-[3.5rem] max-w-[6rem] flex-1 shrink-0">
+          <div class="flex aspect-[2/3] items-center justify-center rounded-lg border-2 border-dashed border-slate-300 text-xl text-slate-400 transition group-hover:border-indigo-400 group-hover:bg-indigo-50 group-hover:text-indigo-600">+</div>
+          <span class="absolute -left-1 -top-2 rounded-md bg-slate-200 px-1.5 text-[10px] font-bold text-slate-600">${v}</span>
+          <span class="pointer-events-none absolute -top-9 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white shadow group-hover:block">Add vol. ${v}</span>
+        </button>`;
+    };
+
+    el.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Volume tracker</p>
+          <p class="mt-1 text-lg font-bold">${owned} <span class="font-medium text-slate-400">/ ${total} owned</span></p>
+        </div>
+        <div class="flex min-w-[200px] flex-1 items-center gap-3 sm:max-w-sm">
+          <div class="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full" style="width:${pct}%;background:${gradOf(c)}"></div></div>
+          <span class="w-10 text-right text-sm font-semibold text-slate-600">${pct}%</span>
+        </div>
+        ${missing.length
+          ? `<button data-add-vol="${missing[0]}" class="rounded-full bg-amber-50 px-3.5 py-1.5 text-sm text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100">🛒 Next to buy: <b>vol. ${missing[0]}</b> →</button>`
+          : `<span class="rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700">Series complete 🎉</span>`}
+      </div>
+      <div class="no-scrollbar flex gap-3 overflow-x-auto pb-2 pl-1 pt-10">
+        ${Array.from({ length: total }, (_, i) => tile(i + 1)).join("")}
+      </div>
+      <div class="mt-1 flex flex-wrap gap-4 text-xs text-slate-500">
+        ${Object.values(STATUS).map(v => `<span class="flex items-center gap-1.5"><span class="h-2 w-2 rounded-full ${v.dot}"></span>${v.label}</span>`).join("")}
+        <span class="flex items-center gap-1.5"><span class="h-2 w-2 rounded-full border border-dashed border-slate-400"></span>Missing</span>
+      </div>`;
+  }
+
+  /* ---------- Toolbar ---------- */
+  function renderChips(list) {
+    const count = s => s === "all" ? list.length : list.filter(b => b.status === s).length;
+    $("chips").innerHTML = ["all", ...Object.keys(STATUS)].map(s => {
+      const on = state.status === s;
+      return `<button data-status="${s}" class="whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${on ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-200/70"}">${s === "all" ? "All" : STATUS[s].label} <span class="${on ? "text-slate-300" : "text-slate-400"}">${count(s)}</span></button>`;
+    }).join("");
+    document.querySelectorAll("[data-view]").forEach(b => {
+      const on = b.dataset.view === state.view;
+      b.className = `rounded-full px-3 py-1.5 text-sm transition ${on ? "bg-slate-900 text-white" : "text-slate-500 hover:text-slate-800"}`;
+    });
+    $("select-toggle").textContent = state.select ? "Done selecting" : "☑ Select";
+    $("select-toggle").className = `rounded-full border px-4 py-2.5 text-sm font-medium transition ${state.select ? "border-indigo-300 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"}`;
+    $("sort").value = state.sort;
+  }
+
+  /* ---------- Books area: grid / shelf / list ---------- */
+  const checkbox = (b, cls) => `<span class="${cls} flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-xs font-bold transition ${state.picked.has(b.id) ? "border-indigo-600 bg-indigo-600 text-white" : "border-white bg-white/90 text-transparent"}">✓</span>`;
+
+  function gridHTML(list) {
+    return `<div class="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">` + list.map(b => {
+      const s = STATUS[b.status], picked = state.picked.has(b.id);
+      return `<div data-card="${b.id}" class="group relative cursor-default select-none">
+        <div class="relative aspect-[2/3] overflow-hidden rounded-xl shadow-md transition duration-200 group-hover:-translate-y-1 group-hover:shadow-xl ${picked ? "ring-4 ring-indigo-400" : "ring-1 ring-black/5"}">
+          ${cover(b)}
+          ${b.volume ? "" : `<span class="absolute bottom-2 left-2 rounded-full bg-slate-950/75 px-2 py-0.5 text-[11px] font-semibold text-white">${volLabel(b)}</span>`}
+          ${state.select
+            ? checkbox(b, "absolute left-2 top-2 z-10")
+            : `<button data-remove="${b.id}" title="Remove from collection" aria-label="Remove from collection" class="absolute right-2 top-2 z-10 hidden h-8 w-8 items-center justify-center rounded-full bg-white/95 text-slate-600 shadow hover:bg-red-600 hover:text-white group-hover:flex">✕</button>`}
+        </div>
+        <p class="mt-2 line-clamp-2 text-sm font-semibold leading-snug">${esc(b.title)}${b.volume ? ` <span class="font-normal text-slate-500">vol. ${b.volume}</span>` : ""}</p>
+        <p class="truncate text-xs text-slate-500">${esc(b.author)}</p>
+        <div class="mt-1.5 flex items-center justify-between text-xs">
+          <span class="flex items-center gap-1.5 text-slate-600"><span class="h-2 w-2 rounded-full ${s.dot}"></span>${s.label}</span>
+          ${stars(b)}
+        </div>
+      </div>`;
+    }).join("") + `</div>`;
+  }
+
+  function shelfHTML(list) {
+    const spine = b => {
+      const h = 176 + (b.id * 37) % 44, w = 36 + (b.id * 11) % 14, picked = state.picked.has(b.id);
+      const [c1, c2] = tint(b);
+      return `<div data-card="${b.id}" title="${esc(b.title)}${b.volume ? " · vol. " + b.volume : ""}"
+          class="relative flex shrink-0 cursor-pointer flex-col items-center justify-between rounded-sm px-1 py-3 text-white shadow-[inset_-3px_0_6px_rgba(0,0,0,.25)] transition hover:-translate-y-1 ${picked ? "ring-4 ring-indigo-400" : ""}"
+          style="height:${h}px;width:${w}px;background:linear-gradient(180deg,${c1},${c2})">
+        <span class="absolute -top-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full ring-2 ring-white ${STATUS[b.status].dot}"></span>
+        <span class="spine-text max-h-[72%] overflow-hidden whitespace-nowrap font-serif text-xs font-bold tracking-wide">${esc(b.title)}</span>
+        <span class="text-[10px] font-bold opacity-85">${b.volume ? "v" + b.volume : ""}</span>
+      </div>`;
+    };
+    const rows = [];
+    for (let i = 0; i < list.length; i += 14) rows.push(list.slice(i, i + 14));
+    return `<div class="wood overflow-x-auto rounded-2xl px-4 pb-2 pt-2 shadow-inner sm:px-6">` +
+      rows.map(r => `<div class="mb-8 flex min-w-max items-end gap-1.5 border-b-[14px] border-amber-950/80 px-2 pt-6 shadow-[0_12px_14px_-8px_rgba(0,0,0,.6)]">${r.map(spine).join("")}</div>`).join("") +
+      `</div>`;
+  }
+
+  function listHTML(list) {
+    return `<div class="overflow-hidden rounded-2xl border border-slate-200 bg-white">` + list.map(b => {
+      const s = STATUS[b.status];
+      return `<div data-card="${b.id}" class="flex cursor-default items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50 ${state.picked.has(b.id) ? "bg-indigo-50/60" : ""}">
+        ${state.select ? checkbox(b, "") : ""}
+        <div class="h-16 w-11 shrink-0 overflow-hidden rounded-md shadow ring-1 ring-black/5">${cover(b, false)}</div>
+        <div class="min-w-0 flex-1"><p class="truncate font-semibold">${esc(b.title)}</p><p class="truncate text-sm text-slate-500">${esc(b.author)}</p></div>
+        <span class="hidden w-16 text-xs font-semibold text-slate-500 sm:block">${volLabel(b)}</span>
+        <span class="hidden w-12 text-sm text-slate-500 md:block">${b.year}</span>
+        <span class="hidden rounded-full px-2.5 py-1 text-[11px] font-semibold sm:inline-block ${s.chip}">${s.label}</span>
+        <span class="w-16 text-right text-sm text-slate-600">${b.rating ? "★ " + b.rating.toFixed(1) : "–"}</span>
+        ${state.select ? "" : `<button data-remove="${b.id}" title="Remove from collection" aria-label="Remove from collection" class="rounded-full p-2 text-slate-400 hover:bg-red-50 hover:text-red-600">✕</button>`}
+      </div>`;
+    }).join("") + `</div>`;
+  }
+
+  function renderResults() {
+    const all = booksOf(col()), list = visible();
+    $("summary").textContent = `${list.length} of ${all.length} in this collection`;
+    if (!list.length) {
+      $("results").innerHTML = `<div class="rounded-3xl border border-dashed border-slate-300 bg-white p-14 text-center">
+        <p class="text-lg font-semibold">No books match</p><p class="mt-1 text-sm text-slate-500">Try another search or status filter.</p>
+        <button data-clear class="mt-4 rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Clear filters</button></div>`;
+      return;
+    }
+    $("results").innerHTML = state.view === "grid" ? gridHTML(list)
+      : state.view === "shelf" ? shelfHTML(list) : listHTML(list);
+  }
+
+  function renderBulk() {
+    const n = state.picked.size;
+    $("bulkbar").style.display = state.select && n ? "flex" : "none";
+    $("bulk-count").textContent = `${n} selected`;
+  }
+
+  function renderDev() {
+    $("dev").innerHTML = collections.map(c =>
+      `<a href="?id=${c.id}" class="rounded-full px-3 py-1 ring-1 transition ${c.id === state.id ? "bg-slate-900 text-white ring-slate-900" : "bg-white ring-slate-200 hover:bg-slate-100"}">${esc(c.name)}</a>`).join("");
+  }
+
+  /* ---------- Main render ---------- */
+  function render() {
+    const c = col(), list = booksOf(c);
+    document.title = `Library – ${c.name}`;
+    $("crumb").textContent = c.name;
+    renderHero(c, list);
+    renderTracker(c, list);
+    const empty = !list.length;
+    $("collection-body").classList.toggle("hidden", empty);
+    $("empty").classList.toggle("hidden", !empty);
+    if (!empty) { renderChips(list); renderResults(); }
+    renderBulk();
+    renderDev();
+  }
+
+  /* ---------- Overlays ---------- */
+  function setOverlay(name, on) {
+    const root = $(name), panel = $(name === "drawer" ? "drawer-panel" : "modal-panel");
+    root.classList.toggle("pointer-events-none", !on);
+    root.classList.toggle("pointer-events-auto", on);
+    root.classList.toggle("opacity-0", !on);
+    if (name === "drawer") panel.classList.toggle("translate-x-full", !on);
+    else { panel.classList.toggle("scale-95", !on); panel.classList.toggle("scale-100", on); }
+    document.body.style.overflow = on ? "hidden" : "";
+  }
+
+  /* Add books drawer */
+  function openDrawer(q = "") {
+    state.drawerOpen = true; state.pending = new Set(); state.drawerQ = q;
+    $("d-search").value = q;
+    $("drawer-title").textContent = `Add to ${col().name}`;
+    $("drawer-sub").textContent = `Searching all ${library.length} books in your library`;
+    setOverlay("drawer", true);
+    renderDrawerList(); updateAddBtn();
+    setTimeout(() => $("d-search").focus(), 250);
+  }
+  function closeDrawer() { state.drawerOpen = false; setOverlay("drawer", false); }
+  function renderDrawerList() {
+    const c = col(), q = norm(state.drawerQ.trim());
+    const list = library.filter(b => !q || norm(`${b.title} ${volLabel(b)} ${b.author}`).includes(q));
+    $("drawer-list").innerHTML = list.length ? list.map(b => {
+      const inC = c.bookIds.includes(b.id), on = inC || state.pending.has(b.id);
+      return `<label class="flex items-center gap-3 rounded-2xl p-2.5 transition ${inC ? "opacity-60" : "cursor-pointer hover:bg-slate-50"}">
+        <input type="checkbox" data-pending="${b.id}" ${on ? "checked" : ""} ${inC ? "disabled" : ""} class="h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-400" />
+        <div class="h-14 w-10 shrink-0 overflow-hidden rounded-md shadow ring-1 ring-black/5">${cover(b, false)}</div>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-semibold">${esc(b.title)}</p>
+          <p class="truncate text-xs text-slate-500">${esc(b.author)} · ${volLabel(b)}</p>
+        </div>
+        ${inC
+          ? `<span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">In collection</span>`
+          : `<span class="shrink-0 text-xs text-slate-400">${b.year}</span>`}
+      </label>`;
+    }).join("") : `<p class="p-10 text-center text-sm text-slate-500">Nothing in your library matches “${esc(state.drawerQ)}”.</p>`;
+  }
+  function updateAddBtn() {
+    const n = state.pending.size, btn = $("d-add");
+    btn.disabled = !n;
+    btn.textContent = `Add ${n} book${n === 1 ? "" : "s"}`;
+  }
+  function addPending() {
+    const c = col();
+    const ids = [...state.pending].filter(id => !c.bookIds.includes(id));
+    c.bookIds.push(...ids);
+    state.pending.clear(); state.picked.clear();
+    closeDrawer(); render();
+    toast(`Added ${ids.length} book${ids.length === 1 ? "" : "s"} to ${c.name}`);
+  }
+
+  /* Edit modal */
+  function openEdit() {
+    const c = col();
+    state.draft = { type: c.type, accent: c.accent.slice() };
+    $("e-name").value = c.name;
+    $("e-desc").value = c.description;
+    renderEdit();
+    state.modalOpen = true; setOverlay("modal", true);
+    setTimeout(() => $("e-name").focus(), 200);
+  }
+  function closeModal() { state.modalOpen = false; setOverlay("modal", false); }
+  function renderEdit() {
+    const d = state.draft;
+    $("e-type").innerHTML = TYPES.map(t =>
+      `<button data-type="${t}" class="rounded-lg py-2 transition ${d.type === t ? "bg-white text-slate-900 shadow" : "text-slate-500 hover:text-slate-800"}">${t}</button>`).join("");
+    $("e-accent").innerHTML = ACCENTS.map((a, i) =>
+      `<button data-accent="${i}" aria-label="Accent ${i + 1}" class="h-10 w-10 rounded-full transition hover:scale-110 ${JSON.stringify(a) === JSON.stringify(d.accent) ? "ring-2 ring-slate-900 ring-offset-2" : ""}" style="background:linear-gradient(135deg,${a[0]},${a[1]})"></button>`).join("");
+  }
+  function saveEdit() {
+    const c = col(), d = state.draft;
+    c.name = $("e-name").value.trim() || c.name;
+    c.description = $("e-desc").value.trim();
+    c.type = d.type;
+    c.accent = d.accent.slice();
+    if (c.type === "Series") c.total = c.total || 10;
+    closeModal(); render();
+    toast("Collection saved");
+  }
+
+  /* Collection-level actions */
+  function removeBook(id) {
+    const c = col(), b = byId[id];
+    c.bookIds = c.bookIds.filter(x => x !== id);
+    state.picked.delete(id);
+    render();
+    toast(`Removed “${b.title}”${b.volume ? ` vol. ${b.volume}` : ""} from ${c.name}`);
+  }
+  function duplicate() {
+    const c = col(), id = `${c.id}-copy-${Date.now().toString(36)}`;
+    collections.push({ ...c, id, name: `${c.name} (copy)`, accent: c.accent.slice(), bookIds: [...c.bookIds] });
+    state.id = id; history.replaceState(null, "", `?id=${id}`);
+    render();
+    toast("Duplicated — now viewing the copy");
+  }
+  function deleteCollection() {
+    const c = col();
+    if (!confirm(`Delete “${c.name}”? Books stay in your library.`)) return;
+    collections.splice(collections.indexOf(c), 1);
+    const next = collections[0];
+    if (!next) { toast("No collections left"); return; }
+    state.id = next.id; history.replaceState(null, "", `?id=${next.id}`);
+    state.status = "all"; state.q = ""; $("search").value = "";
+    render();
+    toast(`Deleted “${c.name}”`);
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.remove("opacity-0");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add("opacity-0"), 2200);
+  }
+
+  /* ---------- State ---------- */
+  const state = {
+    id: "vinland-saga", q: "", status: "all", sort: "volume", view: "grid",
+    select: false, picked: new Set(),
+    drawerOpen: false, drawerQ: "", pending: new Set(),
+    modalOpen: false, draft: null, menu: false,
+  };
+
+  /* ---------- Events ---------- */
+  const SEL = "[data-status],[data-view],[data-remove],[data-card],[data-add-vol],[data-add],[data-act],[data-close],[data-clear],[data-type],[data-accent],[data-bulk],#select-toggle,#bulk-clear,#d-add,#e-save";
+  document.addEventListener("click", e => {
+    if (state.menu && !e.target.closest("#menu,[data-act='menu']")) { state.menu = false; render(); }
+    const el = e.target.closest(SEL);
+    if (!el) return;
+    const d = el.dataset;
+
+    if (d.status) { state.status = d.status; render(); }
+    else if (d.view) { state.view = d.view; render(); }
+    else if (el.id === "select-toggle") { state.select = !state.select; state.picked.clear(); render(); }
+    else if (d.card !== undefined) { if (state.select) { state.picked.has(+d.card) ? state.picked.delete(+d.card) : state.picked.add(+d.card); render(); } }
+    else if (d.remove) removeBook(+d.remove);
+    else if (d.addVol) openDrawer(`${col().name} vol ${d.addVol}`);
+    else if (d.add !== undefined) openDrawer("");
+    else if (d.clear !== undefined) { state.q = ""; state.status = "all"; $("search").value = ""; render(); }
+    else if (d.act === "menu") { state.menu = !state.menu; render(); }
+    else if (d.act === "edit") { state.menu = false; openEdit(); }
+    else if (d.act === "share") { state.menu = false; navigator.clipboard?.writeText(location.href); toast("Share link copied"); }
+    else if (d.act === "duplicate") { state.menu = false; duplicate(); }
+    else if (d.act === "delete") { state.menu = false; deleteCollection(); }
+    else if (d.close === "drawer") closeDrawer();
+    else if (d.close === "modal") closeModal();
+    else if (d.type) { state.draft.type = d.type; renderEdit(); }
+    else if (d.accent !== undefined) { state.draft.accent = ACCENTS[+d.accent].slice(); renderEdit(); }
+    else if (d.bulk) toast(`Mock: “${d.bulk}” would run on ${state.picked.size} books`);
+    else if (el.id === "bulk-clear") { state.picked.clear(); render(); }
+    else if (el.id === "d-add") addPending();
+    else if (el.id === "e-save") saveEdit();
+  });
+
+  $("search").addEventListener("input", e => { state.q = e.target.value; render(); });
+  $("sort").addEventListener("change", e => { state.sort = e.target.value; render(); });
+  $("d-search").addEventListener("input", e => { state.drawerQ = e.target.value; renderDrawerList(); });
+  $("drawer-list").addEventListener("change", e => {
+    const id = e.target.dataset.pending;
+    if (id === undefined) return;
+    e.target.checked ? state.pending.add(+id) : state.pending.delete(+id);
+    updateAddBtn();
+  });
+  $("e-name").addEventListener("keydown", e => { if (e.key === "Enter") saveEdit(); });
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      if (state.modalOpen) closeModal();
+      else if (state.drawerOpen) closeDrawer();
+      else if (state.menu) { state.menu = false; render(); }
+    }
+    if (e.key === "/" && !state.drawerOpen && !state.modalOpen && document.activeElement !== $("search")) {
+      e.preventDefault(); $("search").focus();
+    }
+  });
+
+  /* ---------- Boot: ?id= picks the collection (default: vinland-saga) ---------- */
+  const requested = new URLSearchParams(location.search).get("id");
+  if (collections.some(c => c.id === requested)) state.id = requested;
+  render();
+</script>
+</body>
+</html>

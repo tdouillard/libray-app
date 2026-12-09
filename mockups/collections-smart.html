@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Library – Smart collections mock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: Inter, "Segoe UI", sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    dialog { border: 0; padding: 0; background: transparent; }
+    dialog::backdrop { background: rgb(2 6 23 / .6); backdrop-filter: blur(3px); }
+    @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+    .pop { animation: pop .18s ease-out; }
+    @keyframes glow { 0% { opacity: 0; transform: scale(.92); box-shadow: 0 0 0 0 rgb(99 102 241 / .6); } 50% { opacity: 1; transform: scale(1.02); } 100% { transform: none; box-shadow: 0 0 0 18px rgb(99 102 241 / 0); } }
+    .fresh { animation: glow 1.2s ease-out; }
+    @keyframes ghost { to { opacity: 0; transform: scale(.9); filter: blur(2px); } }
+    .ghost { animation: ghost .7s ease-in forwards; pointer-events: none; }
+    #drawer-panel { transition: transform .25s ease; }
+    #drawer-bg { opacity: 0; transition: opacity .25s; }
+    #drawer { pointer-events: none; }
+    #drawer.open { pointer-events: auto; }
+    #drawer.open #drawer-panel { transform: none; }
+    #drawer.open #drawer-bg { opacity: 1; }
+    .sw[aria-checked="true"] { background: #4f46e5; }
+    .sw[aria-checked="true"] > span { transform: translateX(1.25rem); }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900">
+
+  <!-- App header -->
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-8">
+        <span class="text-lg font-bold tracking-tight">📚 Library</span>
+        <nav class="hidden gap-1 text-sm font-medium sm:flex">
+          <a class="rounded-full px-3 py-1.5 text-slate-600 hover:bg-slate-100" href="#">Books</a>
+          <a class="rounded-full bg-slate-900 px-3 py-1.5 text-white" href="#" aria-current="page">Collections</a>
+          <a class="rounded-full px-3 py-1.5 text-slate-600 hover:bg-slate-100" href="#">Batch scan</a>
+        </nav>
+      </div>
+      <div class="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">D</div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
+
+    <!-- Page header -->
+    <section class="flex flex-wrap items-end justify-between gap-4 pt-8">
+      <div class="max-w-2xl">
+        <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600">Your library</p>
+        <h1 class="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Collections</h1>
+        <p class="mt-1 text-slate-500">Collections build themselves. When two or more books share a series, author, publisher, imprint or tag, a collection appears. It updates as your shelves change and disappears when the match no longer holds.</p>
+      </div>
+      <button data-open-settings class="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+        Settings
+      </button>
+    </section>
+
+    <!-- Stat strip -->
+    <section id="stats" class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"></section>
+
+    <!-- Sticky toolbar -->
+    <div class="sticky top-0 z-20 -mx-4 mt-8 border-b border-slate-200 bg-slate-50/90 px-4 pb-3 pt-4 backdrop-blur sm:-mx-6 sm:px-6">
+      <div id="groups" class="no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-white p-1 ring-1 ring-slate-200"></div>
+      <div class="mt-3 flex flex-wrap items-center gap-3">
+        <div class="relative min-w-[220px] flex-1">
+          <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="search" autocomplete="off" placeholder="Search collections, or a book in them…"
+            class="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-12 text-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+          <kbd class="absolute right-3.5 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-xs text-slate-400">/</kbd>
+        </div>
+        <select id="sort" class="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-400">
+          <option value="recent">Recently changed</option>
+          <option value="name">Name A–Z</option>
+          <option value="most">Most books</option>
+          <option value="completion">Completion (series)</option>
+        </select>
+        <div class="flex rounded-full border border-slate-200 bg-white p-0.5" role="group" aria-label="View">
+          <button id="v-grid" data-view="grid" class="rounded-full px-3 py-1.5 text-sm" title="Grid">▦</button>
+          <button id="v-list" data-view="list" class="rounded-full px-3 py-1.5 text-sm" title="List">☰</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div class="min-w-0">
+        <section id="almost"></section>
+        <div class="mt-5 flex flex-wrap items-center justify-between gap-2">
+          <p id="summary" class="text-sm text-slate-500"></p>
+          <div id="aliases" class="flex flex-wrap items-center gap-2"></div>
+        </div>
+        <section id="results" class="mt-4"></section>
+      </div>
+
+      <aside class="space-y-6">
+        <!-- Activity feed -->
+        <section class="rounded-2xl bg-white ring-1 ring-slate-200">
+          <button id="act-toggle" aria-expanded="true" class="flex w-full items-center justify-between px-4 py-3 text-left">
+            <span class="font-semibold">Activity</span>
+            <span id="act-chev" class="text-slate-400">▾</span>
+          </button>
+          <ul id="feed" class="max-h-96 space-y-3 overflow-y-auto border-t border-slate-100 p-4 text-sm"></ul>
+        </section>
+
+        <!-- Demo controls (mock only) -->
+        <section class="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/70 p-4">
+          <p class="text-[11px] font-bold uppercase tracking-widest text-amber-700">Mockup demo · not part of the app</p>
+          <div class="mt-3 space-y-2.5 text-sm">
+            <select id="demo-add" class="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2"></select>
+            <button data-sim="add" class="w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700">Simulate: add a book</button>
+            <select id="demo-remove" class="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2"></select>
+            <button data-sim="remove" class="w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700">Simulate: remove a book</button>
+            <button data-sim="reset" class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Reset demo</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Collection slide-over -->
+  <div id="drawer" class="fixed inset-0 z-40">
+    <div id="drawer-bg" data-drawer-close class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"></div>
+    <aside id="drawer-panel" class="absolute right-0 top-0 flex h-full w-full max-w-md translate-x-full flex-col bg-white shadow-2xl">
+      <div id="drawer-body" class="flex h-full flex-col"></div>
+    </aside>
+  </div>
+
+  <!-- Settings modal -->
+  <dialog id="settings" aria-labelledby="settings-title" class="m-auto w-[calc(100%-2rem)] max-w-2xl">
+    <div id="settings-body" class="pop max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8"></div>
+  </dialog>
+
+  <!-- Rename modal -->
+  <dialog id="rename" class="m-auto w-[calc(100%-2rem)] max-w-md">
+    <form id="rename-form" class="pop rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+      <h2 class="text-xl font-bold tracking-tight">Rename collection</h2>
+      <p class="mt-1 text-sm text-slate-500">A custom display name. It still updates with the books, and the rule stays the same.</p>
+      <input id="rename-input" maxlength="40" autocomplete="off"
+        class="mt-5 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+      <div class="mt-6 flex items-center justify-between gap-2">
+        <button type="button" id="rename-reset" class="text-sm text-slate-500 hover:text-slate-800">Use the automatic name</button>
+        <div class="flex gap-2">
+          <button type="button" data-close="rename" class="rounded-full px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
+          <button type="submit" class="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 translate-y-4 rounded-full bg-slate-900 px-4 py-2.5 text-sm font-medium text-white opacity-0 shadow-xl transition duration-200"></div>
+
+<script>
+  /* ===== Model (pure, no DOM) ===== */
+  const ACCENTS = [
+    ["#818cf8", "#4338ca"], ["#f472b6", "#be185d"], ["#fb923c", "#be123c"], ["#34d399", "#0f766e"],
+    ["#38bdf8", "#0369a1"], ["#a78bfa", "#6d28d9"], ["#fbbf24", "#b45309"], ["#94a3b8", "#334155"],
+  ];
+  const PIN = '<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3H7l3-3-1-6Z"/>';
+  const GM = {
+    Series:    { cls: "bg-indigo-50 text-indigo-700 ring-indigo-200", icon: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>' },
+    Author:    { cls: "bg-rose-50 text-rose-700 ring-rose-200", icon: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>' },
+    Artist:    { cls: "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200", icon: '<path d="M12 2a10 10 0 0 0 0 20c1.1 0 1.6-.8 1.6-1.6 0-.4-.2-.8-.4-1.1-.2-.3-.4-.6-.4-1 0-.9.7-1.6 1.6-1.6H17a5 5 0 0 0 5-5c0-4.9-4.5-9.7-10-9.7Z"/><circle cx="7.5" cy="10.5" r=".8"/><circle cx="10.5" cy="6.5" r=".8"/><circle cx="15.5" cy="7.5" r=".8"/>' },
+    Publisher: { cls: "bg-sky-50 text-sky-700 ring-sky-200", icon: '<path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6"/>' },
+    Imprint:   { cls: "bg-teal-50 text-teal-700 ring-teal-200", icon: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>' },
+    Tag:       { cls: "bg-amber-50 text-amber-700 ring-amber-200", icon: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>' },
+    Manual:    { cls: "bg-slate-100 text-slate-700 ring-slate-200", icon: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>' },
+  };
+  const GROUPS = Object.keys(GM);
+  const GF = { Series: "series", Author: "author (writer or artist)", Artist: "artist", Publisher: "publisher", Imprint: "imprint", Tag: "tag" };
+  const GD = {
+    Series: "Volumes of one story, matched by original title or title without the volume.",
+    Author: "Writer and artist both count for BD and manga.",
+    Artist: "Illustrators of BD and manga only.",
+    Publisher: "Who printed it.",
+    Imprint: "The editor’s line inside a publisher (Kana, Big Kana, Aire Libre…).",
+    Tag: "Your own tags.",
+    Manual: "Lists you made by hand, or frozen auto collections.",
+  };
+  const STATUS = {
+    owned: { label: "Owned", cls: "bg-emerald-50 text-emerald-700" },
+    reading: { label: "Reading", cls: "bg-sky-50 text-sky-700" },
+    borrowed: { label: "Borrowed", cls: "bg-amber-50 text-amber-700" },
+    wishlist: { label: "Wishlist", cls: "bg-violet-50 text-violet-700" },
+  };
+  // Known total volumes per series (normalised key). Used only for the completion bar.
+  const SERIES_TOTALS = { "vinland saga": 18, "akira": 6, "monster": 18, "20th century boys": 22, "blacksad": 6, "asterix": 39, "thorgal": 38, "earthsea": 6, "mistborn": 3, "the stormlight archive": 4 };
+
+  const B = (id, kind, title, o = {}) => ({
+    id, kind, title, originalTitle: null, author: null, writer: null, artist: null, volume: null,
+    publisher: "", editorCollection: null, year: null, status: "owned", isbn: null, tags: [], touched: 3, ...o,
+  });
+  const VIN = { writer: "Makoto Yukimura", artist: "Makoto Yukimura", publisher: "Kodansha", tags: ["historical", "epic"] };
+  const AKI = { writer: "Katsuhiro Otomo", artist: "Katsuhiro Otomo", publisher: "Kodansha", editorCollection: "Epic", tags: ["cyberpunk", "classic"] };
+  const URA = { writer: "Urasawa Naoki", artist: "Urasawa Naoki", publisher: "Kana", editorCollection: "Big Kana", tags: ["thriller"] };
+  const BLK = { writer: "Juan Díaz Canales", artist: "Juanjo Guarnido", publisher: "Dargaud", editorCollection: "Aire Libre", tags: ["noir", "animals"] };
+  const AST = { writer: "René Goscinny", artist: "Albert Uderzo", publisher: "Hachette", editorCollection: "Albert René", originalTitle: "Astérix", tags: ["humour"] };
+
+  const SEED_BOOKS = [
+    B(1, "Manga", "Vinland Saga", { ...VIN, volume: 1, editorCollection: "Kana", year: 2014, isbn: "9781612624204", touched: 1 }),
+    B(2, "Manga", "Vinland Saga", { ...VIN, volume: 2, editorCollection: "Kana", year: 2014, touched: 1 }),
+    B(3, "Manga", "Vinland Saga", { ...VIN, volume: 3, editorCollection: "Kana", year: 2015, status: "reading", touched: 2 }),
+    B(4, "Manga", "Vinland saga", { ...VIN, volume: 4, editorCollection: "kana", year: 2015, touched: 2 }),
+    B(5, "Manga", "Vinland saga", { ...VIN, volume: 5, editorCollection: "kana", year: 2016, status: "borrowed", touched: 6 }),
+    B(6, "Manga", "Vinland Saga, Vol. 6", { ...VIN, volume: 6, editorCollection: "Kana", year: 2016, touched: 6 }),
+    B(7, "Manga", "Vinland Saga", { ...VIN, volume: 7, editorCollection: "Kana", year: 2017, status: "wishlist", touched: 9 }),
+    B(8, "Manga", "Akira", { ...AKI, volume: 1, year: 2009, isbn: "9781935429005", touched: 4 }),
+    B(9, "Manga", "Akira", { ...AKI, volume: 2, year: 2009, touched: 4 }),
+    B(10, "Manga", "Akira", { ...AKI, volume: 3, year: 2009, status: "borrowed", touched: 4 }),
+    B(11, "Manga", "Akira", { ...AKI, volume: 4, year: 2009, status: "wishlist", touched: 8 }),
+    B(12, "Manga", "Monster", { ...URA, volume: 1, year: 2006, touched: 5 }),
+    B(13, "Manga", "20th Century Boys", { ...URA, volume: 1, year: 2000, tags: ["thriller", "sci-fi"], touched: 7 }),
+    B(14, "Manga", "20th Century Boys", { ...URA, volume: 2, year: 2000, tags: ["thriller", "sci-fi"], touched: 7 }),
+    B(15, "Manga", "20th Century Boys", { ...URA, volume: 3, year: 2001, status: "reading", tags: ["thriller", "sci-fi"], touched: 7 }),
+    B(16, "BD", "Blacksad", { ...BLK, volume: 1, year: 2000, isbn: "9782205049190", touched: 9 }),
+    B(17, "BD", "Blacksad", { ...BLK, volume: 2, year: 2001, touched: 9 }),
+    B(18, "BD", "Blacksad", { ...BLK, volume: 3, year: 2003, status: "reading", publisher: "Dargaud ", editorCollection: "aire libre", touched: 9 }),
+    B(19, "BD", "Blacksad", { ...BLK, volume: 4, year: 2004, status: "wishlist", touched: 9 }),
+    B(20, "BD", "Astérix le Gaulois", { ...AST, volume: 1, year: 1961, touched: 12 }),
+    B(21, "BD", "Astérix et Cléopâtre", { ...AST, volume: 6, year: 1965, editorCollection: "Albert Rene", touched: 12 }),
+    B(22, "BD", "Astérix chez les Bretons", { ...AST, volume: 8, year: 1966, touched: 12 }),
+    B(23, "BD", "Le Tour de Gaule d'Astérix", { ...AST, volume: 5, year: 1965, touched: 12 }),
+    B(24, "BD", "Thorgal", { writer: "Jean Van Hamme", artist: "Grzegorz Rosiński", publisher: "Le Lombard", editorCollection: "Grand Format", volume: 1, year: 1980, tags: ["fantasy", "viking"], touched: 20 }),
+    B(25, "BD", "Thorgal", { writer: "Jean Van Hamme", artist: "Grzegorz Rosiński", publisher: "Le Lombard", editorCollection: "Grand Format", volume: 2, year: 1981, tags: ["fantasy", "viking"], touched: 20 }),
+    B(26, "BD", "Thorgal", { writer: "Jean Van Hamme", artist: "Grzegorz Rosiński", publisher: "Le Lombard", editorCollection: "Grand Format", volume: 3, year: 1982, status: "reading", tags: ["fantasy", "viking"], touched: 20 }),
+    B(27, "BD", "Les Cités obscures", { writer: "Benoît Peeters", artist: "François Schuiten", publisher: "Casterman", year: 1983, status: "wishlist", tags: ["sci-fi"], touched: 15 }),
+    B(28, "Book", "A Wizard of Earthsea", { author: "Ursula K. Le Guin", originalTitle: "Earthsea", publisher: "Parnassus", year: 1968, isbn: "9780547722023", tags: ["fantasy", "classic"], touched: 2 }),
+    B(29, "Book", "The Tombs of Atuan", { author: "Ursula K. Le Guin", originalTitle: "Earthsea", publisher: "Atheneum", year: 1971, tags: ["fantasy"], touched: 2 }),
+    B(30, "Book", "The Left Hand of Darkness", { author: "Ursula K. Le Guin", publisher: "Ace", year: 1969, isbn: "9780441478125", tags: ["sci-fi", "classic"], touched: 2 }),
+    B(31, "Book", "The Dispossessed", { author: "Ursula K. Le Guin", publisher: "Harper", year: 1974, status: "reading", isbn: "9780061054884", tags: ["sci-fi"], touched: 2 }),
+    B(32, "Book", "Mistborn: The Final Empire", { author: "Brandon Sanderson", originalTitle: "Mistborn", publisher: "Tor", year: 2006, tags: ["fantasy"], touched: 10 }),
+    B(33, "Book", "The Well of Ascension", { author: "Brandon Sanderson", originalTitle: "Mistborn", publisher: "Tor", year: 2007, tags: ["fantasy"], touched: 10 }),
+    B(34, "Book", "The Way of Kings", { author: "Brandon Sanderson", originalTitle: "The Stormlight Archive", publisher: "Tor", year: 2010, tags: ["fantasy"], touched: 10 }),
+    B(35, "Book", "A Christmas Carol", { author: "Charles Dickens", publisher: "Penguin", year: 1843, isbn: "9780141439600", tags: ["classic", "winter"], touched: 4 }),
+    B(36, "Book", "Anne of Green Gables", { author: "L. M. Montgomery", publisher: "Signet", year: 1908, isbn: "9780451419439", tags: ["classic", "winter"], touched: 4 }),
+    B(37, "Book", "Jane Eyre", { author: "Charlotte Brontë", publisher: "Penguin", year: 1847, status: "reading", isbn: "9780141441146", tags: ["classic", "winter"], touched: 4 }),
+    B(38, "Book", "Pride and Prejudice", { author: "Jane Austen", publisher: "Penguin", year: 1813, isbn: "9780141439518", tags: ["classic"], touched: 4 }),
+    B(39, "Book", "Dune", { author: "Frank Herbert", publisher: "Ace", year: 1965, isbn: "9780441172719", tags: ["sci-fi", "classic"], touched: 5 }),
+    B(40, "Book", "Piranesi", { author: "Susanna Clarke", publisher: "Bloomsbury", year: 2020, isbn: "9781635575637", tags: ["fantasy"], touched: 5 }),
+    B(41, "Book", "Project Hail Mary", { author: "Andy Weir", publisher: "Ballantine", year: 2021, status: "borrowed", isbn: "9780593135204", tags: ["sci-fi"], touched: 5 }),
+    B(42, "Book", "The Name of the Wind", { author: "Patrick Rothfuss", publisher: "DAW", year: 2007, status: "reading", isbn: "9780756404741", tags: ["fantasy"], touched: 5 }),
+    B(43, "Book", "Good Omens", { author: "Terry Pratchett & Neil Gaiman", publisher: "Harper", year: 1990, isbn: "9780060853983", tags: ["fantasy", "comic"], touched: 6 }),
+    B(44, "Book", "Hyperion", { author: "Dan Simmons", publisher: "Bantam", year: 1989, status: "wishlist", isbn: "9780553283686", tags: ["sci-fi"], touched: 3 }),
+    B(45, "Book", "Foundation", { author: "Isaac Asimov", publisher: "Bantam", year: 1951, status: "wishlist", isbn: "9780553293357", tags: ["sci-fi"], touched: 3 }),
+    B(46, "Book", "The Fifth Season", { author: "N. K. Jemisin", publisher: "Orbit", year: 2015, status: "wishlist", isbn: "9780316229296", tags: ["fantasy"], touched: 3 }),
+    B(47, "Book", "Neuromancer", { author: "William Gibson", publisher: "Ace", year: 1984, status: "wishlist", isbn: "9780441569595", tags: ["cyberpunk", "sci-fi"], touched: 3 }),
+    B(48, "Book", "The Pragmatic Programmer", { author: "Andrew Hunt & David Thomas", publisher: "Addison-Wesley", year: 1999, status: "wishlist", isbn: "9780135957059", tags: ["tech"], touched: 3 }),
+  ];
+  const SEED_MANUAL = [
+    { id: "m-summer", name: "Summer reads", description: "Long light, short chapters.", bookIds: [40, 41, 39], ai: 3, touched: 5 },
+    { id: "m-winter", name: "Winter nights", description: "Candlelight, snow outside, a kettle on.", bookIds: [35, 36, 37], ai: 4, touched: 3 },
+    { id: "m-next", name: "Next to buy", description: "The list for the next bookshop trip.", bookIds: [44, 45, 46], ai: 1, touched: 3 },
+  ];
+  // Books that can be "added" during the demo.
+  const PENDING = [
+    B(49, "Manga", "Monster", { writer: "Urasawa Naoki", artist: "Urasawa Naoki", publisher: "Kana", editorCollection: "Big Kana", volume: 2, year: 2006, tags: ["thriller"] }),
+    B(50, "Book", "Words of Radiance", { author: "Brandon Sanderson", originalTitle: "The Stormlight Archive", volume: 2, publisher: "Tor", year: 2014, tags: ["fantasy"] }),
+    B(51, "BD", "Thorgal", { writer: "Jean Van Hamme", artist: "Grzegorz Rosiński", publisher: "Le Lombard", editorCollection: "Grand Format", volume: 4, year: 1984, tags: ["fantasy", "viking"] }),
+  ];
+  const SEED_ACTIVITY = [
+    { t: "new", text: "Created ‘Urasawa Naoki’ — 20th Century Boys vol.3 added", when: "1 day ago" },
+    { t: "up", text: "Updated ‘Kana’ +1", when: "1 day ago" },
+    { t: "new", text: "Created ‘Vinland Saga’ — Vinland Saga vol.6 added", when: "2 days ago" },
+    { t: "gone", text: "Removed ‘Neuromancer’ (fell below 2)", when: "6 days ago" },
+  ];
+  const INITIAL = { books: SEED_BOOKS, manual: SEED_MANUAL, pending: PENDING, converted: [], activity: SEED_ACTIVITY };
+
+  // Helpers used by the model
+  const norm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const stripVolume = (t) => t.replace(/[\s,:;\-–—]*(vol\.?|volume|tome|t\.|#)?\s*\d+\s*$/i, "").trim() || t;
+  const hueOf = (s) => { let h = 5381; for (const ch of s) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0; return h % 360; };
+  const authorLine = (b) => b.kind === "Book" ? b.author : norm(b.writer) === norm(b.artist) ? b.writer : `${b.writer} / ${b.artist}`;
+  const bookLabel = (b) => `${b.title}${b.volume != null ? ` vol.${b.volume}` : ""}`;
+
+  // Which raw values a book contributes to each grouping.
+  const FIELD = {
+    Series:    (b) => (b.originalTitle || b.volume != null) ? [b.originalTitle || stripVolume(b.title)] : [],
+    Author:    (b) => b.kind === "Book" ? [b.author] : [b.writer, b.artist],
+    Artist:    (b) => b.kind === "Book" ? [] : [b.artist],
+    Publisher: (b) => [b.publisher],
+    Imprint:   (b) => [b.editorCollection],
+    Tag:       (b) => b.tags,
+  };
+  // Normalised keys; a value split by the user gets its raw spelling appended so it stops merging.
+  function keysOf(g, b, splits) {
+    return FIELD[g](b).filter((r) => norm(r)).map((raw) => {
+      const n = norm(raw);
+      return { raw, n, key: splits.includes(`${g}|${raw}`) ? `${n}~${raw}` : n };
+    });
+  }
+  function ruleOf(g, name, bks) {
+    const kinds = [...new Set(bks.map((b) => b.kind))];
+    const noun = kinds.length === 1 ? { Manga: "manga", BD: "BD", Book: "books" }[kinds[0]] : "books";
+    const n = bks.length;
+    return {
+      Series: `${n} ${noun} share the series “${name}”`,
+      Author: `${n} ${noun} by ${name}`,
+      Artist: `${n} ${noun} illustrated by ${name}`,
+      Publisher: `${n} ${noun} from ${name}`,
+      Imprint: `${n} ${noun} in the ${name} imprint`,
+      Tag: `${n} ${noun} tagged “${name}”`,
+    }[g];
+  }
+
+  // The single function that derives every auto collection from the books.
+  // s = { threshold, enabled, countWishlist, splits, converted }
+  function computeCollections(books, s) {
+    const acc = new Map(), variants = new Map();
+    for (const b of books) {
+      if (b.status === "wishlist" && !s.countWishlist) continue;
+      for (const g of GROUPS) {
+        if (g === "Manual" || !s.enabled[g]) continue;
+        const seen = new Set();
+        for (const { raw, n, key } of keysOf(g, b, s.splits)) {
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const vk = `${g}|${n}`;
+          if (!variants.has(vk)) variants.set(vk, new Map());
+          const vm = variants.get(vk);
+          vm.set(raw, (vm.get(raw) || 0) + 1);
+          const id = `${g}:${key}`;
+          if (!acc.has(id)) acc.set(id, { id, g, key, n, raws: new Map(), books: new Map() });
+          const c = acc.get(id);
+          c.raws.set(raw, (c.raws.get(raw) || 0) + 1);
+          c.books.set(b.id, b);
+        }
+      }
+    }
+    const out = { auto: [], almost: [], aliases: [] };
+    for (const c of acc.values()) {
+      const bks = [...c.books.values()].sort((x, y) => (x.volume ?? 0) - (y.volume ?? 0));
+      const count = bks.length;
+      if (count < s.threshold - 1) continue;
+      const name = [...c.raws].sort((x, y) => y[1] - x[1])[0][0].trim();
+      const ai = hueOf(c.id) % ACCENTS.length;
+      const item = {
+        id: c.id, g: c.g, key: c.key, n: c.n, name, books: bks, count,
+        spellings: [...variants.get(`${c.g}|${c.n}`).keys()],
+        updated: Math.min(...bks.map((b) => b.touched)),
+        have: bks.filter((b) => b.status === "owned" || b.status === "reading").length,
+        total: c.g === "Series" ? (SERIES_TOTALS[c.n] ?? null) : null,
+        rule: ruleOf(c.g, name, bks), ai, accent: ACCENTS[ai],
+      };
+      if (count >= s.threshold) { if (!s.converted.includes(c.id)) out.auto.push(item); }
+      else out.almost.push(item); // exactly threshold − 1
+    }
+    for (const [vk, vm] of variants) {
+      if (vm.size < 2) continue;
+      const [g, n] = vk.split("|");
+      out.aliases.push({ g, n, variants: [...vm.keys()] });
+    }
+    return out;
+  }
+  function manualItems(st) {
+    return st.manual.map((m) => {
+      const bks = m.bookIds.map((id) => st.books.find((b) => b.id === id)).filter(Boolean);
+      return { id: m.id, g: "Manual", n: m.id, key: m.id, name: m.name, books: bks, count: bks.length, spellings: [],
+        updated: m.touched, have: 0, total: null, rule: m.description, ai: m.ai, accent: ACCENTS[m.ai], manual: true, from: m.from };
+    });
+  }
+
+  /* ===== UI ===== */
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const svg = (p, c = "h-3.5 w-3.5") => `<svg class="${c}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">${p}</svg>`;
+  const grad = (a) => `linear-gradient(135deg,${a[0]},${a[1]})`;
+  const plural = (n) => `${n} book${n === 1 ? "" : "s"}`;
+  const ago = (d) => d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+  const pct = (i) => i.total ? Math.round(i.have / i.total * 100) : null;
+  const autoBadge = (g) => `<span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${GM[g].cls}">✨ Auto · ${g}</span>`;
+  const manualBadge = () => `<span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${GM.Manual.cls}">${svg(GM.Manual.icon)}Manual</span>`;
+  const bar = (i) => `<div class="h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full" style="width:${pct(i)}%;background:linear-gradient(90deg,${i.accent[0]},${i.accent[1]})"></div></div>`;
+  const toast = (msg) => {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.remove("opacity-0", "translate-y-4");
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => el.classList.add("opacity-0", "translate-y-4"), 2400);
+  };
+
+  // Persisted preferences (grouping, sort, view, settings, pins, hides, renames).
+  const PREFS_KEY = "smart-collections.prefs";
+  const DEFAULT_PREFS = {
+    group: "All", sort: "recent", view: "grid", threshold: 2,
+    enabled: Object.fromEntries(GROUPS.map((g) => [g, true])), countWishlist: false,
+    splits: [], hidden: [], pinned: [], renames: {},
+  };
+  const prefs = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+      return { ...DEFAULT_PREFS, ...saved, enabled: { ...DEFAULT_PREFS.enabled, ...(saved.enabled || {}) } };
+    } catch { return structuredClone(DEFAULT_PREFS); }
+  })();
+  const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
+
+  // Book/collection data is demo state; reset() restores INITIAL.
+  let st = structuredClone(INITIAL);
+  const ui = { q: "", menu: null, drawer: null, fresh: new Set(), ghosts: [], created: {}, seeding: true, known: {}, feedOpen: true, renameId: null, R: null, items: [] };
+  const cfg = () => ({ threshold: prefs.threshold, enabled: prefs.enabled, countWishlist: prefs.countWishlist, splits: prefs.splits, converted: st.converted });
+  const displayName = (i) => prefs.renames[i.id] || i.name;
+  const isPinned = (i) => prefs.pinned.includes(i.id);
+  const findItem = (id) => ui.R.auto.find((x) => x.id === id) || manualItems(st).find((x) => x.id === id);
+  const pendingFor = (i) => st.pending.find((p) => keysOf(i.g, p, prefs.splits).some((k) => k.key === i.key));
+
+  // Designed cover: series volumes share their series accent with a per-volume hue shift; others hash title + author.
+  function designFor(b) {
+    const sk = FIELD.Series(b)[0];
+    if (sk) {
+      const a = ACCENTS[hueOf(norm(sk)) % ACCENTS.length];
+      return { bg: `linear-gradient(160deg,${a[0]},${a[1]})`, filter: b.volume != null ? `hue-rotate(${((b.volume * 7) % 21) - 10}deg)` : "none" };
+    }
+    const h = hueOf(b.title + authorLine(b));
+    return { bg: `linear-gradient(160deg,hsl(${h} 62% 52%),hsl(${(h + 40) % 360} 70% 30%))`, filter: "none" };
+  }
+  // Real Open Library cover fades in on top; removes itself when missing.
+  function coverHTML(b, { text = true } = {}) {
+    const d = designFor(b), vol = b.volume;
+    const body = text
+      ? `<div class="relative">
+           <p class="line-clamp-2 text-[11px] font-bold leading-tight drop-shadow">${esc(b.title)}</p>
+           <p class="mt-0.5 truncate text-[9px] uppercase tracking-wider text-white/80">${esc(authorLine(b))}</p>
+         </div>
+         ${vol != null ? `<p class="relative self-end text-xl font-black leading-none drop-shadow">vol. ${vol}</p>`
+                       : `<p class="relative text-[9px] font-semibold uppercase tracking-widest text-white/70">${b.kind}</p>`}`
+      : (vol != null ? `<p class="relative self-end text-xs font-black leading-none drop-shadow">${vol}</p>` : "");
+    const src = b.isbn ? `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false` : null;
+    return `<div class="relative h-full w-full overflow-hidden">
+      <div class="absolute inset-0" style="background:${d.bg};filter:${d.filter}"></div>
+      <div class="absolute inset-0" style="background:radial-gradient(circle at 85% 0%,rgba(255,255,255,.28),transparent 55%)"></div>
+      <div class="absolute inset-0 flex flex-col justify-between p-2.5 text-white">${body}</div>
+      ${src ? `<img src="${src}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
+        onload="if(this.naturalWidth<10){this.remove()}else{this.classList.remove('opacity-0')}" onerror="this.remove()" />` : ""}
+    </div>`;
+  }
+
+  // Fan layout for 1–4 covers: [rotation deg, horizontal offset px]
+  const FAN = { 1: [[0, 0]], 2: [[-9, -24], [9, 24]], 3: [[-12, -44], [0, 0], [12, 44]], 4: [[-14, -66], [-5, -22], [5, 22], [14, 66]] };
+  function mosaic(i) {
+    const covers = [...i.books].sort((a, b) => (!!b.isbn) - (!!a.isbn)).slice(0, 4);
+    if (!covers.length) return `<div class="absolute inset-4 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-white/70 bg-white/10 text-white">
+        <span class="flex h-10 w-10 items-center justify-center rounded-full bg-white/25">${svg('<path d="M12 5v14M5 12h14"/>', "h-5 w-5")}</span>
+        <span class="text-sm font-semibold">Add books</span></div>`;
+    const fan = FAN[covers.length];
+    return covers.map((b, k) => {
+      const [r, x] = fan[k];
+      return `<div class="absolute left-1/2 top-1/2 aspect-[2/3] w-20 overflow-hidden rounded-lg shadow-xl ring-1 ring-black/10"
+        style="transform:translate(-50%,-46%) rotate(${r}deg) translateX(${x}px);z-index:${k + 1}">${coverHTML(b)}</div>`;
+    }).join("");
+  }
+
+  const SORTS = {
+    recent: (a, b) => a.updated - b.updated,
+    name: (a, b) => displayName(a).localeCompare(displayName(b)),
+    most: (a, b) => b.count - a.count,
+    completion: (a, b) => (pct(b) ?? -1) - (pct(a) ?? -1) || b.count - a.count,
+  };
+  const sortItems = (list) => [...list].sort((a, b) => (isPinned(b) - isPinned(a)) || SORTS[prefs.sort](a, b));
+  function filterItems(list, group) {
+    const q = ui.q.trim().toLowerCase();
+    return list.filter((i) => (group === "All" || i.g === group) &&
+      (!q || `${displayName(i)} ${i.g} ${i.books.map((b) => `${b.title} ${authorLine(b)}`).join(" ")}`.toLowerCase().includes(q)));
+  }
+
+  function menuHTML(i) {
+    const btn = (act, label, cls = "text-slate-700 hover:bg-slate-100") =>
+      `<button data-act="${act}" data-id="${esc(i.id)}" class="flex w-full rounded-xl px-3 py-2 ${cls}">${label}</button>`;
+    return `<div class="pop absolute right-3 top-12 z-30 w-56 rounded-2xl bg-white p-1.5 text-left text-sm shadow-2xl ring-1 ring-black/5">
+      ${btn("pin", isPinned(i) ? "Unpin" : "Pin to top")}
+      ${btn("rename", "Rename…")}
+      ${i.manual ? "" : btn("convert", "Convert to manual (freeze)")}
+      <div class="my-1 border-t border-slate-100"></div>
+      ${btn("hide", "Hide collection", "text-slate-700 hover:bg-slate-100")}
+    </div>`;
+  }
+  const seriesLine = (i) => i.total ? `<div class="mt-4">
+      <div class="flex justify-between text-xs"><span class="font-semibold text-slate-700">${i.have} / ${i.total} owned</span>
+      <span class="${i.total - i.have ? "text-amber-600" : "text-emerald-600"} font-medium">${i.total - i.have ? `${i.total - i.have} missing` : "complete"}</span></div>
+      <div class="mt-1.5">${bar(i)}</div></div>` : "";
+  const descOf = (i) => i.manual ? (i.rule ? esc(i.rule) : `<span class="italic text-slate-400">No description yet</span>`) : esc(i.rule);
+  const spellHint = (i) => i.key === i.n && i.spellings.length > 1
+    ? `<p class="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-500">🔀 ${i.spellings.length} spellings merged</p>` : "";
+  const flags = (i) => `${ui.fresh.has(i.id) ? " fresh" : ""}${i.ghost ? " ghost" : ""}`;
+
+  function cardHTML(i) {
+    const name = displayName(i);
+    return `<article class="group relative flex flex-col rounded-3xl bg-white shadow-sm ring-1 ring-slate-200 transition duration-200 hover:-translate-y-1 hover:shadow-xl hover:ring-indigo-200${flags(i)}">
+      <div class="relative h-44 overflow-hidden rounded-t-3xl" style="background:${grad(i.accent)}">
+        <div class="absolute inset-0 opacity-40" style="background:radial-gradient(circle at 15% 10%,rgba(255,255,255,.8),transparent 45%)"></div>
+        ${mosaic(i)}
+        ${isPinned(i) ? `<span class="absolute left-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow">${svg(PIN)}</span>` : ""}
+      </div>
+      <div class="flex flex-1 flex-col p-5">
+        ${i.manual ? manualBadge() : autoBadge(i.g)}
+        <h3 class="mt-3 truncate text-lg font-bold leading-tight">${esc(name)}</h3>
+        <p class="mt-1 line-clamp-2 min-h-[2.5rem] text-sm leading-5 text-slate-500">${descOf(i)}</p>
+        ${spellHint(i)}
+        ${seriesLine(i)}
+        <div class="mt-auto flex justify-between pt-4 text-xs text-slate-500"><span>${plural(i.count)}</span><span>Updated ${ago(i.updated)}</span></div>
+      </div>
+      <button data-open="${esc(i.id)}" aria-label="Open ${esc(name)}" class="absolute inset-0 z-10 rounded-3xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300"></button>
+      <button data-menu="${esc(i.id)}" aria-label="More actions" class="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-lg leading-none text-slate-700 shadow">⋯</button>
+      ${ui.menu === i.id ? menuHTML(i) : ""}
+    </article>`;
+  }
+  function rowHTML(i) {
+    const strip = i.books.slice(0, 3).map((b, k) => `<div class="h-14 w-10 overflow-hidden rounded-md shadow ring-2 ring-white ${k ? "-ml-3" : ""}">${coverHTML(b, { text: false })}</div>`).join("")
+      || `<div class="flex h-14 w-10 items-center justify-center rounded-md border border-dashed border-slate-300 text-lg text-slate-400">+</div>`;
+    return `<article class="group relative flex items-center gap-4 rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:ring-indigo-200${flags(i)}">
+      <div class="flex shrink-0 items-center pl-1">${strip}</div>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-2">${isPinned(i) ? `<span class="text-slate-500">${svg(PIN)}</span>` : ""}<h3 class="truncate font-semibold">${esc(displayName(i))}</h3><span class="hidden sm:inline-flex">${i.manual ? manualBadge() : autoBadge(i.g)}</span></div>
+        <p class="truncate text-sm text-slate-500">${descOf(i)}</p>
+      </div>
+      <div class="hidden w-40 md:block">${seriesLine(i)}</div>
+      <span class="hidden w-20 text-right text-sm text-slate-600 sm:block">${plural(i.count)}</span>
+      <span class="hidden w-28 text-right text-xs text-slate-400 lg:block">Updated ${ago(i.updated)}</span>
+      <button data-menu="${esc(i.id)}" aria-label="More actions" class="relative z-20 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg leading-none text-slate-500 hover:bg-slate-100">⋯</button>
+      ${ui.menu === i.id ? menuHTML(i) : ""}
+      <button data-open="${esc(i.id)}" aria-label="Open ${esc(displayName(i))}" class="absolute inset-0 z-10 rounded-2xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300"></button>
+    </article>`;
+  }
+  const renderItems = (arr) => prefs.view === "grid"
+    ? `<div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3">${arr.map(cardHTML).join("")}</div>`
+    : `<div class="flex flex-col gap-3">${arr.map(rowHTML).join("")}</div>`;
+
+  function emptyHTML() {
+    return `<div class="flex flex-col items-center rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+      <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-100 to-violet-100 text-indigo-600">${svg('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', "h-7 w-7")}</div>
+      <p class="mt-5 text-lg font-semibold">${ui.q ? `Nothing matches “${esc(ui.q)}”` : "No collections in this view"}</p>
+      <p class="mt-1 max-w-md text-sm text-slate-500">Collections appear by themselves once books share a value. “Almost there” shows what is one book away.</p>
+      <button data-clear class="mt-6 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear search and filters</button>
+    </div>`;
+  }
+
+  /* ----- Renderers ----- */
+  function renderStats() {
+    const { items, R } = ui;
+    const auto = items.filter((i) => !i.manual), manual = items.filter((i) => i.manual);
+    const covered = new Set(items.flatMap((i) => i.books.map((b) => b.id))).size;
+    const fresh = items.filter((i) => (ui.created[i.id] ?? 0) <= 7).length;
+    const almost = R.almost.filter((a) => prefs.enabled[a.g]).length;
+    const card = (label, value, sub) => `<div class="rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">${label}</p>
+      <p class="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">${value}</p>
+      <p class="mt-1 truncate text-xs text-slate-500 sm:text-sm">${sub}</p></div>`;
+    $("stats").innerHTML =
+      card("Auto collections", auto.length, `${almost} almost there · ${prefs.hidden.length} hidden`) +
+      card("Manual", manual.length, "hand-made or frozen lists") +
+      card("Books covered", covered, "unique titles in a collection") +
+      card("New this week", fresh, "created in the last 7 days");
+  }
+  function renderSegments() {
+    const tabs = ["All", ...GROUPS.filter((g) => prefs.enabled[g])];
+    $("groups").innerHTML = tabs.map((t) => {
+      const n = t === "All" ? ui.items.length : ui.items.filter((i) => i.g === t).length;
+      const on = prefs.group === t;
+      return `<button data-group="${t}" aria-pressed="${on}" class="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${on ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}">
+        ${t} <span class="rounded-full px-1.5 text-xs ${on ? "bg-white/15 text-slate-200" : "bg-slate-100 text-slate-500"}">${n}</span></button>`;
+    }).join("");
+  }
+  function renderViewToggle() {
+    $("v-grid").className = "rounded-full px-3 py-1.5 text-sm " + (prefs.view === "grid" ? "bg-slate-900 text-white" : "text-slate-500");
+    $("v-list").className = "rounded-full px-3 py-1.5 text-sm " + (prefs.view === "list" ? "bg-slate-900 text-white" : "text-slate-500");
+    $("sort").value = prefs.sort;
+  }
+  function renderAlmost() {
+    const list = ui.R.almost.filter((i) => prefs.enabled[i.g] && (prefs.group === "All" || i.g === prefs.group));
+    if (!list.length) { $("almost").innerHTML = ""; return; }
+    const row = (i) => {
+      const need = prefs.threshold - i.count;
+      return `<li class="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+        <div class="h-12 w-8 shrink-0 overflow-hidden rounded-md shadow">${coverHTML(i.books[0], { text: false })}</div>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm"><span class="font-semibold">${esc(displayName(i))}</span> <span class="text-slate-400">· ${i.g}</span></p>
+          <p class="text-xs text-slate-500">${plural(i.count)} — add ${need === 1 ? "one more" : `${need} more`} to create a collection</p>
+        </div>
+        <button data-almost="${esc(i.id)}" class="shrink-0 rounded-full bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">Add</button>
+      </li>`;
+    };
+    $("almost").innerHTML = `<div class="rounded-3xl border border-dashed border-indigo-200 bg-gradient-to-br from-indigo-50/70 to-violet-50/70 p-5">
+      <div class="flex items-center justify-between gap-3">
+        <div><h2 class="font-semibold">Almost there</h2><p class="text-sm text-slate-500">One more book and these become collections.</p></div>
+        <span class="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs text-slate-500 ring-1 ring-slate-200">threshold ${prefs.threshold}</span>
+      </div>
+      <ul class="mt-4 grid gap-3 md:grid-cols-2">${list.slice(0, 6).map(row).join("")}</ul>
+      ${list.length > 6 ? `<p class="mt-3 text-xs text-slate-500">+ ${list.length - 6} more. Switch the tab to see them all.</p>` : ""}
+    </div>`;
+  }
+  function renderAliases() {
+    const list = ui.R.aliases.filter((a) => prefs.enabled[a.g] && (prefs.group === "All" || a.g === prefs.group))
+      .filter((a) => a.variants.filter((v) => !prefs.splits.includes(`${a.g}|${v}`)).length > 1);
+    $("aliases").innerHTML = list.length
+      ? `<span class="text-xs text-slate-400">Spellings merged:</span>` + list.slice(0, 4).map((a) =>
+          `<span class="rounded-full bg-white px-2.5 py-1 text-xs text-slate-600 ring-1 ring-slate-200">${a.g}: ${a.variants.map((v) => `“${esc(v)}”`).join(" + ")}</span>`).join("")
+      : "";
+  }
+  function renderResults() {
+    const list = sortItems(filterItems(ui.items, prefs.group));
+    const ghosts = ui.ghosts.filter((g) => prefs.group === "All" || g.g === prefs.group);
+    const hiddenN = prefs.hidden.length;
+    $("summary").innerHTML = `${list.length} of ${ui.items.length} shown${hiddenN ? ` · <button data-open-settings class="font-medium text-indigo-600 hover:underline">${hiddenN} hidden</button>` : ""}`;
+    if (!list.length && !ghosts.length) { $("results").innerHTML = emptyHTML(); return; }
+    if (prefs.group !== "All") {
+      $("results").innerHTML = renderItems([...list, ...ghosts]);
+      return;
+    }
+    $("results").innerHTML = GROUPS.filter((g) => prefs.enabled[g]).map((g) => {
+      const sec = [...list.filter((i) => i.g === g), ...ghosts.filter((i) => i.g === g)];
+      if (!sec.length) return "";
+      const showAll = sec.length > 3
+        ? `<button data-group="${g}" class="text-sm font-medium text-indigo-600 hover:underline">Show all ${sec.length} →</button>` : "";
+      return `<section class="mb-10">
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <h2 class="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-500">${svg(GM[g].icon)} ${g} <span class="rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] text-slate-600">${sec.length}</span></h2>${showAll}
+        </div>${renderItems(sec.slice(0, 3))}</section>`;
+    }).join("");
+  }
+  function renderFeed() {
+    const ICON = { new: ["✨", "text-indigo-600"], up: ["↑", "text-slate-500"], gone: ["✕", "text-rose-600"], info: ["•", "text-slate-400"] };
+    $("feed").innerHTML = st.activity.slice(0, 20).map((e) => `<li class="flex gap-3">
+      <span class="${ICON[e.t][1]} w-4 shrink-0 text-center font-bold">${ICON[e.t][0]}</span>
+      <div class="min-w-0 flex-1"><p class="text-slate-700">${esc(e.text)}</p><p class="text-xs text-slate-400">${e.when}</p></div></li>`).join("")
+      || `<li class="text-slate-500">Nothing yet.</li>`;
+  }
+  function keepSelect(sel, want, fallback) {
+    const opts = [...sel.options].map((o) => o.value);
+    return opts.includes(want) ? want : (opts.includes(fallback) ? fallback : opts[0]);
+  }
+  function renderDemo() {
+    const add = $("demo-add"), rem = $("demo-remove");
+    const ca = add.value, cr = rem.value;
+    add.innerHTML = st.pending.length
+      ? st.pending.map((p) => `<option value="${p.id}">Add: ${esc(bookLabel(p))} (${p.kind})</option>`).join("")
+      : `<option value="">No pending books left</option>`;
+    rem.innerHTML = [...st.books].sort((a, b) => a.title.localeCompare(b.title) || (a.volume ?? 0) - (b.volume ?? 0))
+      .map((b) => `<option value="${b.id}">Remove: ${esc(bookLabel(b))}</option>`).join("");
+    add.value = keepSelect(add, ca, "");
+    rem.value = keepSelect(rem, cr, "29");
+  }
+  function renderSettings() {
+    const { R } = ui;
+    const sw = (on, attr) => `<button type="button" role="switch" aria-checked="${on}" ${attr} class="sw relative h-6 w-11 shrink-0 rounded-full bg-slate-300 transition"><span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition"></span></button>`;
+    const row = (label, desc, control) => `<div class="flex items-center justify-between gap-4 py-3"><div class="min-w-0"><p class="font-medium">${label}</p><p class="text-xs text-slate-500">${desc}</p></div>${control}</div>`;
+    const h = (t) => `<h3 class="mt-7 text-xs font-semibold uppercase tracking-wider text-slate-400">${t}</h3>`;
+    const aliasRows = R.aliases.length ? R.aliases.map((a) => `<div class="rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">${a.g} · ${esc(a.n)}</p>
+        <div class="mt-2 flex flex-wrap gap-2">${a.variants.map((v) => {
+          const k = encodeURIComponent(`${a.g}|${v}`), split = prefs.splits.includes(`${a.g}|${v}`);
+          return `<span class="inline-flex items-center gap-2 rounded-full bg-white py-1 pl-3 pr-1.5 text-sm ring-1 ring-slate-200">“${esc(v)}”
+            ${split ? `<span class="text-xs text-slate-400">kept separate</span><button data-merge="${k}" class="rounded-full px-2 py-0.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50">Merge back</button>`
+                    : `<button data-split="${k}" class="rounded-full px-2 py-0.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50">Keep separate</button>`}</span>`;
+        }).join("")}</div></div>`).join("")
+      : `<p class="text-sm text-slate-500">Nothing merged right now.</p>`;
+    const hiddenRows = prefs.hidden.length ? prefs.hidden.map((id) => `<li class="flex items-center justify-between py-3">
+        <span>${esc(ui.known[id] ?? id)}</span><button data-restore="${encodeURIComponent(id)}" class="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Restore</button></li>`).join("")
+      : `<li class="py-3 text-sm text-slate-500">Nothing hidden.</li>`;
+    $("settings-body").innerHTML = `
+      <div class="flex items-start justify-between gap-4">
+        <div><h2 id="settings-title" class="text-2xl font-bold tracking-tight">Collection settings</h2>
+        <p class="mt-1 text-sm text-slate-500">Changes apply live. Nothing here edits your books.</p></div>
+        <button data-close="settings" aria-label="Close" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100">✕</button>
+      </div>
+      ${h("Groupings")}
+      <div class="divide-y divide-slate-100">${GROUPS.map((g) => row(g, GD[g], sw(prefs.enabled[g], `data-toggle-group="${g}"`))).join("")}</div>
+      ${h("Threshold & wishlist")}
+      <div class="divide-y divide-slate-100">
+        ${row("Create a collection at", "Books that must share a value before a collection exists.",
+          `<div class="flex items-center gap-2"><button data-threshold="-1" class="h-8 w-8 rounded-full bg-slate-100 font-semibold hover:bg-slate-200">−</button>
+           <span class="w-6 text-center font-semibold tabular-nums">${prefs.threshold}</span><button data-threshold="1" class="h-8 w-8 rounded-full bg-slate-100 font-semibold hover:bg-slate-200">+</button></div>`)}
+        ${row("Count wishlist items", "Off: wishlist books neither create nor grow a collection.", sw(prefs.countWishlist, "data-toggle-wishlist"))}
+      </div>
+      ${h("Spellings merged")}
+      <p class="text-xs text-slate-500">Values that differ only by case, accents or spacing fold into one collection. Keep a spelling separate to split it out.</p>
+      <div class="mt-3 space-y-3">${aliasRows}</div>
+      ${h("Hidden collections")}
+      <ul class="divide-y divide-slate-100">${hiddenRows}</ul>
+      <div class="mt-8 flex justify-end"><button data-close="settings" class="rounded-full bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-700">Done</button></div>`;
+  }
+
+  function renderAll() {
+    const R = computeCollections(st.books, cfg());
+    const manual = manualItems(st);
+    if (prefs.group !== "All" && !prefs.enabled[prefs.group]) prefs.group = "All";
+    for (const i of [...R.auto, ...manual]) {
+      ui.known[i.id] = displayName(i);
+      if (ui.created[i.id] === undefined) ui.created[i.id] = ui.seeding ? hueOf(i.id) % 21 : 0;
+    }
+    ui.R = R;
+    ui.items = [...R.auto, ...manual].filter((i) => !prefs.hidden.includes(i.id) && prefs.enabled[i.g]);
+    renderStats(); renderSegments(); renderViewToggle(); renderAlmost(); renderAliases(); renderResults(); renderFeed(); renderDemo();
+    if ($("settings").open) renderSettings();
+    if (ui.drawer) { const i = findItem(ui.drawer); if (i && !prefs.hidden.includes(i.id)) setDrawer(i); else closeDrawer(); }
+    ui.seeding = false;
+  }
+
+  /* ----- Collection drawer ----- */
+  function drawerHTML(i) {
+    const name = displayName(i);
+    const spell = i.key === i.n && i.spellings.length > 1 ? i.spellings.map((s) => `“${esc(s)}”`).join(" + ") : "";
+    const rows = [...i.books].map((b) => `<li class="flex items-center gap-4 py-3">
+        <div class="h-16 w-11 shrink-0 overflow-hidden rounded-md shadow ring-1 ring-black/10">${coverHTML(b, { text: false })}</div>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">${esc(b.title)}${b.volume != null ? ` <span class="font-normal text-slate-400">vol. ${b.volume}</span>` : ""}</p>
+          <p class="truncate text-sm text-slate-500">${esc(authorLine(b))} · ${esc(b.publisher)}</p>
+        </div>
+        <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS[b.status].cls}">${STATUS[b.status].label}</span></li>`).join("");
+    return `
+      <div class="border-b border-slate-200 p-6">
+        <div class="flex items-start justify-between gap-4">
+          <div class="min-w-0">${i.manual ? manualBadge() : autoBadge(i.g)}
+            <h2 class="mt-3 truncate text-2xl font-bold tracking-tight">${esc(name)}</h2></div>
+          <button data-drawer-close aria-label="Close" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100">✕</button>
+        </div>
+        ${i.manual ? `<p class="mt-2 text-sm text-slate-500">${esc(i.rule || "")}</p>` : `
+        <div class="mt-4 rounded-2xl bg-indigo-50/60 p-4 text-sm ring-1 ring-indigo-100">
+          <p class="font-semibold text-indigo-900">Why it exists</p>
+          <p class="mt-1 text-indigo-900/80">${esc(i.rule)}.</p>
+          <p class="mt-2 text-xs text-indigo-900/70">Rule: books whose ${GF[i.g]} matches “${esc(i.name)}” (case, accents and spacing ignored). Shown once ${prefs.threshold} or more match${prefs.countWishlist ? "" : "; wishlist not counted"}.</p>
+          ${spell ? `<p class="mt-2 text-xs text-indigo-900/70">Spellings merged: ${spell}</p>` : ""}
+        </div>`}
+      </div>
+      <ul class="flex-1 divide-y divide-slate-100 overflow-y-auto px-6">${rows}</ul>
+      <div class="flex items-center justify-between border-t border-slate-200 p-6">
+        <a href="collection-detail.html?id=${encodeURIComponent(i.id)}" class="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500">Open full page →</a>
+        <span class="text-xs text-slate-400">${plural(i.count)}</span>
+      </div>`;
+  }
+  function setDrawer(i) { $("drawer-body").innerHTML = drawerHTML(i); }
+  function openDrawer(id) {
+    const i = findItem(id); if (!i) return;
+    ui.drawer = id; setDrawer(i); $("drawer").classList.add("open");
+  }
+  function closeDrawer() { ui.drawer = null; $("drawer").classList.remove("open"); }
+
+  /* ----- Actions ----- */
+  function snapshot() { return new Map(computeCollections(st.books, cfg()).auto.map((i) => [i.id, i])); }
+  // Diff auto collections before/after a book change and write the activity feed.
+  function applyChange(before, subject) {
+    const after = new Map(computeCollections(st.books, cfg()).auto.map((i) => [i.id, i]));
+    const evs = [];
+    for (const [id, i] of after) {
+      const p = before.get(id);
+      if (!p) { evs.push({ t: "new", id, text: `Created ‘${displayName(i)}’ — ${subject}` }); ui.fresh.add(id); }
+      else if (p.count !== i.count) evs.push({ t: "up", id, text: `Updated ‘${displayName(i)}’ ${i.count > p.count ? "+" : "−"}${Math.abs(i.count - p.count)}` });
+    }
+    for (const [id, p] of before) {
+      if (after.has(id)) continue;
+      evs.push({ t: "gone", id, text: `Removed ‘${displayName(p)}’ (fell below ${prefs.threshold})` });
+      ui.ghosts.push({ ...p, ghost: true });
+    }
+    if (!evs.length) evs.push({ t: "info", text: `${subject}: no collection changed` });
+    st.activity = [...evs.map((e) => ({ ...e, when: "just now" })), ...st.activity].slice(0, 30);
+    renderAll();
+    toast(evs[0].text);
+    setTimeout(() => { ui.fresh.clear(); ui.ghosts = []; renderResults(); }, 1400);
+  }
+  function simulateAdd(pid) {
+    const p = st.pending.find((x) => x.id === pid); if (!p) return;
+    const before = snapshot();
+    st.pending = st.pending.filter((x) => x.id !== pid);
+    st.books.push({ ...structuredClone(p), touched: 0 });
+    applyChange(before, `${bookLabel(p)} added`);
+  }
+  function simulateRemove(bid) {
+    const b = st.books.find((x) => x.id === bid); if (!b) return;
+    const before = snapshot();
+    st.books = st.books.filter((x) => x.id !== bid);
+    applyChange(before, `${bookLabel(b)} removed`);
+  }
+  function almostAdd(id) {
+    const i = ui.R.almost.find((x) => x.id === id); if (!i) return;
+    const p = pendingFor(i);
+    if (p) simulateAdd(p.id);
+    else toast(`Mock: the book picker would open for “${displayName(i)}”`);
+  }
+  function convert(i) {
+    const mid = "m-" + i.id.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+    st.manual.push({ id: mid, name: displayName(i), description: `Frozen from ${i.g.toLowerCase()} “${i.name}”. No longer updates.`,
+      bookIds: i.books.map((b) => b.id), ai: i.ai, touched: i.updated, from: i.id });
+    st.converted.push(i.id);
+    prefs.pinned = prefs.pinned.map((x) => x === i.id ? mid : x);
+    toast(`“${displayName(i)}” is now a manual collection`);
+  }
+  function action(act, id) {
+    const i = findItem(id); if (!i) return;
+    ui.menu = null;
+    const name = displayName(i);
+    if (act === "rename") { ui.renameId = id; $("rename-input").value = name; $("rename").showModal(); $("rename-input").select(); return renderResults(); }
+    if (act === "pin") { prefs.pinned = isPinned(i) ? prefs.pinned.filter((x) => x !== id) : [...prefs.pinned, id]; toast(isPinned(i) ? `Pinned “${name}”` : `Unpinned “${name}”`); }
+    if (act === "hide") { prefs.hidden.push(id); toast(`Hidden “${name}”. Restore it from Settings.`); }
+    if (act === "convert") convert(i);
+    savePrefs(); renderAll();
+  }
+  function resetDemo() {
+    st = structuredClone(INITIAL);
+    ui.fresh.clear(); ui.ghosts = []; ui.created = {}; ui.seeding = true; ui.menu = null;
+    renderAll(); toast("Demo reset");
+  }
+  function clearFilters() { ui.q = ""; $("search").value = ""; prefs.group = "All"; savePrefs(); renderAll(); }
+  function openSettings() { renderSettings(); $("settings").showModal(); }
+  function toggleFeed() {
+    ui.feedOpen = !ui.feedOpen;
+    $("feed").classList.toggle("hidden", !ui.feedOpen);
+    $("act-chev").textContent = ui.feedOpen ? "▾" : "▸";
+    $("act-toggle").setAttribute("aria-expanded", String(ui.feedOpen));
+  }
+
+  /* ----- Events ----- */
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("button, a");
+    if (ui.menu && !e.target.closest("[data-menu],[data-act]")) { ui.menu = null; renderResults(); }
+    if (!el) return;
+    const d = el.dataset;
+    if (d.group) { prefs.group = d.group; savePrefs(); renderAll(); }
+    else if (d.menu) { ui.menu = ui.menu === d.menu ? null : d.menu; renderResults(); }
+    else if (d.act) action(d.act, d.id);
+    else if (d.open) openDrawer(d.open);
+    else if (d.almost) almostAdd(d.almost);
+    else if (d.view) { prefs.view = d.view; savePrefs(); renderViewToggle(); renderResults(); }
+    else if (d.toggleGroup) { prefs.enabled[d.toggleGroup] = !prefs.enabled[d.toggleGroup]; savePrefs(); renderAll(); }
+    else if (d.toggleWishlist !== undefined) { prefs.countWishlist = !prefs.countWishlist; savePrefs(); renderAll(); }
+    else if (d.threshold) { prefs.threshold = Math.min(10, Math.max(2, prefs.threshold + Number(d.threshold))); savePrefs(); renderAll(); }
+    else if (d.split) { prefs.splits.push(decodeURIComponent(d.split)); savePrefs(); renderAll(); }
+    else if (d.merge) { const k = decodeURIComponent(d.merge); prefs.splits = prefs.splits.filter((x) => x !== k); savePrefs(); renderAll(); }
+    else if (d.restore) { const k = decodeURIComponent(d.restore); prefs.hidden = prefs.hidden.filter((x) => x !== k); savePrefs(); renderAll(); }
+    else if (d.openSettings !== undefined) openSettings();
+    else if (d.close) $(d.close).close();
+    else if (d.drawerClose !== undefined) closeDrawer();
+    else if (d.sim) {
+      if (d.sim === "reset") resetDemo();
+      if (d.sim === "add" && $("demo-add").value) simulateAdd(Number($("demo-add").value));
+      if (d.sim === "remove" && $("demo-remove").value) simulateRemove(Number($("demo-remove").value));
+    }
+    else if (d.clear !== undefined) clearFilters();
+    else if (el.id === "act-toggle") toggleFeed();
+    else if (el.id === "rename-reset") {
+      delete prefs.renames[ui.renameId]; savePrefs(); $("rename").close(); renderAll();
+    }
+  });
+  $("rename-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("rename-input").value.trim();
+    if (v) prefs.renames[ui.renameId] = v;
+    savePrefs(); $("rename").close(); renderAll();
+  });
+  $("search").addEventListener("input", (e) => { ui.q = e.target.value; ui.menu = null; renderResults(); });
+  $("sort").addEventListener("change", (e) => { prefs.sort = e.target.value; savePrefs(); renderResults(); });
+  document.addEventListener("keydown", (e) => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
+    if (e.key === "/" && !typing && !document.querySelector("dialog[open]")) { e.preventDefault(); $("search").focus(); $("search").select(); }
+    if (e.key === "Escape") {
+      if (ui.drawer) closeDrawer();
+      else if (ui.menu) { ui.menu = null; renderResults(); }
+      // dialogs close natively on Esc
+    }
+  });
+
+  renderAll();
+</script>
+</body>
+</html>

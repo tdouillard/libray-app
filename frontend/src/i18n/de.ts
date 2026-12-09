@@ -1,6 +1,13 @@
 import type { Dictionary } from "./en";
+import * as collectionsShared from "./parts/collectionsShared";
+import * as collectionsIndex from "./parts/collectionsIndex";
+import * as collectionDetail from "./parts/collectionDetail";
 
 const de: Dictionary = {
+  ...collectionsShared.de,
+  ...collectionsIndex.de,
+  ...collectionDetail.de,
+
   "app.tagline": "Persönliche Bibliothek",
 
   "shared.loading": "Wird geladen…",

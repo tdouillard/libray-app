@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BooksPage } from "./pages/BooksPage";
 import { BatchScanPage } from "./pages/BatchScanPage";
 import { CollectionsPage } from "./pages/CollectionsPage";
+import { CollectionDetailPage } from "./pages/CollectionDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { AdminScanLogsPage } from "./pages/AdminScanLogsPage";
 import { ProfileMenu } from "./components/ProfileMenu";
@@ -96,6 +97,7 @@ function Shell() {
               <Route path="/" element={<BooksPage />} />
               <Route path="/scan" element={<BatchScanPage />} />
               <Route path="/collections" element={<CollectionsPage />} />
+              <Route path="/collections/:id" element={<CollectionDetailPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/admin/scan-logs" element={<AdminScanLogsPage />} />
             </Routes>
