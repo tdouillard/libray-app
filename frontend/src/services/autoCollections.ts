@@ -114,8 +114,8 @@ export function seriesTitle(title: string): { name: string; volume: number | nul
   return { name: name || title.trim(), volume };
 }
 
-/** Volume used for ordering: the volume field, else the number read from the title. */
-function bookVolume(book: Book): number | null {
+/** Volume of a book: the volume field, else the number read from the title ("Black-Box T06", "Deuxième partie"). */
+export function bookVolume(book: Pick<Book, "volume" | "title">): number | null {
   return volumeNumber(book.volume) ?? seriesTitle(book.title).volume;
 }
 

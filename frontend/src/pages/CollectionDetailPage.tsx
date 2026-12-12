@@ -11,7 +11,7 @@ import { useLibraryData } from "../hooks/useLibraryData";
 import { useSeriesTotals } from "../hooks/useSeriesTotals";
 import type { MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
-import { volumeNumber } from "../services/autoCollections";
+import { bookVolume } from "../services/autoCollections";
 import type { Book, BookKind, BookStatus } from "../types";
 
 type StatusFilter = "all" | BookStatus;
@@ -68,8 +68,8 @@ function compareBooks(sort: SortKey): (a: Book, b: Book) => number {
       return (a, b) => b.rating - a.rating || byTitle(a, b);
     default:
       return (a, b) => {
-        const na = volumeNumber(a.volume);
-        const nb = volumeNumber(b.volume);
+        const na = bookVolume(a);
+        const nb = bookVolume(b);
         if (na !== null && nb !== null && na !== nb) return na - nb;
         if (na !== null && nb === null) return -1;
         if (na === null && nb !== null) return 1;

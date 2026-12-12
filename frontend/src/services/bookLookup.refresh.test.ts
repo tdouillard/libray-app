@@ -47,7 +47,19 @@ describe("volume and creators", () => {
       originalTitle: "Kujo no taizai",
       editorCollection: "Big Kana",
       description: "Kujô est derrière les barreaux",
+      volume: undefined,
     });
+  });
+  it("reads the volume from the series link (461), never from a paperback collection number (225)", () => {
+    const convoyeur = `<r xmlns:mxc="urn:x">
+      <mxc:datafield tag="225" ind1="|" ind2=" "><mxc:subfield code="a">Le convoyeur</mxc:subfield><mxc:subfield code="v">tome 3</mxc:subfield></mxc:datafield>
+      <mxc:datafield tag="461" ind1=" " ind2=" "><mxc:subfield code="t">Le convoyeur</mxc:subfield><mxc:subfield code="v">3</mxc:subfield></mxc:datafield>
+    </r>`;
+    expect(parseBnfUnimarc(convoyeur)).toMatchObject({ editorCollection: "Le convoyeur", volume: "3" });
+    const yojimbot = `<r xmlns:mxc="urn:x"><mxc:datafield tag="461" ind1=" " ind2=" "><mxc:subfield code="v">acte 2</mxc:subfield></mxc:datafield></r>`;
+    expect(parseBnfUnimarc(yojimbot).volume).toBe("2");
+    const paperback = `<r xmlns:mxc="urn:x"><mxc:datafield tag="225" ind1="|" ind2=" "><mxc:subfield code="a">Points : policier</mxc:subfield><mxc:subfield code="v">P3028</mxc:subfield></mxc:datafield></r>`;
+    expect(parseBnfUnimarc(paperback).volume).toBeUndefined();
   });
   it("drops the volume and store label from BD / Manga titles", () => {
     expect(cleanVolumeTitle("Vagabond VIZBIG Edition, Vol. 7")).toBe("Vagabond VIZBIG Edition");

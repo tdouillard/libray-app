@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n/I18nContext";
 import type { SeriesTotal } from "../../collections/types";
-import { volumeNumber } from "../../services/autoCollections";
+import { bookVolume } from "../../services/autoCollections";
 import type { Book, BookStatus } from "../../types";
 import { DesignedCover } from "./DesignedCover";
 
@@ -43,7 +43,7 @@ export function VolumeTracker({ books, total, accent, onSetTotal, onAddMissing, 
   // One book per volume number. A book you have wins over a wishlist entry for the same volume.
   const byVolume = new Map<number, Book>();
   for (const book of books) {
-    const n = volumeNumber(book.volume);
+    const n = bookVolume(book);
     if (n === null) continue;
     const current = byVolume.get(n);
     if (!current || (current.status === "wishlist" && book.status !== "wishlist")) byVolume.set(n, book);

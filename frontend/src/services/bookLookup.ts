@@ -245,7 +245,9 @@ function parseBnfRecord(xml: string): ProviderResult {
  * The UNIMARC record carries what Dublin Core drops: the original title (454 "translation of"),
  * the collection (225 / 410) and the publisher's blurb (330).
  */
-export function parseBnfUnimarc(xml: string): Pick<LookupResult, "originalTitle" | "editorCollection" | "description"> {
+export function parseBnfUnimarc(
+  xml: string
+): Pick<LookupResult, "originalTitle" | "editorCollection" | "description" | "volume"> {
   const doc = new DOMParser().parseFromString(xml, "text/xml");
   const fields = Array.from(doc.getElementsByTagNameNS("*", "datafield"));
   const sub = (tag: string, code: string) =>
@@ -262,7 +264,15 @@ export function parseBnfUnimarc(xml: string): Pick<LookupResult, "originalTitle"
     originalTitle: sub("454", "t")[0],
     editorCollection: sub("225", "a")[0] ?? sub("410", "t")[0],
     description: sub("330", "a")[0],
+    // 461 = the series the volume belongs to ("Le convoyeur", v=3). Not 225 $v: for paperbacks that is the number in
+    // the publisher's collection ("Points : policier ; P3028"), not a volume.
+    volume: seriesVolumeNumber(sub("461", "v")[0]),
   };
+}
+
+/** "3" / "tome 3" / "acte 2" / "opus 1" -> "3" / "2" / "1" (digits only, decimal comma as dot). */
+function seriesVolumeNumber(raw: string | undefined): string | undefined {
+  return raw?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".");
 }
 
 const bnfProvider: Provider = {
@@ -300,6 +310,8 @@ const bnfProvider: Provider = {
         originalTitle: extras.originalTitle,
         editorCollection: record.editorCollection ?? extras.editorCollection,
         description: extras.description,
+        // The series link is exact; a number guessed from the title ("Total Combat/2") is not.
+        volume: extras.volume ?? record.volume,
       };
     }
     return null;
@@ -359,8 +371,9 @@ export function parseSudocUnimarc(xml: string): ProviderResult {
   const subtitle = sub("200", "e")[0];
   // A numbered volume catalogued under its own title ("Les frères ennemis") belongs to a series (461 $t, else 225 $a):
   // the series name leads, as the BnF does ("Les songes du roi griffu - Les frères ennemis").
-  const seriesTitle = sub("461", "t")[0] ?? sub("225", "a")[0];
-  const seriesVolume = sub("461", "v")[0] ?? sub("225", "v")[0];
+  // 461 only: a 225 $v is often a paperback collection number ("Points : policier ; P3028"), not a volume.
+  const seriesTitle = sub("461", "t")[0];
+  const seriesVolume = sub("461", "v")[0];
   const fullTitle = (() => {
     if (partTitle) return `${title} - ${cleanSudocTitle(partTitle)}`;
     if (!partNumber && seriesTitle && seriesVolume) {
@@ -401,7 +414,7 @@ export function parseSudocUnimarc(xml: string): ProviderResult {
 
   const volume = partNumber
     ? sudocVolume(partNumber)
-    : sudocVolume(sub("461", "v")[0] ?? sub("225", "v")[0]) ?? extractVolume(fullTitle);
+    : sudocVolume(seriesVolume) ?? extractVolume(fullTitle);
 
   const year = parseYear(sub("214", "d")[0] ?? sub("210", "d")[0]) ?? parseYear(sub("100", "a")[0]?.slice(9, 13));
 
