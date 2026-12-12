@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<record>
+  <leader>     nam0 22        450 </leader>
+  <controlfield tag="001">301853975</controlfield>
+  <controlfield tag="002">17</controlfield>
+  <controlfield tag="003">https://www.sudoc.fr/301853975</controlfield>
+  <controlfield tag="004">20261203</controlfield>
+  <controlfield tag="005">20261203144637.000</controlfield>
+  <controlfield tag="006">562602102</controlfield>
+  <controlfield tag="007">562602102</controlfield>
+  <controlfield tag="008">Aax3</controlfield>
+  <datafield tag="010" ind1="#" ind2="#">
+    <subfield code="a">978-2-4888-0701-2</subfield>
+    <subfield code="b">relié</subfield>
+    <subfield code="d">22, 90 euros</subfield>
+  </datafield>
+  <datafield tag="073" ind1="#" ind2="1">
+    <subfield code="a">9782488807012</subfield>
+  </datafield>
+  <datafield tag="100" ind1="#" ind2="#">
+    <subfield code="a">20261203h20262026m  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag="101" ind1="0" ind2="#">
+    <subfield code="a">fre</subfield>
+    <subfield code="2">639-2</subfield>
+  </datafield>
+  <datafield tag="102" ind1="#" ind2="#">
+    <subfield code="a">FR</subfield>
+  </datafield>
+  <datafield tag="104" ind1="#" ind2="#">
+    <subfield code="a">m</subfield>
+    <subfield code="b">y</subfield>
+    <subfield code="c">y</subfield>
+    <subfield code="d">ba</subfield>
+    <subfield code="e">0</subfield>
+    <subfield code="f">fre</subfield>
+  </datafield>
+  <datafield tag="105" ind1="#" ind2="#">
+    <subfield code="a">a   t   000yy</subfield>
+  </datafield>
+  <datafield tag="106" ind1="#" ind2="#">
+    <subfield code="a">r</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="#">
+    <subfield code="6">z01</subfield>
+    <subfield code="c">txt</subfield>
+    <subfield code="2">rdacontent</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="#">
+    <subfield code="6">z02</subfield>
+    <subfield code="c">sti</subfield>
+    <subfield code="2">rdacontent</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="1">
+    <subfield code="6">z01</subfield>
+    <subfield code="a">i#</subfield>
+    <subfield code="b">xxxe##</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="1">
+    <subfield code="6">z02</subfield>
+    <subfield code="a">b#</subfield>
+    <subfield code="b">xb2e##</subfield>
+  </datafield>
+  <datafield tag="182" ind1="#" ind2="#">
+    <subfield code="6">z01</subfield>
+    <subfield code="c">n</subfield>
+    <subfield code="2">rdamedia</subfield>
+  </datafield>
+  <datafield tag="182" ind1="#" ind2="#">
+    <subfield code="6">z02</subfield>
+    <subfield code="c">n</subfield>
+    <subfield code="2">rdamedia</subfield>
+  </datafield>
+  <datafield tag="182" ind1="#" ind2="1">
+    <subfield code="6">z01</subfield>
+    <subfield code="a">n</subfield>
+  </datafield>
+  <datafield tag="182" ind1="#" ind2="1">
+    <subfield code="6">z02</subfield>
+    <subfield code="a">n</subfield>
+  </datafield>
+  <datafield tag="183" ind1="#" ind2="#">
+    <subfield code="6">z01</subfield>
+    <subfield code="6">z02</subfield>
+    <subfield code="a">nga</subfield>
+    <subfield code="2">RDAfrCarrier</subfield>
+  </datafield>
+  <datafield tag="200" ind1="1" ind2="#">
+    <subfield code="a">Le phare</subfield>
+    <subfield code="e">[anthologie]</subfield>
+    <subfield code="f">scénario Vincent Brugeas, Brian Azzarello, Dan Watters,...[et al]</subfield>
+    <subfield code="g">dessin &amp; couleur Jorge Corona, Julien Motteler, Sylvain Repos,...[et al]</subfield>
+    <subfield code="g">traduction Maxime Le Dain</subfield>
+  </datafield>
+  <datafield tag="214" ind1="#" ind2="0">
+    <subfield code="a">Paris</subfield>
+    <subfield code="c">Astrolabe</subfield>
+    <subfield code="d">DL 2026</subfield>
+  </datafield>
+  <datafield tag="215" ind1="#" ind2="#">
+    <subfield code="a">1 volume (83 pages)</subfield>
+    <subfield code="c">illustré en couleurs</subfield>
+    <subfield code="d">32 cm</subfield>
+  </datafield>
+  <datafield tag="314" ind1="#" ind2="#">
+    <subfield code="a">Autres contributeurs : Kid Toussaint, James Tynion IV, Serge Lehman, Mattson Tomlin, Ram V, Filipe Andrade, Yannick Corboz, Richard Blake, Merwan, Frederik Peeters</subfield>
+  </datafield>
+  <datafield tag="330" ind1="#" ind2="#">
+    <subfield code="a">Deux voyageurs sont traqués en pleine forêt par un horrible mutant. Un jeune combattant stellaire s&apos;apprête à faire face à une armée de vaisseaux spatiaux. Un gardien de phare se voit isolé du monde par des créatures tapies dans l&apos;ombre. Un mage convoque des énergies telluriques pour tracer sa destinée. Un seul témoin de tous ces événements, intemporel, immuable, éternel : Le Phare. En 8 récits complets, LE PHARE associe dans une initiative inédite les plus grands auteurs de la scène américaine avec les maîtres de la bande dessinée franco-belge, pour un dialogue entre les styles et les sensibilités d&apos;une rive à l&apos;autre de l&apos;Atlantique. Une véritable lettre d&apos;amour au neuvième art sous la forme d&apos;une exploration des genres, dévoilant tout ce dont la BD, qu&apos;elle soit d&apos;ici ou d&apos;ailleurs, est capable de transmettre</subfield>
+    <subfield code="2">éditeur</subfield>
+  </datafield>
+  <datafield tag="359" ind1="1" ind2="#">
+    <subfield code="p">P. 5</subfield>
+    <subfield code="b">Introduction</subfield>
+    <subfield code="p"> P. 6</subfield>
+    <subfield code="b">Le phare de la source / scénario Vincent Brugeas ; dessin Jorge Corona ; couleur Lauren Affe</subfield>
+    <subfield code="p">P. 16</subfield>
+    <subfield code="b">L&apos;éclat de Judas / scénario Brain Azzarello ; dessin &amp; couleur Julien Motteler</subfield>
+    <subfield code="p"> P. 26</subfield>
+    <subfield code="b">La nuit des lampyres / scénario Dan Watters ; dessin &amp; couleur Sylvain Repos</subfield>
+    <subfield code="p">P. 36</subfield>
+    <subfield code="b">Phare noir / scénario Kid Toussaint ; dessin &amp; couleur Filipe Andrade</subfield>
+    <subfield code="p"> P. 46</subfield>
+    <subfield code="b">Le phare / scénario James Tynion IV ; dessin &amp; couleur Yannick Corboz</subfield>
+    <subfield code="p">P. 56</subfield>
+    <subfield code="b">Le seigneur des airs / scénario Serge Lehman ; dessin &amp; couleur Richard Blake</subfield>
+    <subfield code="p"> P. 66</subfield>
+    <subfield code="b">Dernière lueur / scénario Mattson Tomlin ; dessin &amp; couleur Merwan</subfield>
+    <subfield code="p">P. 76</subfield>
+    <subfield code="b">Préservation / scénario Ram V ; dessin &amp; couleur Frederik Peeters</subfield>
+    <subfield code="p">P. 86</subfield>
+    <subfield code="b">Cahier graphique</subfield>
+  </datafield>
+  <datafield tag="608" ind1="#" ind2="#">
+    <subfield code="3">027220796</subfield>
+    <subfield code="a">Bandes dessinées</subfield>
+    <subfield code="2">rameau</subfield>
+  </datafield>
+  <datafield tag="700" ind1="#" ind2="1">
+    <subfield code="3">142943886</subfield>
+    <subfield code="a">Brugeas</subfield>
+    <subfield code="b">Vincent</subfield>
+    <subfield code="f">1985-....</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">050698702</subfield>
+    <subfield code="a">Azzarello</subfield>
+    <subfield code="b">Brian</subfield>
+    <subfield code="f">1962-....</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">232923531</subfield>
+    <subfield code="a">Watters</subfield>
+    <subfield code="b">Dan</subfield>
+    <subfield code="f">19..-....</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">151713960</subfield>
+    <subfield code="a">Kid Toussaint</subfield>
+    <subfield code="b">Thierry</subfield>
+    <subfield code="f">1980-....</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">184994721</subfield>
+    <subfield code="a">Tynion</subfield>
+    <subfield code="b">James</subfield>
+    <subfield code="f">1987-....</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">034586490</subfield>
+    <subfield code="a">Lehman</subfield>
+    <subfield code="b">Serge</subfield>
+    <subfield code="f">1964-....</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">301858535</subfield>
+    <subfield code="a">Mattson</subfield>
+    <subfield code="b">Tomlin</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">282795200</subfield>
+    <subfield code="a">Ram V</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">235752665</subfield>
+    <subfield code="a">Corona</subfield>
+    <subfield code="b">Jorge</subfield>
+    <subfield code="f">19..-....</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">191836508</subfield>
+    <subfield code="a">Motteler</subfield>
+    <subfield code="b">Julien</subfield>
+    <subfield code="f">1974-....</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">198029101</subfield>
+    <subfield code="a">Repos</subfield>
+    <subfield code="b">Sylvain</subfield>
+    <subfield code="f">1989-....</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">167718835</subfield>
+    <subfield code="a">Andrade</subfield>
+    <subfield code="b">Filipe</subfield>
+    <subfield code="f">1986-....</subfield>
+    <subfield code="c">bédéiste</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">080557872</subfield>
+    <subfield code="a">Corboz</subfield>
+    <subfield code="b">Yannick</subfield>
+    <subfield code="f">1976-....</subfield>
+    <subfield code="c">illustrateur</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">277613426</subfield>
+    <subfield code="a">Blake</subfield>
+    <subfield code="b">Richard</subfield>
+    <subfield code="f">19..-....</subfield>
+    <subfield code="c">graphiste</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">081259468</subfield>
+    <subfield code="a">Merwan</subfield>
+    <subfield code="f">1978-....</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="701" ind1="#" ind2="1">
+    <subfield code="3">079203914</subfield>
+    <subfield code="a">Peeters</subfield>
+    <subfield code="b">Frederik</subfield>
+    <subfield code="f">1974-....</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="702" ind1="#" ind2="1">
+    <subfield code="3">156854945</subfield>
+    <subfield code="a">Le Dain</subfield>
+    <subfield code="b">Maxime</subfield>
+    <subfield code="f">19..-....</subfield>
+    <subfield code="c">traducteur</subfield>
+    <subfield code="4">730</subfield>
+  </datafield>
+  <datafield tag="801" ind1="#" ind2="3">
+    <subfield code="a">FR</subfield>
+    <subfield code="b">Abes</subfield>
+    <subfield code="c">20261203</subfield>
+    <subfield code="g">AFNOR</subfield>
+  </datafield>
+  <datafield tag="930" ind1="#" ind2="#">
+    <subfield code="5">562602102:900372052</subfield>
+    <subfield code="b">562602102</subfield>
+    <subfield code="j">u</subfield>
+  </datafield>
+  <datafield tag="940" ind1=" " ind2=" ">
+    <subfield code="5">562602102:900372052</subfield>
+    <subfield code="a">20261203</subfield>
+    <subfield code="b">x</subfield>
+  </datafield>
+  <datafield tag="941" ind1=" " ind2=" ">
+    <subfield code="5">562602102:900372052</subfield>
+    <subfield code="a">20261203</subfield>
+    <subfield code="b">14:43:54.000</subfield>
+  </datafield>
+</record>

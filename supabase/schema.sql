@@ -163,6 +163,57 @@ language sql stable security definer set search_path = '' as $$
   where s.token = share_token
 $$;
 
+-- Bookstore fallback for ISBNs that no open catalogue knows yet (recent BD / small publishers).
+-- leslibraires.fr sends no CORS headers, so the page is fetched here (extension `http`) and parsed in the browser
+-- (frontend/src/services/bookstore.ts). Pages are cached: a found page for good, a miss for 7 days, so the site is hit
+-- at most once per ISBN and week. Errors (timeouts, 5xx) are not cached. Only signed-in library users may call it.
+create extension if not exists http with schema extensions;
+
+create table if not exists library.bookstore_pages (
+  isbn text primary key,
+  html text,
+  fetched_at timestamptz not null default now()
+);
+alter table library.bookstore_pages enable row level security;
+
+create or replace function library.bookstore_page(isbn text)
+returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  clean text := regexp_replace(coalesce(isbn, ''), '[^0-9]', '', 'g');
+  cached library.bookstore_pages%rowtype;
+  response extensions.http_response;
+  body text;
+begin
+  if (select auth.uid()) is null or not public.has_app('library') then raise exception 'no_access'; end if;
+  if clean !~ '^97[89][0-9]{10}$' then return null; end if;
+
+  select * into cached from library.bookstore_pages p where p.isbn = clean;
+  if found and (cached.html is not null or cached.fetched_at > now() - interval '7 days') then
+    return cached.html;
+  end if;
+
+  begin
+    perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '6');
+    response := extensions.http((
+      'GET',
+      'https://www.leslibraires.fr/recherche/?q=' || clean,
+      array[extensions.http_header('User-Agent', 'Mozilla/5.0 (compatible; libray-app ISBN lookup)')],
+      null,
+      null
+    )::extensions.http_request);
+  exception when others then
+    return null;
+  end;
+  if response.status <> 200 then return null; end if;
+
+  -- A search with no match stays on the result list; a match redirects to the product page.
+  body := case when position('product-details__title' in response.content) > 0 then response.content end;
+  insert into library.bookstore_pages as p (isbn, html, fetched_at) values (clean, body, now())
+  on conflict on constraint bookstore_pages_pkey do update set html = excluded.html, fetched_at = excluded.fetched_at;
+  return body;
+end $$;
+
 -- Grants. Usage on the schema is open to anon only so that shared_library() can be called; anon gets no table.
 revoke all on schema library from public;
 grant usage on schema library to anon, authenticated;
@@ -178,6 +229,9 @@ revoke all on function library.set_library_share(boolean) from public, anon;
 grant execute on function library.set_library_share(boolean) to authenticated;
 revoke all on function library.shared_library(text) from public;
 grant execute on function library.shared_library(text) to anon, authenticated;
+revoke all on library.bookstore_pages from anon, authenticated;
+revoke all on function library.bookstore_page(text) from public, anon;
+grant execute on function library.bookstore_page(text) to authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keep-alive for the OLD project B only. Project A (the shared project) is kept awake by the platform; this block is

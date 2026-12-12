@@ -1,12 +1,17 @@
 import type { Book, BookKind } from "../types";
 import { epagineCoverUrl, openLibraryCoverUrl, probeCover } from "./covers";
-import { normalizeIsbn } from "./isbn";
+import { isbn13To10, normalizeIsbn } from "./isbn";
+import { parseBookstorePage } from "./bookstore";
+import { hub, rest } from "./hub";
+
+const BOOKSTORE = "Leslibraires.fr";
 
 /**
  * Looks a book up from its ISBN using open, CORS-enabled catalogues in parallel and
  * merges the answers:
  *  - Open Library      : open data, good for international titles
  *  - BnF (SRU, DC)     : French national library, authoritative for French BD / manga
+ *  - Sudoc (ABES)      : French union catalogue of universities and research libraries (UNIMARC)
  *
  * Every provider is optional: a failing / rate-limited / empty provider never breaks the lookup.
  */
@@ -263,30 +268,243 @@ export function parseBnfUnimarc(xml: string): Pick<LookupResult, "originalTitle"
 const bnfProvider: Provider = {
   name: "BnF",
   async run(isbn, signal) {
-    const query = encodeURIComponent(`bib.isbn adj "${isbn}"`);
-    const request = (schema: string) =>
+    // The BnF may index only the ISBN-10 or the ISBN-13 (with or without hyphens), so every
+    // variant is tried, from the most precise query to the loosest full-text one.
+    const isbn10 = isbn13To10(isbn);
+    const exact = [isbn, isbn10].filter(Boolean).map((value) => `bib.isbn adj "${value}"`).join(" or ");
+    const queries = [exact, `bib.anywhere all "${isbn}"`];
+    if (isbn10) queries.push(`bib.anywhere all "${isbn10}"`);
+
+    const search = (cql: string, schema: string) =>
       fetch(
-        `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${query}&recordSchema=${schema}&maximumRecords=1`,
+        `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}&recordSchema=${schema}&maximumRecords=1`,
         { signal }
       );
 
-    // The UNIMARC request only adds details: if it fails, the Dublin Core answer is still used.
-    const [response, extras] = await Promise.all([
-      request("dublincore"),
-      request("unimarcxchange")
-        .then(async (r) => (r.ok ? parseBnfUnimarc(await r.text()) : null))
-        .catch(() => null),
-    ]);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+    for (const cql of queries) {
+      // The UNIMARC request only adds details: if it fails, the Dublin Core answer is still used.
+      const [response, extras] = await Promise.all([
+        search(cql, "dublincore"),
+        search(cql, "unimarcxchange")
+          .then(async (r) => (r.ok ? parseBnfUnimarc(await r.text()) : null))
+          .catch(() => null),
+      ]);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const record = parseBnfRecord(await response.text());
+      if (!record) continue;
+      if (!extras) return record;
+      return {
+        ...record,
+        originalTitle: extras.originalTitle,
+        editorCollection: record.editorCollection ?? extras.editorCollection,
+        description: extras.description,
+      };
     }
-    const record = parseBnfRecord(await response.text());
-    if (!record || !extras) return record;
+    return null;
+  },
+};
+
+/* ------------------------------------------------------------------ Sudoc (ABES, union catalogue) */
+
+/** UNIMARC non-sorting markers (U+0098 / U+009C) wrap the article of a title ("\u0098Le\u009C Phare"). */
+const UNIMARC_NON_SORTING = /[\u0098\u009C]/g;
+
+/** Values of the subfields `code` of the datafields `tag` (record order), trimmed and NFC-normalised. */
+function sudocSubfields(fields: Element[], tag: string, code: string): string[] {
+  return fields
+    .filter((field) => field.getAttribute("tag") === tag)
+    .flatMap((field) =>
+      Array.from(field.getElementsByTagNameNS("*", "subfield"))
+        .filter((node) => node.getAttribute("code") === code)
+        .map((node) => cleanSudocText(node.textContent))
+    )
+    .filter(Boolean);
+}
+
+function cleanSudocText(text: string | null | undefined): string {
+  return (text ?? "").normalize("NFC").replace(UNIMARC_NON_SORTING, "").replace(/\s+/g, " ").trim();
+}
+
+/** "Les frères ennemis." -> "Les frères ennemis" (leading punctuation and trailing separators go). */
+function cleanSudocTitle(text: string): string {
+  return text.replace(/^[\s\p{P}]+/u, "").replace(/[\s:;,/.\-–]+$/, "").trim();
+}
+
+/** "3" / "3," / "Tome 3" -> "3" (digits only, decimal comma as dot). */
+function sudocVolume(raw: string | undefined): string | undefined {
+  return raw?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".");
+}
+
+/**
+ * Maps a Sudoc UNIMARC record (`/{ppn}.xml`) to a lookup result.
+ * Field meanings: 200 title statement (a title, e part/subtitle, h part number, i part title), 210 / 214 publisher,
+ * 225 / 410 series, 330 abstract, 454 original title, 461 host record, 606 / 608 subjects, 700-712 creators
+ * (relator code $4: 070 author, 690 scenarist, 440 illustrator, 410 / 705 graphic / colourist, 730 translator = skipped).
+ */
+export function parseSudocUnimarc(xml: string): ProviderResult {
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  const fields = Array.from(doc.getElementsByTagNameNS("*", "datafield"));
+  const sub = (tag: string, code: string) => sudocSubfields(fields, tag, code);
+
+  const mainTitle = sub("200", "a")[0];
+  const title = mainTitle ? cleanSudocTitle(mainTitle) : "";
+  if (!title) {
+    return null;
+  }
+
+  const partNumber = sub("200", "h")[0];
+  const partTitle = sub("200", "i")[0];
+  const subtitle = sub("200", "e")[0];
+  // A numbered volume catalogued under its own title ("Les frères ennemis") belongs to a series (461 $t, else 225 $a):
+  // the series name leads, as the BnF does ("Les songes du roi griffu - Les frères ennemis").
+  const seriesTitle = sub("461", "t")[0] ?? sub("225", "a")[0];
+  const seriesVolume = sub("461", "v")[0] ?? sub("225", "v")[0];
+  const fullTitle = (() => {
+    if (partTitle) return `${title} - ${cleanSudocTitle(partTitle)}`;
+    if (!partNumber && seriesTitle && seriesVolume) {
+      const series = cleanSudocTitle(seriesTitle);
+      if (series && !title.toLowerCase().startsWith(series.toLowerCase())) return `${series} - ${title}`;
+    }
+    // A bracketed subtitle is a genre label ("[anthologie]"), not part of the title.
+    if (subtitle && !partNumber && !/^\[.*\]$/.test(subtitle)) return `${title} - ${cleanSudocTitle(subtitle)}`;
+    return title;
+  })();
+
+  // Creators: "$b $a" (first name, then last name), corporate bodies by $a only.
+  const creators = (tag: string, corporate = false) =>
+    fields
+      .filter((field) => field.getAttribute("tag") === tag)
+      .map((field) => {
+        const surname = sudocSubfields([field], tag, "a")[0] ?? "";
+        const forename = corporate ? "" : (sudocSubfields([field], tag, "b")[0] ?? "");
+        const relator = sudocSubfields([field], tag, "4")[0] ?? "";
+        return { name: `${forename} ${surname}`.trim(), relator };
+      })
+      .filter((creator) => creator.name);
+  const people = [
+    ...creators("700"),
+    ...creators("701"),
+    ...creators("702"),
+    ...creators("710", true),
+    ...creators("711", true),
+    ...creators("712", true),
+  ];
+  const withRoles = (codes: string[]) =>
+    joinNames(...people.filter((person) => codes.includes(person.relator)).map((person) => person.name));
+  // A plain author (070, or no relator) wrote the story, and also drew it unless an illustrator is credited.
+  const plain = joinNames(...people.filter((person) => person.relator === "070" || !person.relator).map((p) => p.name));
+  const writer = joinNames(plain, withRoles(["690"])) || undefined;
+  const artist = withRoles(["440", "410", "705"]) || plain || undefined;
+  const author = joinNames(writer, artist) || undefined;
+
+  const volume = partNumber
+    ? sudocVolume(partNumber)
+    : sudocVolume(sub("461", "v")[0] ?? sub("225", "v")[0]) ?? extractVolume(fullTitle);
+
+  const year = parseYear(sub("214", "d")[0] ?? sub("210", "d")[0]) ?? parseYear(sub("100", "a")[0]?.slice(9, 13));
+
+  const tags = Array.from(new Set([...sub("606", "a"), ...sub("608", "a")])).slice(0, 4);
+  const ppn = Array.from(doc.getElementsByTagNameNS("*", "controlfield"))
+    .find((field) => field.getAttribute("tag") === "001")
+    ?.textContent?.trim();
+
+  return {
+    title: fullTitle,
+    author,
+    writer,
+    artist,
+    volume,
+    year,
+    publisher: sub("214", "c")[0] ?? sub("210", "c")[0],
+    editorCollection: sub("225", "a")[0] ?? sub("410", "t")[0],
+    description: sub("330", "a")[0],
+    originalTitle: sub("454", "t")[0],
+    tags: tags.length > 0 ? tags : undefined,
+    url: ppn ? `https://www.sudoc.fr/${ppn}` : undefined,
+  };
+}
+
+interface SudocPpn {
+  ppn?: string;
+}
+
+interface SudocIsbnResponse {
+  sudoc?: {
+    error?: string;
+    query?: { error?: string; result?: SudocPpn | SudocPpn[] };
+  };
+}
+
+/** isbn2ppn answers 404 or an `error` key when the ISBN is unknown: that is "not found", not a failure. */
+const sudocProvider: Provider = {
+  name: "Sudoc",
+  async run(isbn, signal) {
+    const lookup = await fetch(`https://www.sudoc.fr/services/isbn2ppn/${isbn}&format=text/json`, { signal });
+    if (lookup.status === 404) {
+      return null;
+    }
+    if (!lookup.ok) {
+      throw new Error(`HTTP ${lookup.status}`);
+    }
+    const data = (await lookup.json()) as SudocIsbnResponse;
+    const query = data.sudoc?.query;
+    if (!query || data.sudoc?.error || query.error) {
+      return null;
+    }
+    // Several records can share an ISBN: the first one is taken.
+    const result = Array.isArray(query.result) ? query.result[0] : query.result;
+    const ppn = result?.ppn?.trim();
+    if (!ppn) {
+      return null;
+    }
+
+    const record = await fetch(`https://www.sudoc.fr/${encodeURIComponent(ppn)}.xml`, { signal });
+    if (!record.ok) {
+      throw new Error(`HTTP ${record.status}`);
+    }
+    return parseSudocUnimarc(await record.text());
+  },
+};
+
+/* ------------------------------------------------------------------ Open Library (search endpoint) */
+
+interface OpenLibrarySearchDoc {
+  key?: string;
+  title?: string;
+  subtitle?: string;
+  author_name?: string[];
+  publisher?: string[];
+  first_publish_year?: number;
+  cover_i?: number;
+  subject?: string[];
+}
+
+/** The search endpoint knows editions that the strict /api/books lookup misses (most BD / manga). */
+const openLibrarySearchProvider: Provider = {
+  name: "Open Library search",
+  async run(isbn, signal) {
+    const fields = "key,title,subtitle,author_name,publisher,first_publish_year,cover_i,subject";
+    const isbn10 = isbn13To10(isbn);
+    const query = [isbn, isbn10].filter(Boolean).map((value) => `isbn:${value}`).join(" OR ");
+    const data = await fetchJson<{ docs?: OpenLibrarySearchDoc[] }>(
+      `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&fields=${fields}&limit=1`,
+      signal
+    );
+    const doc = data?.docs?.[0];
+    if (!doc?.title) {
+      return null;
+    }
+
     return {
-      ...record,
-      originalTitle: extras.originalTitle,
-      editorCollection: record.editorCollection ?? extras.editorCollection,
-      description: extras.description,
+      title: doc.subtitle ? `${doc.title} - ${doc.subtitle}` : doc.title,
+      author: joinNames(...(doc.author_name?.map(cleanPersonName) ?? [])) || undefined,
+      year: parseYear(doc.first_publish_year),
+      publisher: doc.publisher?.[0],
+      cover: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg` : undefined,
+      url: doc.key ? `https://openlibrary.org${doc.key}` : `https://openlibrary.org/isbn/${isbn}`,
+      tags: doc.subject?.slice(0, 4),
     };
   },
 };
@@ -421,7 +639,7 @@ const COVER_SOURCES: Array<{ name: string; url: (isbn: string) => string | null 
 
 /* ------------------------------------------------------------------ merge + public API */
 
-const providers: Provider[] = [openLibraryProvider, bnfProvider];
+const providers: Provider[] = [openLibraryProvider, bnfProvider, sudocProvider, openLibrarySearchProvider];
 
 function mergeResults(results: Array<{ name: string; value: ProviderResult }>): LookupResult | null {
   const found = results.filter((entry): entry is { name: string; value: NonNullable<ProviderResult> } =>
@@ -494,7 +712,19 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
       status,
       url: status === "found" ? value?.url : undefined,
     }));
-    const merged = mergeResults(settled);
+    let merged = mergeResults(settled);
+    if (!merged && hub.session) {
+      // Last resort: the bookstore page, fetched by the database (no CORS on the site) and parsed here.
+      try {
+        const html = await rest<string | null>("/rpc/bookstore_page", { method: "POST", body: { isbn } });
+        const value = html ? parseBookstorePage(html, isbn) : null;
+        trace.push({ name: BOOKSTORE, status: value ? "found" : "not-found", url: value?.url });
+        merged = mergeResults([{ name: BOOKSTORE, value }]);
+      } catch (error) {
+        console.info(`${BOOKSTORE} lookup failed`, error);
+        trace.push({ name: BOOKSTORE, status: "error" });
+      }
+    }
     if (!merged) {
       return { result: null, trace };
     }

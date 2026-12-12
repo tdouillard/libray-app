@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<record>
+  <leader>     nam0 22        450 </leader>
+  <controlfield tag="001">297963163</controlfield>
+  <controlfield tag="002">15,66,67</controlfield>
+  <controlfield tag="003">https://www.sudoc.fr/297963163</controlfield>
+  <controlfield tag="004">20260706</controlfield>
+  <controlfield tag="005">20260706120043.000</controlfield>
+  <controlfield tag="006">331922101</controlfield>
+  <controlfield tag="007">331922101</controlfield>
+  <controlfield tag="008">Aax3</controlfield>
+  <datafield tag="010" ind1="#" ind2="#">
+    <subfield code="a">978-2-413-09185-1</subfield>
+    <subfield code="b">rel.</subfield>
+    <subfield code="d">15,95 EUR</subfield>
+  </datafield>
+  <datafield tag="033" ind1="#" ind2="#">
+    <subfield code="a">http://catalogue.bnf.fr/ark:/12148/cb47397087d</subfield>
+    <subfield code="2">BNF</subfield>
+    <subfield code="d">20240228</subfield>
+  </datafield>
+  <datafield tag="034" ind1=" " ind2=" ">
+    <subfield code="a">OCoLC</subfield>
+    <subfield code="0">1602270872</subfield>
+  </datafield>
+  <datafield tag="035" ind1="#" ind2="#">
+    <subfield code="a">FRBNF473970870000001</subfield>
+    <subfield code="z">FRBNF47397087</subfield>
+    <subfield code="d">20240228</subfield>
+  </datafield>
+  <datafield tag="073" ind1="#" ind2="0">
+    <subfield code="a">9782413091851</subfield>
+  </datafield>
+  <datafield tag="100" ind1="#" ind2="#">
+    <subfield code="a">20260706d2026    m  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag="101" ind1="0" ind2="#">
+    <subfield code="a">fre</subfield>
+    <subfield code="2">639-2</subfield>
+  </datafield>
+  <datafield tag="102" ind1="#" ind2="#">
+    <subfield code="a">FR</subfield>
+  </datafield>
+  <datafield tag="104" ind1="#" ind2="#">
+    <subfield code="a">m</subfield>
+    <subfield code="b">y</subfield>
+    <subfield code="c">y</subfield>
+    <subfield code="d">ba</subfield>
+    <subfield code="e">0</subfield>
+    <subfield code="f">fre</subfield>
+  </datafield>
+  <datafield tag="105" ind1="#" ind2="#">
+    <subfield code="a">a   t   000ay</subfield>
+  </datafield>
+  <datafield tag="106" ind1="#" ind2="#">
+    <subfield code="a">r</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="#">
+    <subfield code="6">z01</subfield>
+    <subfield code="c">txt</subfield>
+    <subfield code="2">rdacontent</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="#">
+    <subfield code="6">z02</subfield>
+    <subfield code="c">sti</subfield>
+    <subfield code="2">rdacontent</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="1">
+    <subfield code="6">z01</subfield>
+    <subfield code="a">i#</subfield>
+    <subfield code="b">xxxe##</subfield>
+  </datafield>
+  <datafield tag="181" ind1="#" ind2="1">
+    <subfield code="6">z02</subfield>
+    <subfield code="a">b#</subfield>
+    <subfield code="b">xb2e##</subfield>
+  </datafield>
+  <datafield tag="182" ind1="#" ind2="#">
+    <subfield code="6">z01</subfield>
+    <subfield code="6">z02</subfield>
+    <subfield code="c">n</subfield>
+    <subfield code="2">rdamedia</subfield>
+  </datafield>
+  <datafield tag="182" ind1="#" ind2="1">
+    <subfield code="6">z01</subfield>
+    <subfield code="6">z02</subfield>
+    <subfield code="a">n</subfield>
+  </datafield>
+  <datafield tag="183" ind1="#" ind2="#">
+    <subfield code="6">z01</subfield>
+    <subfield code="6">z02</subfield>
+    <subfield code="a">nga</subfield>
+    <subfield code="2">RDAfrCarrier</subfield>
+  </datafield>
+  <datafield tag="200" ind1="1" ind2="#">
+    <subfield code="a">Les frères ennemis</subfield>
+    <subfield code="f">scénario, Cyrielle Blaire</subfield>
+    <subfield code="g">dessin, Maïlis Colombié et Inès Zulianel</subfield>
+    <subfield code="g">couleurs, Maïlis Colombié &amp; Drac...</subfield>
+  </datafield>
+  <datafield tag="214" ind1="#" ind2="0">
+    <subfield code="a">[Paris]</subfield>
+    <subfield code="c">Delcourt</subfield>
+    <subfield code="d">DL 2026</subfield>
+  </datafield>
+  <datafield tag="214" ind1="#" ind2="3">
+    <subfield code="a">impr. en Belgique</subfield>
+  </datafield>
+  <datafield tag="215" ind1="#" ind2="#">
+    <subfield code="a">1 vol. (87 p.)</subfield>
+    <subfield code="c">ill. en coul.</subfield>
+    <subfield code="d">32 cm</subfield>
+  </datafield>
+  <datafield tag="225" ind1="1" ind2="#">
+    <subfield code="a">Les songes du roi griffu</subfield>
+    <subfield code="v">3</subfield>
+  </datafield>
+  <datafield tag="461" ind1="#" ind2="#">
+    <subfield code="t">Les songes du roi griffu</subfield>
+    <subfield code="v">3</subfield>
+  </datafield>
+  <datafield tag="608" ind1="#" ind2="#">
+    <subfield code="a">Bandes dessinées</subfield>
+    <subfield code="2">CNLJ</subfield>
+  </datafield>
+  <datafield tag="608" ind1="#" ind2="#">
+    <subfield code="3">027220796</subfield>
+    <subfield code="a">Bandes dessinées</subfield>
+    <subfield code="2">rameau</subfield>
+  </datafield>
+  <datafield tag="686" ind1="#" ind2="#">
+    <subfield code="a">805</subfield>
+    <subfield code="2">Cadre de classement de la Bibliographie nationale française</subfield>
+  </datafield>
+  <datafield tag="700" ind1="#" ind2="1">
+    <subfield code="3">278369014</subfield>
+    <subfield code="a">Blaire</subfield>
+    <subfield code="b">Cyrielle</subfield>
+    <subfield code="4">070</subfield>
+  </datafield>
+  <datafield tag="702" ind1="#" ind2="1">
+    <subfield code="3">278369138</subfield>
+    <subfield code="a">Colombié</subfield>
+    <subfield code="b">Maïlis</subfield>
+    <subfield code="4">440</subfield>
+  </datafield>
+  <datafield tag="801" ind1="#" ind2="3">
+    <subfield code="a">FR</subfield>
+    <subfield code="b">Abes</subfield>
+    <subfield code="c">20260706</subfield>
+    <subfield code="g">AFNOR</subfield>
+  </datafield>
+  <datafield tag="801" ind1="#" ind2="0">
+    <subfield code="a">FR</subfield>
+    <subfield code="b">FR-751131015</subfield>
+    <subfield code="c">20240115</subfield>
+    <subfield code="g">AFNOR</subfield>
+    <subfield code="2">intermrc</subfield>
+  </datafield>
+  <datafield tag="930" ind1="#" ind2="#">
+    <subfield code="5">331922101:891094164</subfield>
+    <subfield code="b">331922101</subfield>
+    <subfield code="a">740 SON 3</subfield>
+    <subfield code="j">s</subfield>
+  </datafield>
+  <datafield tag="940" ind1=" " ind2=" ">
+    <subfield code="5">331922101:891094164</subfield>
+    <subfield code="a">20260706</subfield>
+    <subfield code="b">x</subfield>
+  </datafield>
+  <datafield tag="941" ind1=" " ind2=" ">
+    <subfield code="5">331922101:891094164</subfield>
+    <subfield code="a">20260706</subfield>
+    <subfield code="b">12:02:23.000</subfield>
+  </datafield>
+  <datafield tag="930" ind1="#" ind2="#">
+    <subfield code="5">830622101:898327814</subfield>
+    <subfield code="b">830622101</subfield>
+    <subfield code="j">g</subfield>
+  </datafield>
+  <datafield tag="940" ind1=" " ind2=" ">
+    <subfield code="5">830622101:898327814</subfield>
+    <subfield code="a">20261119</subfield>
+    <subfield code="b">x</subfield>
+  </datafield>
+  <datafield tag="941" ind1=" " ind2=" ">
+    <subfield code="5">830622101:898327814</subfield>
+    <subfield code="a">20261119</subfield>
+    <subfield code="b">17:19:33.000</subfield>
+  </datafield>
+  <datafield tag="930" ind1="#" ind2="#">
+    <subfield code="5">315552104:896734102</subfield>
+    <subfield code="b">315552104</subfield>
+    <subfield code="a">BD /BLA-s-3</subfield>
+    <subfield code="j">u</subfield>
+  </datafield>
+  <datafield tag="940" ind1=" " ind2=" ">
+    <subfield code="5">315552104:896734102</subfield>
+    <subfield code="a">20261026</subfield>
+    <subfield code="b">x</subfield>
+  </datafield>
+  <datafield tag="941" ind1=" " ind2=" ">
+    <subfield code="5">315552104:896734102</subfield>
+    <subfield code="a">20261026</subfield>
+    <subfield code="b">10:29:12.000</subfield>
+  </datafield>
+</record>
