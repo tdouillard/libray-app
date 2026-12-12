@@ -58,10 +58,71 @@ function thresholdOf(grouping: Grouping, settings: AutoCollectionSettings): numb
   return Number.isFinite(value) ? Math.max(MIN_THRESHOLD, Math.floor(value)) : DEFAULT_SETTINGS.thresholds[grouping];
 }
 
+/* ------------------------------------------------------------------ series detection */
+
+const ORDINALS: Record<string, number> = {
+  premier: 1, premiere: 1, première: 1, deuxieme: 2, deuxième: 2, second: 2, seconde: 2,
+  troisieme: 3, troisième: 3, quatrieme: 4, quatrième: 4, cinquieme: 5, cinquième: 5,
+};
+const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100 };
+
+function romanToNumber(text: string): number | null {
+  let total = 0;
+  const letters = text.toLowerCase();
+  for (let i = 0; i < letters.length; i++) {
+    const value = ROMAN[letters[i]];
+    if (!value) return null;
+    const next = ROMAN[letters[i + 1]] ?? 0;
+    total += value < next ? -value : value;
+  }
+  return total || null;
+}
+
+/*
+ * Volume wording left in titles by catalogues and stores. Each match ends the series name.
+ * Word edges are written (?<![\p{L}\d]) / (?![\p{L}\d]) because \b is ASCII only and fails before "É".
+ */
+const TITLE_MARKERS: Array<{ re: RegExp; number: (m: RegExpMatchArray) => number | null }> = [
+  // "La Horde du contrevent T03 - La Flaque de Lapsane", "Black-Box T06" (capital T only: "t" is a common word end).
+  { re: /[\s.,:\-–]*(?<![\p{L}\d])T\s?0*(\d+)(?![\p{L}\d]).*$/u, number: (m) => Number(m[1]) },
+  // "L'âge d'eau. Deuxième partie", "Terra prohibita. Premier acte"
+  {
+    re: /[\s.,:\-–]*(?<![\p{L}\d])(premi[eè]re?|premier|deuxi[eè]me|seconde?|troisi[eè]me|quatri[eè]me|cinqui[eè]me|derni[eè]re?)\s+(partie|acte|[ée]poque|livre|cycle)(?![\p{L}\d]).*$/iu,
+    number: (m) => ORDINALS[m[1].toLowerCase()] ?? null,
+  },
+  // "Les guerres de Lucas. Épisode II"
+  {
+    re: /[\s.,:\-–]*(?<![\p{L}\d])(?:[ée]pisode|partie|livre|cycle|acte)\s+([ivxlc]+|\d+)(?![\p{L}\d]).*$/iu,
+    number: (m) => (/^\d+$/.test(m[1]) ? Number(m[1]) : romanToNumber(m[1])),
+  },
+  // "Les aventures de Laink et Terracid (1)"
+  { re: /\s*\((\d+)\)\s*$/, number: (m) => Number(m[1]) },
+];
+
+/** Series name of a title, plus the volume read from it ("Black-Box T06" -> "Black-Box", 6). */
+export function seriesTitle(title: string): { name: string; volume: number | null } {
+  let name = title.trim();
+  let volume: number | null = null;
+  for (const marker of TITLE_MARKERS) {
+    const match = name.match(marker.re);
+    if (match && match.index && match.index > 0) {
+      volume ??= marker.number(match);
+      name = name.slice(0, match.index);
+    }
+  }
+  name = stripVolume(name).replace(/[\s.,:;\-–/]+$/, "").trim();
+  return { name: name || title.trim(), volume };
+}
+
+/** Volume used for ordering: the volume field, else the number read from the title. */
+function bookVolume(book: Book): number | null {
+  return volumeNumber(book.volume) ?? seriesTitle(book.title).volume;
+}
+
 function sortBooks(books: Book[]): Book[] {
   return [...books].sort((a, b) => {
-    const va = volumeNumber(a.volume);
-    const vb = volumeNumber(b.volume);
+    const va = bookVolume(a);
+    const vb = bookVolume(b);
     if (va !== null && vb !== null && va !== vb) return va - vb;
     if (va === null && vb !== null) return 1;
     if (va !== null && vb === null) return -1;
@@ -91,14 +152,7 @@ function membershipsOf(book: Book, enabled: AutoCollectionSettings["enabled"]): 
     out.push({ grouping, key, raw: text, originalTitle });
   };
 
-  if (enabled.series) {
-    const original = book.originalTitle.trim();
-    // Only numbered books (or books with an original title) can form a series.
-    if (book.volume.trim() || original) {
-      const shown = stripVolume(book.title).trim();
-      add("series", shown || original, original || shown, original || undefined);
-    }
-  }
+  // Series are grouped across books by seriesGroups().
   if (enabled.author) {
     if (book.kind === "Book") {
       add("author", book.author);
@@ -123,6 +177,120 @@ interface Group {
   kinds: BookKind[];
   originalTitles: string[];
   books: Map<string, Book>;
+  /** Display name when it is not simply the most frequent spelling (series named after a collection field). */
+  name?: string;
+}
+
+/** Union-find over book indexes. */
+function disjointSet(size: number) {
+  const parent = Array.from({ length: size }, (_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  return { find, union: (a: number, b: number) => void (parent[find(a)] = find(b)) };
+}
+
+/**
+ * Series across the library. Catalogues describe the volumes of one series inconsistently (original title on some
+ * volumes only, "T06" left in the title, the series name kept in the collection field, unnumbered sequels), so books
+ * are linked when they share any of:
+ *  - the series name read from the title ("Kujô l'implacable", "Black-Box" from "Black-Box T06");
+ *  - the original title ("Kujo no taizai"), compared with titles too ("MONSTER" joins "Monster.");
+ *  - a collection field that is really a series: it starts a member's title ("Le convoyeur" for "Le Convoyeur - La
+ *    Cité des mille flèches", "Yojimbot"), or all its books share one writer and belong to no other series.
+ * A group needs a numbered book (volume, number in the title or original title) unless it comes from a collection
+ * field, so two editions of the same unnumbered book never make a series.
+ */
+function seriesGroups(books: Book[]): Group[] {
+  const sets = disjointSet(books.length);
+  const parsed = books.map((book) => {
+    const { name, volume } = seriesTitle(book.title);
+    const original = book.originalTitle.trim();
+    return {
+      name,
+      titleKey: seriesKey(name),
+      originalKey: seriesKey(original),
+      original,
+      numbered: Boolean(book.volume.trim() || volume !== null || original),
+    };
+  });
+
+  // 1. Same series name or original title (one key space: an original title may equal another volume's title).
+  const byKey = new Map<string, number>();
+  const link = (key: string, index: number) => {
+    if (!key) return;
+    const first = byKey.get(key);
+    if (first === undefined) byKey.set(key, index);
+    else sets.union(index, first);
+  };
+  parsed.forEach((p, i) => {
+    link(p.titleKey, i);
+    if (p.numbered) link(p.originalKey, i);
+  });
+
+  const numberedRoots = new Map<number, number>();
+  parsed.forEach((p, i) => {
+    if (!p.numbered) return;
+    const root = sets.find(i);
+    numberedRoots.set(root, (numberedRoots.get(root) ?? 0) + 1);
+  });
+  // Snapshot before collection fields merge anything: is the book already in a numbered series of 2+?
+  const componentSize = new Map<number, number>();
+  books.forEach((_, i) => componentSize.set(sets.find(i), (componentSize.get(sets.find(i)) ?? 0) + 1));
+  const titleSeries = books.map((_, i) => numberedRoots.has(sets.find(i)) && (componentSize.get(sets.find(i)) ?? 0) > 1);
+  const inTitleSeries = (i: number) => titleSeries[i];
+
+  // 2. Collection fields that name a series.
+  const byCollection = new Map<string, number[]>();
+  books.forEach((book, i) => {
+    const key = seriesKey(book.editorCollection);
+    if (key) byCollection.set(key, [...(byCollection.get(key) ?? []), i]);
+  });
+  const seriesName = new Map<number, string>(); // root -> name taken from the collection field
+  const promoted = new Set<number>();
+  for (const [key, inField] of byCollection) {
+    // Books whose own series name is the collection field belong too ("Terra prohibita. Premier acte" for "Patient
+    // zéro", catalogued in the collection "Terra prohibita").
+    const named = parsed.flatMap((p, i) => (p.titleKey === key && !inField.includes(i) ? [i] : []));
+    const members = [...inField, ...named];
+    if (members.length < 2) continue;
+    const startsTitle = members.some((i) => {
+      const titleKey = seriesKey(books[i].title);
+      return titleKey === key || titleKey.startsWith(`${key} `);
+    });
+    const writers = members.map((i) => seriesKey(books[i].writer || books[i].author));
+    const oneWriter = writers.every((w) => w && w === writers[0]) && !members.some(inTitleSeries);
+    if (!startsTitle && !oneWriter) continue;
+    for (const i of members.slice(1)) sets.union(i, members[0]);
+    members.forEach((i) => promoted.add(i));
+    seriesName.set(sets.find(members[0]), mostFrequent(inField.map((i) => books[i].editorCollection.trim()))!);
+  }
+
+  // 3. Build the groups.
+  const components = new Map<number, number[]>();
+  books.forEach((_, i) => {
+    const root = sets.find(i);
+    components.set(root, [...(components.get(root) ?? []), i]);
+  });
+  const groups: Group[] = [];
+  for (const [root, members] of components) {
+    if (members.length < 2) continue;
+    const fromCollection = members.some((i) => promoted.has(i));
+    if (!fromCollection && !members.some((i) => parsed[i].numbered)) continue;
+    const named = [...seriesName.entries()].find(([r]) => sets.find(r) === root)?.[1];
+    const raws = members.map((i) => parsed[i].name);
+    const name = named ?? mostFrequent(raws)!;
+    const originals = members.map((i) => parsed[i].original).filter(Boolean);
+    groups.push({
+      grouping: "series",
+      // Keyed by the original title when known, as before: pinned / hidden / renamed preferences keep their id.
+      key: seriesKey(named ?? mostFrequent(originals) ?? name),
+      name,
+      raws: named ? [named, ...raws] : raws,
+      kinds: members.map((i) => books[i].kind),
+      originalTitles: originals,
+      books: new Map(members.map((i) => [books[i].id, books[i]])),
+    });
+  }
+  return groups;
 }
 
 function sameBooks(a: Map<string, Book>, b: Map<string, Book>): boolean {
@@ -165,11 +333,26 @@ export function computeAutoCollections(
     }
   }
 
+  if (settings.enabled.series) {
+    const counted = books.filter((book) => book.status !== "wishlist" || settings.countWishlist);
+    for (const series of seriesGroups(counted)) {
+      const id = `series:${series.key}`;
+      const twin = groups.get(id);
+      if (twin) for (const [bookId, b] of series.books) twin.books.set(bookId, b);
+      else groups.set(id, series);
+    }
+  }
+
   // An artist group with exactly the books of the author group of the same key is a duplicate.
   for (const [id, group] of [...groups]) {
     if (group.grouping !== "artist") continue;
     const twin = groups.get(`author:${group.key}`);
     if (twin && sameBooks(twin.books, group.books)) groups.delete(id);
+  }
+  // A collection field holding exactly the books of a series ("Pika seinen" = Black-box, "Yojimbot") repeats it.
+  const seriesList = [...groups.values()].filter((group) => group.grouping === "series");
+  for (const [id, group] of [...groups]) {
+    if (group.grouping === "imprint" && seriesList.some((series) => sameBooks(series.books, group.books))) groups.delete(id);
   }
 
   const savedKeys = new Set(saved.map((c) => seriesKey(c.name)).filter(Boolean));
@@ -184,7 +367,7 @@ export function computeAutoCollections(
     const size = group.books.size;
     const threshold = thresholdOf(group.grouping, settings);
     const bookIds = sortBooks([...group.books.values()]).map((b) => b.id);
-    const originalName = mostFrequent(group.raws) ?? group.key;
+    const originalName = group.name ?? mostFrequent(group.raws) ?? group.key;
     const custom = prefs.renamed[id]?.trim();
     const name = custom ? custom : originalName;
 

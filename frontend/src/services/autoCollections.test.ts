@@ -83,6 +83,77 @@ describe("series", () => {
     expect(series).toMatchObject({ id: "series:the hobbit", originalTitle: "The Hobbit", bookIds: ["h1", "h2"] });
   });
 
+  const seriesOf = (books: Book[]) =>
+    compute(books).collections.filter((c) => c.grouping === "series").map((c) => ({ name: c.name, bookIds: c.bookIds }));
+
+  it("keeps volumes together when only some of them carry the original title", () => {
+    const books = [1, 2, 3, 4].map((n) =>
+      book(`k${n}`, { kind: "Manga", title: "Kujô l'implacable", volume: String(n), originalTitle: n % 2 ? "Kujo no taizai" : "" })
+    );
+    const r = compute(books);
+    expect(r.collections.filter((c) => c.grouping === "series")).toEqual([
+      expect.objectContaining({ id: "series:kujo no taizai", name: "Kujô l'implacable", bookIds: ["k1", "k2", "k3", "k4"] }),
+    ]);
+  });
+
+  it("joins a volume whose original title is another volume's title", () => {
+    expect(
+      seriesOf([
+        book("m1", { kind: "Manga", title: "Monster.", volume: "1", originalTitle: "Monsutā : kanzenban" }),
+        book("m2", { kind: "Manga", title: "Monster.", volume: "2" }),
+        book("m6", { kind: "Manga", title: "Monster Intégrale Deluxe (Big Kana)", volume: "6", originalTitle: "MONSTER" }),
+      ])
+    ).toEqual([{ name: "Monster", bookIds: ["m1", "m2", "m6"] }]);
+  });
+
+  it("reads volume wording left in titles (T06, Épisode II, Première partie)", () => {
+    expect(
+      seriesOf([
+        book("b1", { kind: "Manga", title: "Black-box", volume: "1" }),
+        book("b6", { kind: "Manga", title: "Black-Box T06" }),
+        book("l1", { kind: "BD", title: "Les guerres de Lucas" }),
+        book("l2", { kind: "BD", title: "Les guerres de Lucas. Épisode II" }),
+        book("a2", { kind: "BD", title: "L'âge d'eau. Deuxième partie" }),
+        book("a1", { kind: "BD", title: "L'âge d'eau. Première partie" }),
+      ])
+    ).toEqual([
+      { name: "Black-box", bookIds: ["b1", "b6"] },
+      { name: "L'âge d'eau", bookIds: ["a1", "a2"] },
+      { name: "Les guerres de Lucas", bookIds: ["l2", "l1"] },
+    ]);
+  });
+
+  it("uses a collection field that names a series (starts a title, or one writer)", () => {
+    const r = compute([
+      book("y1", { kind: "BD", title: "Yojimbot", volume: "1", editorCollection: "Yojimbot" }),
+      book("y2", { kind: "BD", title: "Nuits de rouille", editorCollection: "Yojimbot" }),
+      book("c2", { kind: "BD", title: "Le Convoyeur - La Cité des mille flèches", volume: "2", editorCollection: "Le convoyeur" }),
+      book("c3", { kind: "BD", title: "La saison des spores", editorCollection: "Le convoyeur" }),
+      book("t1", { kind: "BD", title: "Coeur", writer: "Tristan Roulot", editorCollection: "Talion" }),
+      book("t2", { kind: "BD", title: "Racines", writer: "Tristan Roulot", editorCollection: "Talion" }),
+    ]);
+    const series = r.collections.filter((c) => c.grouping === "series").map((c) => [c.name, c.bookIds]);
+    expect(series).toEqual([
+      ["Le convoyeur", ["c2", "c3"]],
+      ["Talion", ["t1", "t2"]],
+      ["Yojimbot", ["y1", "y2"]],
+    ]);
+    // The same books as a "Theme" (imprint) collection would only repeat the series.
+    expect(r.collections.filter((c) => c.grouping === "imprint")).toEqual([]);
+  });
+
+  it("keeps a real imprint as an imprint", () => {
+    const r = compute([
+      book("s1", { kind: "BD", title: "Sykes", writer: "Dimitri Armand", editorCollection: "Signé" }),
+      book("s2", { kind: "BD", title: "Old Pa Anderson", writer: "Yves H.", editorCollection: "Signé" }),
+      book("p1", { kind: "Manga", title: "Black-box", volume: "1", writer: "Tsutomu Takahashi", editorCollection: "Pika seinen" }),
+      book("p2", { kind: "Manga", title: "Black-box", volume: "2", writer: "Tsutomu Takahashi", editorCollection: "Pika seinen" }),
+      book("p3", { kind: "Manga", title: "Sidooh", volume: "1", writer: "Tsutomu Takahashi", editorCollection: "Pika seinen" }),
+    ]);
+    expect(r.collections.filter((c) => c.grouping === "series").map((c) => c.name)).toEqual(["Black-box"]);
+    expect(r.collections.filter((c) => c.grouping === "imprint").map((c) => c.name).sort()).toEqual(["Pika seinen", "Signé"]);
+  });
+
   it("drops wishlist books by default and counts them when the setting is on", () => {
     const books = [
       book("a1", { kind: "Manga", title: "Akira", volume: "1" }),
