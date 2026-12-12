@@ -142,6 +142,18 @@ describe("series", () => {
     expect(r.collections.filter((c) => c.grouping === "imprint")).toEqual([]);
   });
 
+  it("leaves a series to the saved Series collection named after it or after one of its volumes", () => {
+    const books = [
+      book("k1", { kind: "Manga", title: "Kujô l'implacable", volume: "1", originalTitle: "Kujo no taizai" }),
+      book("k2", { kind: "Manga", title: "Kujô l'implacable", volume: "2" }),
+      book("m1", { kind: "Manga", title: "Monster.", volume: "1" }),
+      book("m6", { kind: "Manga", title: "Monster Intégrale Deluxe (Big Kana)", volume: "6", originalTitle: "MONSTER" }),
+    ];
+    const asSeries = (id: string, name: string): Collection => ({ ...saved(id, name), type: "Series" });
+    const r = compute(books, { saved: [asSeries("c1", "Kujô l'implacable"), asSeries("c2", "Monster Intégrale Deluxe (Big Kana)")] });
+    expect(r.collections.filter((c) => c.grouping === "series")).toEqual([]);
+  });
+
   it("keeps a real imprint as an imprint", () => {
     const r = compute([
       book("s1", { kind: "BD", title: "Sykes", writer: "Dimitri Armand", editorCollection: "Signé" }),

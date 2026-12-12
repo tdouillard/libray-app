@@ -11,7 +11,7 @@ import type {
 } from "../collections/types";
 import { GROUPINGS } from "../collections/types";
 import { stripVolume } from "./bookLookup";
-import { seriesKey } from "./series";
+import { seriesKey } from "./seriesKey";
 
 export const DEFAULT_SETTINGS: AutoCollectionSettings = {
   enabled: { series: true, author: true, artist: true, publisher: true, imprint: true, tag: false },
@@ -179,6 +179,32 @@ interface Group {
   books: Map<string, Book>;
   /** Display name when it is not simply the most frequent spelling (series named after a collection field). */
   name?: string;
+  /** Series only: the series name read from each member's title. */
+  titleKeys?: string[];
+}
+
+/** Every name a series answers to: its key, its name and each volume's series title. */
+const seriesKeysOf = (group: Group) =>
+  [...new Set([group.key, seriesKey(group.name ?? ""), ...(group.titleKeys ?? [])])].filter(Boolean);
+
+export interface DetectedSeries {
+  /** Same key as the automatic collection id (`series:<key>`). */
+  key: string;
+  name: string;
+  /** Every name the series answers to (see seriesKeysOf). */
+  keys: string[];
+  /** Member books, in volume order. */
+  bookIds: string[];
+}
+
+/** The series of the library, wishlist included (used to complete saved "Series" collections). */
+export function detectSeries(books: Book[]): DetectedSeries[] {
+  return seriesGroups(books).map((group) => ({
+    key: group.key,
+    name: group.name ?? group.key,
+    keys: seriesKeysOf(group),
+    bookIds: sortBooks([...group.books.values()]).map((book) => book.id),
+  }));
 }
 
 /** Union-find over book indexes. */
@@ -284,7 +310,9 @@ function seriesGroups(books: Book[]): Group[] {
       // Keyed by the original title when known, as before: pinned / hidden / renamed preferences keep their id.
       key: seriesKey(named ?? mostFrequent(originals) ?? name),
       name,
-      raws: named ? [named, ...raws] : raws,
+      // Volume titles of a series named by its collection field are not spellings of its name.
+      raws: named ? [named] : raws,
+      titleKeys: members.map((i) => parsed[i].titleKey),
       kinds: members.map((i) => books[i].kind),
       originalTitles: originals,
       books: new Map(members.map((i) => [books[i].id, books[i]])),
@@ -356,13 +384,19 @@ export function computeAutoCollections(
   }
 
   const savedKeys = new Set(saved.map((c) => seriesKey(c.name)).filter(Boolean));
+  // A saved "Series" collection also stands for a series whose volumes it is named after ("Monster." for Monster).
+  const savedSeriesKeys = new Set(saved.filter((c) => c.type === "Series").map((c) => seriesKey(c.name)).filter(Boolean));
+  const replacedBySaved = (group: Group) =>
+    savedKeys.has(group.key) ||
+    (group.grouping === "series" &&
+      (savedKeys.has(seriesKey(group.name ?? "")) || seriesKeysOf(group).some((key) => savedSeriesKeys.has(key))));
   const hiddenIds = new Set(prefs.hidden);
   const visible: AutoCollection[] = [];
   const hidden: AutoCollection[] = [];
 
   for (const [id, group] of groups) {
     // A saved collection with the same name wins over the automatic one.
-    if (savedKeys.has(group.key)) continue;
+    if (replacedBySaved(group)) continue;
 
     const size = group.books.size;
     const threshold = thresholdOf(group.grouping, settings);

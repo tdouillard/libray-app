@@ -31,4 +31,26 @@ describe("planSeriesCollections", () => {
     expect(plan.create).toHaveLength(0);
     expect(plan.addBooks).toEqual([{ collectionId: "c1", bookIds: ["3"] }]);
   });
+
+  it("completes a saved series with volumes whose title carries the number (Black-Box T06)", () => {
+    const plan = planSeriesCollections(
+      [book("1", "Black-box", "1"), book("2", "Black-box", "2"), book("6", "Black-Box T06", "")],
+      [series("c1", "Black-box", ["1", "2"])]
+    );
+    expect(plan).toEqual({ create: [], addBooks: [{ collectionId: "c1", bookIds: ["6"] }] });
+  });
+
+  it("completes only the saved collection named after the series when several editions are saved", () => {
+    const books = [
+      { ...book("1", "Monster.", "1"), originalTitle: "Monsutā : kanzenban" },
+      book("2", "Monster.", "2"),
+      { ...book("5", "Monster Intégrale Deluxe (Big Kana)", "5"), originalTitle: "Monsutā : kanzenban" },
+      { ...book("6", "Monster Intégrale Deluxe (Big Kana)", "6"), originalTitle: "MONSTER" },
+    ];
+    const plan = planSeriesCollections(books, [
+      series("plain", "Monster.", ["1", "2"]),
+      series("deluxe", "Monster Intégrale Deluxe (Big Kana)", ["5", "6"]),
+    ]);
+    expect(plan).toEqual({ create: [], addBooks: [{ collectionId: "plain", bookIds: ["5", "6"] }] });
+  });
 });

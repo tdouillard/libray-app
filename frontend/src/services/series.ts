@@ -1,4 +1,8 @@
 import type { Book, Collection } from "../types";
+import { detectSeries } from "./autoCollections";
+import { seriesKey } from "./seriesKey";
+
+export { seriesKey };
 
 const SERIES_ACCENTS = [
   "from-amber-500 to-orange-500",
@@ -8,15 +12,6 @@ const SERIES_ACCENTS = [
   "from-pink-500 to-rose-500",
 ];
 
-/** Case, accent and punctuation insensitive key used to match series names. */
-export const seriesKey = (name: string) =>
-  name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
 export interface SeriesPlan {
   /** Collections to create (already containing their books). */
   create: Collection[];
@@ -25,38 +20,35 @@ export interface SeriesPlan {
 }
 
 /**
- * A series is every book sharing the same (volume-less) title. Once it holds more than one
- * volume it gets a "Series" collection: created if missing, otherwise completed.
+ * Series are detected like the automatic collections (services/autoCollections: title, original title, collection
+ * field). A saved "Series" collection is completed with the volumes it misses when its name is the series name; when
+ * it only matches one volume's title ("Monster Intégrale Deluxe" in the Monster series) it is completed only if it is
+ * the single saved collection of that series, so two saved editions never end up with the same books.
  */
 export function planSeriesCollections(books: Book[], collections: Collection[]): SeriesPlan {
-  const groups = new Map<string, { name: string; books: Book[] }>();
-  for (const book of books) {
-    const key = seriesKey(book.title);
-    if (!key) continue;
-    const group = groups.get(key) ?? { name: book.title.trim(), books: [] };
-    group.books.push(book);
-    groups.set(key, group);
-  }
-
+  const saved = collections.filter((c) => c.type === "Series");
   const plan: SeriesPlan = { create: [], addBooks: [] };
-  for (const [key, group] of groups) {
-    const volumes = new Set(group.books.map((b) => b.volume.trim() || b.isbn || b.id));
-    if (volumes.size < 2) continue;
 
-    const existing = collections.find((c) => c.type === "Series" && seriesKey(c.name) === key);
-    if (existing) {
-      const missing = group.books.filter((b) => !existing.bookIds.includes(b.id)).map((b) => b.id);
-      if (missing.length > 0) plan.addBooks.push({ collectionId: existing.id, bookIds: missing });
-    } else {
-      plan.create.push({
-        id: crypto.randomUUID(),
-        name: group.name,
-        description: "",
-        accent: SERIES_ACCENTS[(collections.length + plan.create.length) % SERIES_ACCENTS.length],
-        type: "Series",
-        bookIds: group.books.map((b) => b.id),
-      });
+  for (const series of detectSeries(books)) {
+    const names = new Set([series.key, seriesKey(series.name)]);
+    const primary = saved.filter((c) => names.has(seriesKey(c.name)));
+    const secondary = saved.filter((c) => series.keys.includes(seriesKey(c.name)));
+    const targets = primary.length > 0 ? primary : secondary.length === 1 ? secondary : [];
+
+    for (const collection of targets) {
+      const missing = series.bookIds.filter((id) => !collection.bookIds.includes(id));
+      if (missing.length > 0) plan.addBooks.push({ collectionId: collection.id, bookIds: missing });
     }
+    if (targets.length > 0 || secondary.length > 0) continue;
+
+    plan.create.push({
+      id: crypto.randomUUID(),
+      name: series.name,
+      description: "",
+      accent: SERIES_ACCENTS[(collections.length + plan.create.length) % SERIES_ACCENTS.length],
+      type: "Series",
+      bookIds: series.bookIds,
+    });
   }
   return plan;
 }

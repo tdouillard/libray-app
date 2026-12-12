@@ -4,7 +4,7 @@ import { planSeriesCollections } from "../services/series";
 import type { Book, Collection } from "../types";
 
 /** Fields that can change which series a book belongs to. */
-const SERIES_FIELDS: (keyof Book)[] = ["title", "volume", "isbn"];
+const SERIES_FIELDS: (keyof Book)[] = ["title", "volume", "isbn", "originalTitle", "editorCollection"];
 
 export function useLibraryData() {
   const [books, setBooksState] = useState<Book[]>([]);
@@ -164,8 +164,9 @@ export function useLibraryData() {
   );
 
   useEffect(() => {
-    void refreshLibrary();
-  }, [refreshLibrary]);
+    // Once loaded, saved "Series" collections get the volumes they miss (idempotent: nothing to add, nothing written).
+    void refreshLibrary().then(() => syncSeriesCollections());
+  }, [refreshLibrary, syncSeriesCollections]);
 
   return {
     books,
