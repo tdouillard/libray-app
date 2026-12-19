@@ -12,6 +12,7 @@
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
     "test:coverage": "npm run test:coverage -w frontend",
+    "test:ci": "npm run test:ci -w frontend",
     "lint": "npm run lint --workspaces",
     "frontend": "npm run dev -w frontend",
     "db:setup": "node scripts/setup-db.mjs"

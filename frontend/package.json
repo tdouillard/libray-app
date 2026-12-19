@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "eslint src --ext .ts,.tsx",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=../junit.xml"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.1",

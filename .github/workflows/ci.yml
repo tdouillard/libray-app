@@ -2,10 +2,11 @@ name: CI
 
 on:
   push:
+    branches: [dev]
   pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -25,10 +26,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run lint
-      - run: npm run test:coverage
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+      - run: npm run test:ci
+      - uses: tdouillard/hub/.github/actions/test-badges@dev
+        if: always()
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: frontend/coverage/lcov.info
-          fail_ci_if_error: false
+          junit: junit.xml
+          lcov: frontend/coverage/lcov.info

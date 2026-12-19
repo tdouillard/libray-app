@@ -2,6 +2,7 @@ node_modules/
 dist/
 build/
 coverage/
+junit.xml
 .env
 .env.local
 .env.*.local
