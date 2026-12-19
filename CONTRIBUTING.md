@@ -1,40 +1,42 @@
 # Contributing
 
-## Development Setup
+## Development setup
 
-See [docs/setup.md](setup.md) for initial setup instructions.
+See the [README](README.md#getting-started) and [docs/setup.md](docs/setup.md). Coding agents: [AGENTS.md](AGENTS.md).
 
-## Branch Naming
+## Branch naming
 
-- `feature/feature-name` - New features
-- `bugfix/bug-name` - Bug fixes
-- `docs/doc-name` - Documentation updates
-- `refactor/refactor-name` - Code refactoring
+Branch from `dev` (the default branch):
 
-## Commit Messages
+- `feat/<topic>` - New features
+- `fix/<topic>` - Bug fixes
+- `docs/<topic>` - Documentation updates
+- `refactor/<topic>` - Code refactoring
+- `chore/<topic>` - Maintenance
 
-Follow conventional commits:
+## Commit messages
+
+Follow Conventional Commits:
 
 ```
-feat: Add new feature
-fix: Fix bug
-docs: Update documentation
-refactor: Refactor code
-test: Add tests
-chore: Maintenance tasks
+feat: add new feature
+fix: fix bug
+docs: update documentation
+refactor: refactor code
+test: add tests
+chore: maintenance tasks
 ```
 
-## Pull Request Process
+## Pull request process
 
-1. Create a feature branch from `dev`
-2. Make your changes
-3. Test thoroughly
-4. Submit PR with clear description
-5. Ensure CI passes
-6. Get code review approval
-7. Merge to `dev`
+1. Create a branch from `dev`.
+2. Make your changes, one topic per PR.
+3. Run `npm run lint`, `npm test` and `npm run build`.
+4. Open a PR against `dev` with a clear description, and a screenshot for UI changes (refresh `screenshots/` when the main screens change).
+5. CI (`ci.yml`) must pass: lint, unit tests with coverage, Codecov upload.
+6. Get code review approval, then merge to `dev` (which deploys to GitHub Pages).
 
-## Code Style
+## Code style
 
 ### TypeScript
 
@@ -49,25 +51,29 @@ chore: Maintenance tasks
 - Use hooks for state management
 - Keep components under 200 lines
 
+### i18n
+
+- Every user-facing string goes through `frontend/src/i18n` and exists in English, French and German.
+
 ## Testing
 
-- Write tests for new features
-- Maintain >80% coverage
+- Write tests for new features, next to the code (`*.test.ts(x)`)
+- Coverage must not drop (`npm run test:coverage`; Codecov reports it on each PR)
 - Test edge cases
 - Use descriptive test names
 
 ```bash
-npm run test --workspaces
+npm test
+npm run test:coverage
 ```
 
 ## Documentation
 
 - Update README.md for user-facing changes
-- Update docs/ for architectural changes
+- Update docs/ for architectural changes (platform, sign-in, data model: [docs/platform.md](docs/platform.md))
 - Add JSDoc comments for public APIs
-- Keep CHANGELOG.md updated
 
-## Database Changes
+## Database changes
 
 When modifying the database schema:
 
@@ -76,19 +82,21 @@ When modifying the database schema:
 3. Update the frontend services and tests that touch the changed tables
 4. Commit the schema with the code that needs it
 
-## Release Process
+## Release process
 
-1. Update version in root package.json
-2. Update CHANGELOG.md
-3. Create release branch
-4. Update documentation
-5. Tag release on GitHub
-6. Deploy to production
+1. Update the version in the root `package.json`
+2. Update documentation
+3. Tag the release on GitHub
+4. Merging to `dev` deploys to production (https://library.tdouillard.fr/)
+
+## Secrets
+
+Never commit `.env` or any secret. The frontend only receives the browser-safe values (URL, publishable key, OAuth client id, Hub URL).
 
 ## Questions?
 
 Open an issue or contact the maintainers.
 
-## Code of Conduct
+## Code of conduct
 
 Be respectful and inclusive. Harassment will not be tolerated.

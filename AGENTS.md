@@ -1,0 +1,30 @@
+# AGENTS.md
+
+## Commands
+- Install: `npm install` (root; npm workspaces, the only workspace is `frontend/`)
+- Run: `npm run dev` (Vite, port 5173; `npm run dev -- -- --port <port> --strictPort` for another port)
+- Test: `npm test` (Vitest, must pass before every commit); `npm run test:coverage` writes `frontend/coverage/lcov.info`
+- Lint / format: `npm run lint` (ESLint); `npm run build` type-checks with `tsc`
+- Database: `npm run db:setup` applies `supabase/schema.sql` (needs `SUPABASE_DB_PASSWORD`; never run it against production by accident)
+
+## Stack and layout
+- Static React 18 + TypeScript + Vite + Tailwind app in `frontend/`; no backend. Data on the shared Supabase project, schema `library`, through the Hub kit's PostgREST client (`frontend/src/services/hub.ts`, `libraryApi.ts`).
+- Sign-in only through the Hub (OAuth 2.1 + PKCE, `hub/kit`); no password form in the app.
+- `frontend/src/pages`, `components`, `services`, `auth`, `i18n` (en, fr, de: add every new string to all three).
+- `supabase/schema.sql` must stay idempotent. Platform and sign-in details: `docs/platform.md`.
+- Tests sit next to the code (`*.test.ts(x)`), jsdom environment, setup in `frontend/src/test/setup.ts`.
+- Default branch is `dev`; pushes to `dev` deploy to GitHub Pages (https://library.tdouillard.fr/).
+
+## Conventions
+- Conventional Commits, one topic per PR, PRs against `dev`.
+- No new dependency without a reason in the PR.
+- Browser code only reads browser-safe values (`frontend/supabaseEnv.ts`); never expose the whole env.
+
+## Don't
+- Don't remove the Hub badge from the README: it lists the repo on the Hub.
+- Don't commit secrets (`.env` is git-ignored; `SUPABASE_DB_PASSWORD` lives there).
+- Don't switch `package-lock.json` git URLs to `git+ssh://`: CI installs over https.
+
+## Verification
+- After a UI change: refresh `screenshots/`.
+- Before pushing: `npm run lint`, `npm test`, `npm run build`.
