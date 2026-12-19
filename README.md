@@ -1,7 +1,8 @@
 # Libray
 
 [![Hub](https://img.shields.io/badge/listed%20on-Hub-5b6cff)](https://tdouillard.github.io/hub/)
-[![codecov](https://codecov.io/gh/tdouillard/libray-app/graph/badge.svg)](https://codecov.io/gh/tdouillard/libray-app)
+[![tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftdouillard%2Flibray-app%2Fbadges%2Ftests.json)](https://github.com/tdouillard/libray-app/actions/workflows/ci.yml)
+[![coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftdouillard%2Flibray-app%2Fbadges%2Fcoverage.json)](https://github.com/tdouillard/libray-app/actions/workflows/ci.yml)
 [![CI](https://github.com/tdouillard/libray-app/actions/workflows/ci.yml/badge.svg)](https://github.com/tdouillard/libray-app/actions/workflows/ci.yml)
 
 The family Library app: a personal library manager for books, BD (comics) and manga. Track what you own, are reading, have lent out or want to buy, let collections build themselves, and add whole shelves by scanning barcodes or photographing a shelf. Sign-in goes through the Hub.

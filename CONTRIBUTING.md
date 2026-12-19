@@ -33,7 +33,7 @@ chore: maintenance tasks
 2. Make your changes, one topic per PR.
 3. Run `npm run lint`, `npm test` and `npm run build`.
 4. Open a PR against `dev` with a clear description, and a screenshot for UI changes (refresh `screenshots/` when the main screens change).
-5. CI (`ci.yml`) must pass: lint, unit tests with coverage, Codecov upload.
+5. CI (`ci.yml`) must pass: lint and unit tests with coverage. It then publishes the tests and coverage badges in the README (Hub test badges, see below).
 6. Get code review approval, then merge to `dev` (which deploys to GitHub Pages).
 
 ## Code style
@@ -58,7 +58,7 @@ chore: maintenance tasks
 ## Testing
 
 - Write tests for new features, next to the code (`*.test.ts(x)`)
-- Coverage must not drop (`npm run test:coverage`; Codecov reports it on each PR)
+- Coverage must not drop (`npm run test:coverage`; the tests and coverage badges in the README show the last run on `dev`, and the CI job summary shows it on each PR)
 - Test edge cases
 - Use descriptive test names
 

@@ -3,7 +3,7 @@
 ## Commands
 - Install: `npm install` (root; npm workspaces, the only workspace is `frontend/`)
 - Run: `npm run dev` (Vite, port 5173; `npm run dev -- -- --port <port> --strictPort` for another port)
-- Test: `npm test` (Vitest, must pass before every commit); `npm run test:coverage` writes `frontend/coverage/lcov.info`
+- Test: `npm test` (Vitest, must pass before every commit); `npm run test:coverage` writes `frontend/coverage/lcov.info`; `npm run test:ci` also writes `junit.xml` (CI uses it for the Hub test badges)
 - Lint / format: `npm run lint` (ESLint); `npm run build` type-checks with `tsc`
 - Database: `npm run db:setup` applies `supabase/schema.sql` (needs `SUPABASE_DB_PASSWORD`; never run it against production by accident)
 
@@ -16,6 +16,7 @@
 - Default branch is `dev`; pushes to `dev` deploy to GitHub Pages (https://library.tdouillard.fr/).
 
 ## Conventions
+- Default branch is `dev`: branch from `dev`, open PRs into `dev` (there is no `main`).
 - Conventional Commits, one topic per PR, PRs against `dev`.
 - No new dependency without a reason in the PR.
 - Browser code only reads browser-safe values (`frontend/supabaseEnv.ts`); never expose the whole env.

@@ -44,6 +44,6 @@ The frontend deploys to GitHub Pages (custom domain `library.tdouillard.fr`) thr
 
 Other workflows:
 
-- `ci.yml`: lint and unit tests with coverage on every push and pull request; uploads coverage to Codecov.
+- `ci.yml`: lint and unit tests with coverage on pushes to `dev` and on every pull request; publishes the tests and coverage badges (Hub `test-badges` action) from `dev`.
 - `db.yml`: tests, then applies `supabase/schema.sql` on merges to `dev` that touch the database files (environment `core-db`).
 - `keepalive.yml`: pings the Supabase project every 2 days so the free project is not paused.
