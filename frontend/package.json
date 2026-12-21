@@ -9,7 +9,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "lint": "eslint src --ext .ts,.tsx",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=../junit.xml"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.1",
@@ -21,10 +23,10 @@
     "dexie": "^3.2.4",
     "html-to-image": "^1.11.13",
     "hub": "github:tdouillard/hub#semver:^0.3.0",
-    "shared-style-lib": "github:tdouillard/shared-style-lib#semver:^0.5.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.16.0",
+    "shared-style-lib": "github:tdouillard/shared-style-lib#semver:^0.5.0",
     "tailwind-merge": "^2.2.0",
     "tesseract.js": "^7.0.0",
     "zxing-wasm": "^3.1.6"
@@ -38,6 +40,7 @@
     "@typescript-eslint/eslint-plugin": "^6.7.4",
     "@typescript-eslint/parser": "^6.7.4",
     "@vitejs/plugin-react": "^4.1.0",
+    "@vitest/coverage-v8": "^2.1.9",
     "autoprefixer": "^10.4.16",
     "eslint": "^8.50.0",
     "jsdom": "^25.0.1",
