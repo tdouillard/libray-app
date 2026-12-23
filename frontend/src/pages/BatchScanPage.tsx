@@ -18,6 +18,8 @@ const kindActive: Record<BookKind, string> = {
   Manga: "bg-pink-700 text-white",
 };
 const TOAST_MS = 5000;
+/** The catalogues take a few seconds per spine: search several at once, without hammering them. */
+const SHELF_SEARCHES = 3;
 
 function beep() {
   try {
@@ -107,20 +109,24 @@ export function BatchScanPage() {
     if (!files || files.length === 0 || shelfBusy) return;
     setShelfBusy(true);
     setMessage("");
-    const totals = { added: 0, skipped: 0, ignored: 0 };
+    const totals = { added: 0, choose: 0, unmatched: 0, duplicate: 0, ignored: 0 };
     try {
       for (const file of Array.from(files)) {
         setShelfStatus(t("scan.shelf.reading"));
         const spines = await readShelf(file, (done, total) => setShelfStatus(t("scan.shelf.analysing", { done, total })));
-        for (const [index, spine] of spines.entries()) {
-          setShelfStatus(t("scan.shelf.matching", { done: index + 1, total: spines.length }));
-          const result = await batch.addDetected(spine, kindRef.current);
-          if (result === "added") totals.added += 1;
-          else if (result === "duplicate") totals.skipped += 1;
-          else totals.ignored += 1;
-        }
+        const waiting = [...spines];
+        let done = 0;
+        const worker = async () => {
+          for (let spine = waiting.shift(); spine; spine = waiting.shift()) {
+            totals[await batch.addDetected(spine, kindRef.current)] += 1;
+            done += 1;
+            setShelfStatus(t("scan.shelf.matching", { done, total: spines.length }));
+          }
+        };
+        setShelfStatus(t("scan.shelf.matching", { done, total: spines.length }));
+        await Promise.all(Array.from({ length: SHELF_SEARCHES }, worker));
       }
-      if (totals.added + totals.skipped === 0) {
+      if (totals.added + totals.choose + totals.unmatched + totals.duplicate === 0) {
         setMessage(t("scan.shelf.none"));
       } else {
         showToast({ message: t("scan.shelf.done", totals) });
@@ -176,6 +182,10 @@ export function BatchScanPage() {
     onMoveBack: batch.moveBack,
     onRelookup: batch.relookup,
     onRemove: handleRemove,
+    onChoose: (id: string, isbn: string) => {
+      setMessage(batch.chooseCandidate(id, isbn) ? "" : t("scan.shelf.alreadyInBatch"));
+    },
+    onSearchText: (id: string, text: string) => void batch.searchText(id, text),
   };
 
   const renderList = (variant: "main" | "rescan") => {

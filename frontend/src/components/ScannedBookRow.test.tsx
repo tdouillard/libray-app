@@ -1,0 +1,43 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ScannedBook } from "../hooks/useScanBatch";
+import { I18nProvider } from "../i18n/I18nContext";
+import { ScannedBookRow } from "./ScannedBookRow";
+
+const noop = () => {};
+const entry: ScannedBook = {
+  id: "1", isbn: "", kind: "BD", status: "choose", owned: false, confirmed: false, source: "shelf", title: "STRIKF", detected: "STRIKF",
+  candidates: [{ isbn: "9782800115948", title: "Strike", series: "Jeremiah", volume: 13, publisher: "Dupuis", year: 1988, french: true, score: 1 }],
+};
+
+function setup(book: ScannedBook) {
+  const onChoose = vi.fn();
+  const onSearchText = vi.fn();
+  render(
+    <I18nProvider>
+      <ul>
+        <ScannedBookRow
+          book={book} variant="main" onCycleKind={noop} onConfirm={noop} onRescan={noop} onMoveBack={noop} onRelookup={noop} onRemove={noop}
+          onChoose={onChoose} onSearchText={onSearchText}
+        />
+      </ul>
+    </I18nProvider>
+  );
+  return { onChoose, onSearchText };
+}
+
+describe("ScannedBookRow (shelf photo)", () => {
+  it("lists the possible books and reports the choice", async () => {
+    const { onChoose } = setup(entry);
+    await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike.*Dupuis · 1988/ }));
+    expect(onChoose).toHaveBeenCalledWith("1", "9782800115948");
+  });
+
+  it("searches again with the corrected text", async () => {
+    const { onSearchText } = setup({ ...entry, status: "notFound", candidates: [] });
+    const input = screen.getByRole("textbox");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Jeremiah Strike{Enter}");
+    expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
+  });
+});

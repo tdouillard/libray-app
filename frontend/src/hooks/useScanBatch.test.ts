@@ -8,6 +8,12 @@ vi.mock("../services/scanLogs", async (importOriginal) => ({
   logScanFailure: vi.fn(),
 }));
 
+const findMock = vi.fn();
+vi.mock("../services/shelfSearch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/shelfSearch")>()),
+  findCandidates: (spine: unknown) => findMock(spine),
+}));
+
 const ISBN_A = "9782344059487";
 const ISBN_B = "9780306406157";
 
@@ -131,5 +137,59 @@ describe("useScanBatch", () => {
       { id: "1", isbn: ISBN_A, kind: "Manga", status: "notFound", owned: false, confirmed: false },
     ]);
     expect(book).toMatchObject({ kind: "Manga", isbn: ISBN_A, status: "owned", title: `Unknown book (${ISBN_A})` });
+  });
+
+  describe("shelf photo entries", () => {
+    const candidate = (isbn: string) => ({ isbn, title: "Goetz", french: true, score: 1 });
+    const spine = { title: "GOETZ FANE GLENAT" };
+
+    it("looks up a sure match right away", async () => {
+      findMock.mockResolvedValue({ confidence: "sure", candidates: [candidate(ISBN_A)] });
+      const { result } = renderHook(() => useScanBatch([]));
+      await act(async () => expect(await result.current.addDetected(spine, "BD")).toBe("added"));
+      await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found", detected: spine.title }));
+    });
+
+    it("waits for the user to choose between editions before it can be saved", async () => {
+      findMock.mockResolvedValue({ confidence: "unsure", candidates: [candidate(ISBN_A), candidate(ISBN_B)] });
+      const { result } = renderHook(() => useScanBatch([]));
+      await act(async () => expect(await result.current.addDetected(spine, "BD")).toBe("choose"));
+      expect(isSavable(result.current.main[0])).toBe(false);
+      expect(lookupMock).not.toHaveBeenCalled();
+
+      act(() => expect(result.current.chooseCandidate(result.current.main[0].id, ISBN_B)).toBe(true));
+      await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, status: "found" }));
+      expect(isSavable(result.current.main[0])).toBe(true);
+    });
+
+    it("refuses a choice that is already in the batch", async () => {
+      findMock.mockResolvedValue({ confidence: "unsure", candidates: [candidate(ISBN_A)] });
+      const { result } = renderHook(() => useScanBatch([]));
+      act(() => void result.current.add(ISBN_A, "BD"));
+      await act(async () => void (await result.current.addDetected(spine, "BD")));
+      act(() => expect(result.current.chooseCandidate(result.current.main[0].id, ISBN_A)).toBe(false));
+      expect(result.current.main[0].status).toBe("choose");
+      await waitFor(() => expect(result.current.main[1].status).toBe("found"));
+    });
+
+    it("keeps unknown titles so the text can be corrected, and drops noise", async () => {
+      findMock.mockResolvedValue({ confidence: "none", candidates: [] });
+      const { result } = renderHook(() => useScanBatch([]));
+      await act(async () => expect(await result.current.addDetected({ title: "ew a wean" }, "BD")).toBe("ignored"));
+      await act(async () => expect(await result.current.addDetected(spine, "BD")).toBe("unmatched"));
+      expect(result.current.rescan).toHaveLength(1);
+
+      findMock.mockResolvedValue({ confidence: "sure", candidates: [candidate(ISBN_A)] });
+      await act(() => result.current.searchText(result.current.rescan[0].id, "Goetz Fane"));
+      expect(findMock).toHaveBeenLastCalledWith({ title: "Goetz Fane" });
+      expect(result.current.rescan[0]).toMatchObject({ status: "choose", title: "Goetz Fane" });
+    });
+
+    it("tells a catalogue failure from an unknown book", async () => {
+      findMock.mockRejectedValue(new Error("offline"));
+      const { result } = renderHook(() => useScanBatch([]));
+      await act(async () => expect(await result.current.addDetected(spine, "BD")).toBe("unmatched"));
+      expect(result.current.rescan[0].reason).toBe("error");
+    });
   });
 });
