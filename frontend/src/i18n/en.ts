@@ -114,6 +114,8 @@ const en = {
   "scan.shelf.analysing": "Reading spines {done}/{total}…",
   "scan.shelf.matching": "Identifying books {done}/{total}…",
   "scan.shelf.done": "{added} identified, {choose} to choose, {unmatched} not found, {duplicate} already in the batch, {ignored} unreadable.",
+  "scan.shelf.spine": "Photo of the spine",
+  "scan.shelf.unread": "The title could not be read. Type it, or scan the barcode.",
   "scan.shelf.choose": "Several books or editions fit. Pick yours:",
   "scan.shelf.searchText": "Text to search",
   "scan.shelf.search": "Search",

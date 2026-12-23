@@ -22,6 +22,8 @@ export interface DetectedSpine {
    * (to verify); other unmatched text is only listed when it looks like words.
    */
   reliable?: boolean;
+  /** The spine cut out of the photo (small JPEG data URL), so the user can check or type the title. */
+  image?: string;
 }
 
 /** A catalogue record, before it is compared with a spine. */
@@ -57,6 +59,8 @@ const MIN_SCORE = 0.55;
 const SURE_SCORE = 0.8;
 /** Lead over the second candidate: two editions of the same book are otherwise a coin toss. */
 const SURE_MARGIN = 0.08;
+/** "orow cuore" is not the book "Cuore": too much of the text is left over. */
+const MIN_EXPLAINED = 0.6;
 /** The BnF usually answers in 1 to 5 seconds, but now and then takes far longer. */
 const TIMEOUT_MS = 30000;
 
@@ -114,10 +118,16 @@ const volumesRead = (spine: DetectedSpine): number[] =>
 const hasOwnTitle = (record: CatalogueRecord) =>
   record.series !== undefined && keywords(record.series).join(" ") !== keywords(record.title).join(" ");
 
+const everythingIn = (record: CatalogueRecord) =>
+  tokensOf([record.title, record.series, record.author, record.publisher, record.extra].join(" "));
+const readWords = (spine: DetectedSpine) =>
+  tokensOf([spine.title, spine.author, spine.hint].filter(Boolean).join(" ")).filter((t) => !STOPWORDS.has(t) && !isVolumeNumber(t));
+/** Share of the text of the spine that the record accounts for. */
+const explained = (spine: DetectedSpine, record: CatalogueRecord) => coverage(readWords(spine), everythingIn(record));
+
 /** How well a record fits the spine, from 0 to about 1.2. */
 export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): number {
   const read = tokensOf([spine.title, spine.author, spine.hint].filter(Boolean).join(" "));
-  const words = read.filter((token) => !STOPWORDS.has(token) && !isVolumeNumber(token));
   const volumes = volumesRead(spine);
   const volumeMatches = record.volume !== undefined && volumes.includes(record.volume);
   /** The name of a series says little without the right number, and nothing with a wrong one. */
@@ -133,10 +143,10 @@ export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): numb
     name *= withoutVolume;
   }
 
-  const everything = tokensOf([record.title, record.series, record.author, record.publisher, record.extra].join(" "));
+  const everything = everythingIn(record);
   const publisherRead = keywords(record.publisher).some((word) => word.length >= 4 && read.some((other) => sameWord(word, other)));
 
-  let score = name * (0.6 + 0.4 * coverage(words, everything));
+  let score = name * (0.6 + 0.4 * explained(spine, record));
   if (volumeMatches) score += 0.1;
   if (publisherRead) score += 0.1;
   const printed = read.filter((token) => PUBLISHERS.has(token));
@@ -149,6 +159,17 @@ export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): numb
   if (record.french && read.some((token) => ENGLISH_WORDS.has(token) && !everything.includes(token))) score -= 0.3;
   if (spine.hint && coverage(tokensOf(spine.hint), everything) < 1) score *= 0.7;
   return score;
+}
+
+/** Something besides the title is on the spine too: many books are called "Natural History". */
+function isConfirmed(spine: DetectedSpine, record: CatalogueRecord): boolean {
+  const read = readWords(spine);
+  return (
+    (record.volume !== undefined && volumesRead(spine).includes(record.volume)) ||
+    (hasOwnTitle(record) && coverage(keywords(record.series), read) >= 0.5) ||
+    coverage(keywords(record.author), read) >= 0.4 ||
+    keywords(record.publisher).some((word) => word.length >= 4 && read.some((other) => sameWord(word, other)))
+  );
 }
 
 function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMatch {
@@ -165,7 +186,7 @@ function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMatch {
   const enoughText = tokensOf(spineLabel(spine)).filter((t) => !STOPWORDS.has(t)).length >= 2;
   // Without its number, any volume of a series could be the one on the shelf.
   const volumeKnown = first.volume === undefined || hasOwnTitle(first) || volumesRead(spine).includes(first.volume);
-  const sure = enoughText && volumeKnown && !first.needsCheck && first.score >= SURE_SCORE && (!second || first.score - second.score >= SURE_MARGIN);
+  const sure = enoughText && volumeKnown && isConfirmed(spine, first) && explained(spine, first) >= MIN_EXPLAINED && !first.needsCheck && first.score >= SURE_SCORE && (!second || first.score - second.score >= SURE_MARGIN);
   return { confidence: sure ? "sure" : "unsure", candidates };
 }
 
@@ -325,8 +346,10 @@ export async function findCandidates(spine: DetectedSpine, signal?: AbortSignal)
     // "Dragon Ball 12" also appears in hundreds of notes and summaries: look in the titles first.
     if (volume.length > 0 && (await search(() => searchBnf(`bib.title all "${[...words, ...volume].join(" ")}"`, 50, signal)))) return match;
     if (match.confidence === "none" && (await search(() => searchBnf(allWords([...words, ...volume]), 20, signal)))) return match;
-    if (words.length >= 3 && match.confidence === "none") {
-      if (await search(() => searchBnf(anyPair(words), 50, signal))) return match;
+    if (words.length >= 2 && match.confidence === "none") {
+      // Two words leave no pair to spare: either one, but in the title.
+      const cql = words.length >= 3 ? anyPair(words) : words.map((word) => `(bib.title all "${word}")`).join(" or ");
+      if (await search(() => searchBnf(cql, 50, signal))) return match;
     }
     // Several good French editions: asking another catalogue would only add noise to the choice.
     if ((match.candidates[0]?.score ?? 0) < SURE_SCORE) {

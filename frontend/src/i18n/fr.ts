@@ -114,6 +114,8 @@ const fr: Dictionary = {
   "scan.shelf.analysing": "Lecture des tranches {done}/{total}…",
   "scan.shelf.matching": "Identification des livres {done}/{total}…",
   "scan.shelf.done": "{added} identifié(s), {choose} à choisir, {unmatched} introuvable(s), {duplicate} déjà dans le lot, {ignored} illisible(s).",
+  "scan.shelf.spine": "Photo de la tranche",
+  "scan.shelf.unread": "Le titre n’a pas pu être lu. Saisissez-le ou scannez le code-barres.",
   "scan.shelf.choose": "Plusieurs livres ou éditions correspondent. Choisissez le vôtre :",
   "scan.shelf.searchText": "Texte à chercher",
   "scan.shelf.search": "Chercher",

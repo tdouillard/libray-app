@@ -56,7 +56,8 @@ export function ScannedBookRow({
       : "border-slate-100 bg-white";
 
   return (
-    <li className={`flex min-w-0 items-center gap-2 rounded-2xl border p-2 sm:gap-3 ${tone}`} data-testid="scanned-row">
+    <li className={`flex min-w-0 flex-wrap items-center gap-2 rounded-2xl border p-2 sm:gap-3 ${tone}`} data-testid="scanned-row">
+      {book.spineImage && <img src={book.spineImage} alt={t("scan.shelf.spine")} className="max-h-12 w-full rounded object-contain" />}
       {loading ? (
         <div className="h-[60px] w-[42px] shrink-0 animate-pulse rounded bg-slate-200" />
       ) : book.cover ? (
@@ -82,7 +83,7 @@ export function ScannedBookRow({
           )}
         </p>
         <p className="truncate text-xs text-slate-500">{book.author || (book.isbn ? `ISBN ${book.isbn}` : "")}</p>
-        {book.source === "shelf" && (
+        {book.source === "shelf" && book.detected && (
           <p className="truncate text-[11px] text-indigo-700" data-testid="scan-detected">
             📷 {t("scan.shelf.detected")}: “{book.detected}”
           </p>
@@ -93,58 +94,12 @@ export function ScannedBookRow({
               book.reason === "error"
                 ? "scan.hint.error"
                 : book.source === "shelf" && !book.isbn
-                  ? "scan.shelf.unmatched"
+                  ? book.detected || book.title
+                    ? "scan.shelf.unmatched"
+                    : "scan.shelf.unread"
                   : "scan.hint.not-found"
             )}
           </p>
-        )}
-        {choosing && (
-          <>
-            <p className="mt-0.5 text-xs text-amber-800">{t("scan.shelf.choose")}</p>
-            <ul className="mt-1 space-y-1">
-              {book.candidates?.map((candidate) => (
-                <li key={candidate.isbn}>
-                  <button
-                    type="button"
-                    onClick={() => onChoose(book.id, candidate.isbn)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:border-indigo-400"
-                  >
-                    <span className="block break-words font-semibold text-slate-900">
-                      {[
-                        candidate.series && candidate.series !== candidate.title ? candidate.series : "",
-                        candidate.volume ?? "",
-                        candidate.title,
-                      ]
-                        .filter((part) => part !== "")
-                        .join(" · ")}
-                    </span>
-                    <span className="block break-words text-slate-500">
-                      {[candidate.author, candidate.publisher, candidate.year, candidate.isbn].filter(Boolean).join(" · ")}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {(choosing || (notFound && book.source === "shelf" && !book.isbn)) && (
-          <form
-            className="mt-1 flex gap-1"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (text.trim()) onSearchText(book.id, text.trim());
-            }}
-          >
-            <input
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              aria-label={t("scan.shelf.searchText")}
-              className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-indigo-400"
-            />
-            <button type="submit" className="shrink-0 rounded-lg bg-slate-900 px-2 py-1.5 text-xs font-semibold text-white">
-              {t("scan.shelf.search")}
-            </button>
-          </form>
         )}
         {notFound && showDiagnostics && (
           <details className="mt-1 text-xs text-slate-600" data-testid="scan-diagnostics">
@@ -227,6 +182,56 @@ export function ScannedBookRow({
           ✕
         </button>
       </div>
+      {(choosing || (notFound && book.source === "shelf" && !book.isbn)) && (
+        <div className="w-full">
+          {choosing && (
+            <>
+              <p className="mt-0.5 text-xs text-amber-800">{t("scan.shelf.choose")}</p>
+              <ul className="mt-1 space-y-1">
+                {book.candidates?.map((candidate) => (
+                  <li key={candidate.isbn}>
+                    <button
+                      type="button"
+                      onClick={() => onChoose(book.id, candidate.isbn)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:border-indigo-400"
+                    >
+                      <span className="block break-words font-semibold text-slate-900">
+                        {[
+                          candidate.series && candidate.series !== candidate.title ? candidate.series : "",
+                          candidate.volume ?? "",
+                          candidate.title,
+                        ]
+                          .filter((part) => part !== "")
+                          .join(" · ")}
+                      </span>
+                      <span className="block break-words text-slate-500">
+                        {[candidate.author, candidate.publisher, candidate.year, candidate.isbn].filter(Boolean).join(" · ")}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <form
+            className="mt-1 flex gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (text.trim()) onSearchText(book.id, text.trim());
+            }}
+          >
+            <input
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              aria-label={t("scan.shelf.searchText")}
+              className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-indigo-400"
+            />
+            <button type="submit" className="shrink-0 rounded-lg bg-slate-900 px-2 py-1.5 text-xs font-semibold text-white">
+              {t("scan.shelf.search")}
+            </button>
+          </form>
+        </div>
+      )}
     </li>
   );
 }

@@ -104,6 +104,18 @@ describe("findCandidates", () => {
     expect(match.candidates).toHaveLength(2);
   });
 
+  it("is not sure of a title without its author, series, volume or publisher", async () => {
+    const fields = (author: string): Fields => [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Histoire naturelle" }], ["700", { a: author }]];
+    stubCatalogues({ bnf: bnfXml(fields("Buffon")) });
+    expect((await findCandidates({ title: "HISTOIRE NATURELLE" })).confidence).toBe("unsure");
+    expect((await findCandidates({ title: "BUFFON HISTOIRE NATURELLE" })).confidence).toBe("sure");
+  });
+
+  it("is not sure when much of the text has nothing to do with the book", async () => {
+    stubCatalogues({ bnf: bnfXml([["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Cuore" }]]) });
+    expect((await findCandidates({ title: "orow cuore" })).confidence).toBe("unsure");
+  });
+
   it("is not sure of a volume whose number was not read", async () => {
     stubCatalogues({ bnf: bnfXml([["010", { a: "9782344073025" }], ["200", { a: "Zheng Shi", h: "2" }], ["700", { a: "Delitte" }]]) });
     expect((await findCandidates({ title: "ZHENG SHI DELITTE" })).confidence).toBe("unsure");

@@ -40,6 +40,8 @@ export interface ScannedBook {
   source?: "shelf";
   /** The text read on the spine (shelf photos), kept so the user can check the match. */
   detected?: string;
+  /** Photo of the spine (small JPEG data URL). */
+  spineImage?: string;
   /** Possible books for the text of the spine, best first (only when status is "choose"). */
   candidates?: Candidate[];
 }
@@ -65,7 +67,7 @@ function loadState(): BatchState {
 }
 
 /** A scanned entry can be saved once its book is known (or given up on) and it is not already in the library. */
-export const isSavable = (b: ScannedBook) => !b.owned && b.status !== "loading" && b.status !== "choose";
+export const isSavable = (b: ScannedBook) => !b.owned && b.status !== "loading" && b.status !== "choose" && Boolean(b.isbn || b.title);
 
 export function toBooks(items: ScannedBook[]): Book[] {
   return items.map((item) => ({
@@ -215,13 +217,15 @@ export function useScanBatch(libraryIsbns: string[]) {
   const addDetected = useCallback(
     async (spine: DetectedSpine, kind: BookKind): Promise<DetectedResult> => {
       const detected = spineLabel(spine);
+      const spineImage = spine.image;
       const isKnown = () =>
+        detected !== "" &&
         [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.source === "shelf" && b.detected === detected);
       if (isKnown()) return "duplicate";
 
       const match = await findCandidates(spine).catch(() => null);
       if (match?.confidence === "sure") {
-        return add(match.candidates[0].isbn, kind, { source: "shelf", detected }) === "added" ? "added" : "duplicate";
+        return add(match.candidates[0].isbn, kind, { source: "shelf", detected, spineImage }) === "added" ? "added" : "duplicate";
       }
       if (isKnown()) return "duplicate";
       const candidates = match?.candidates ?? [];
@@ -239,6 +243,7 @@ export function useScanBatch(libraryIsbns: string[]) {
         author: spine.author,
         source: "shelf",
         detected,
+        spineImage,
         candidates,
       };
       const { main, rescan } = stateRef.current;

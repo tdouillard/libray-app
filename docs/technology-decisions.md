@@ -47,6 +47,14 @@ This document outlines the major technology choices for the libray-app project a
 - Only checksum-valid ISBNs (978/979) are accepted; other barcodes are ignored
 - Fallbacks: photo upload and manual ISBN entry
 
+**Shelf photo scanning** (`frontend/src/services/shelfReader.ts`, `spineDetection.ts`, `spineReading.ts`)
+- Edges between books are found on a small copy of the photo, so the photo stays fast to process
+- Every spine is cut out, straightened and read several times, in both directions, with Tesseract.js
+- The photo never leaves the device: only the text read on each spine is sent to the catalogues
+- The text is matched on the BnF first, then Open Library
+- When several books or editions fit, the user picks one: ties are never decided by the app
+- A spine that cannot be read keeps its photo, so the user can type the title
+
 **Book metadata lookup** (`frontend/src/services/bookLookup.ts`, all CORS-enabled, queried in parallel and merged)
 - Open Library
 - BnF SRU catalogue: authoritative for French BD / manga that Open Library often lacks

@@ -191,5 +191,25 @@ describe("useScanBatch", () => {
       await act(async () => expect(await result.current.addDetected(spine, "BD")).toBe("unmatched"));
       expect(result.current.rescan[0].reason).toBe("error");
     });
+
+    it("keeps an unread spine with its photo, to be typed in, and it cannot be saved yet", async () => {
+      findMock.mockResolvedValue({ confidence: "none", candidates: [] });
+      const { result } = renderHook(() => useScanBatch([]));
+      await act(async () =>
+        expect(await result.current.addDetected({ title: "", reliable: true, image: "data:image/jpeg;base64,AA" }, "BD")).toBe("unmatched")
+      );
+      expect(result.current.rescan).toHaveLength(1);
+      expect(result.current.rescan[0]).toMatchObject({ status: "notFound", spineImage: "data:image/jpeg;base64,AA" });
+      expect(isSavable(result.current.rescan[0])).toBe(false);
+    });
+
+    it("keeps every unread spine instead of taking them for duplicates", async () => {
+      findMock.mockResolvedValue({ confidence: "none", candidates: [] });
+      const { result } = renderHook(() => useScanBatch([]));
+      const unread = { title: "", reliable: true };
+      await act(async () => expect(await result.current.addDetected(unread, "BD")).toBe("unmatched"));
+      await act(async () => expect(await result.current.addDetected(unread, "BD")).toBe("unmatched"));
+      expect(result.current.rescan).toHaveLength(2);
+    });
   });
 });

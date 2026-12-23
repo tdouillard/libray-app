@@ -114,6 +114,8 @@ const de: Dictionary = {
   "scan.shelf.analysing": "Buchrücken werden gelesen {done}/{total}…",
   "scan.shelf.matching": "Bücher werden erkannt {done}/{total}…",
   "scan.shelf.done": "{added} erkannt, {choose} zur Auswahl, {unmatched} nicht gefunden, {duplicate} bereits im Stapel, {ignored} unlesbar.",
+  "scan.shelf.spine": "Foto des Buchrückens",
+  "scan.shelf.unread": "Der Titel konnte nicht gelesen werden. Geben Sie ihn ein oder scannen Sie den Barcode.",
   "scan.shelf.choose": "Mehrere Bücher oder Ausgaben passen. Wählen Sie Ihres:",
   "scan.shelf.searchText": "Suchtext",
   "scan.shelf.search": "Suchen",

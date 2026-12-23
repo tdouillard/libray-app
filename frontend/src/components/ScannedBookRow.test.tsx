@@ -40,4 +40,20 @@ describe("ScannedBookRow (shelf photo)", () => {
     await userEvent.type(input, "Jeremiah Strike{Enter}");
     expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
   });
+
+  it("shows the photo of the spine", () => {
+    setup({ ...entry, spineImage: "data:image/jpeg;base64,AA" });
+    expect(screen.getByRole("img", { name: "Photo of the spine" })).toHaveAttribute("src", "data:image/jpeg;base64,AA");
+  });
+
+  it("says the title could not be read, and takes the typed title", async () => {
+    const { onSearchText } = setup({
+      ...entry, status: "notFound", isbn: "", detected: "", title: "", candidates: [], source: "shelf",
+      spineImage: "data:image/jpeg;base64,AA",
+    });
+    expect(screen.getByTestId("scan-hint")).toHaveTextContent("The title could not be read. Type it, or scan the barcode.");
+    const input = screen.getByRole("textbox", { name: "Text to search" });
+    await userEvent.type(input, "Jeremiah Strike{Enter}");
+    expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
+  });
 });
