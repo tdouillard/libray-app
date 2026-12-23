@@ -3,13 +3,14 @@ import { lookupBookReport } from "../services/bookLookup";
 import type { ProviderTrace } from "../services/bookLookup";
 import { failureReason, logScanFailure, type ScanFailureReason } from "../services/scanLogs";
 import { normalizeIsbn } from "../services/isbn";
-import { findIsbnByText, spineLabel, type DetectedSpine } from "../services/shelfSearch";
+import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type DetectedSpine } from "../services/shelfSearch";
 import type { Book, BookKind } from "../types";
 
 const STORAGE_KEY = "libray.scanBatch";
 const MAX_LOOKUPS_IN_FLIGHT = 3;
 
-export type ScanStatus = "loading" | "found" | "notFound";
+/** "choose": a shelf photo entry with several possible books, waiting for the user to pick one. */
+export type ScanStatus = "loading" | "found" | "notFound" | "choose";
 
 export interface ScannedBook {
   id: string;
@@ -39,6 +40,8 @@ export interface ScannedBook {
   source?: "shelf";
   /** The text read on the spine (shelf photos), kept so the user can check the match. */
   detected?: string;
+  /** Possible books for the text of the spine, best first (only when status is "choose"). */
+  candidates?: Candidate[];
 }
 
 interface BatchState {
@@ -47,6 +50,7 @@ interface BatchState {
 }
 
 export type AddResult = "added" | "duplicate" | "invalid";
+export type DetectedResult = "added" | "duplicate" | "choose" | "unmatched" | "ignored";
 
 function loadState(): BatchState {
   try {
@@ -60,8 +64,8 @@ function loadState(): BatchState {
   }
 }
 
-/** A scanned entry can be saved once its lookup is over and it is not already in the library. */
-export const isSavable = (b: ScannedBook) => !b.owned && b.status !== "loading";
+/** A scanned entry can be saved once its book is known (or given up on) and it is not already in the library. */
+export const isSavable = (b: ScannedBook) => !b.owned && b.status !== "loading" && b.status !== "choose";
 
 export function toBooks(items: ScannedBook[]): Book[] {
   return items.map((item) => ({
@@ -126,12 +130,6 @@ export function useScanBatch(libraryIsbns: string[]) {
       const id = queueRef.current.shift()!;
       const entry = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id);
       if (!entry) continue; // removed while waiting
-
-      if (!entry.isbn) {
-        // Shelf entry that no catalogue matched: there is no ISBN to look up again.
-        patch(id, { status: "notFound", reason: "not-found" });
-        continue;
-      }
 
       inFlightRef.current += 1;
       lookupBookReport(entry.isbn, { kind: entry.kind })
@@ -211,36 +209,73 @@ export function useScanBatch(libraryIsbns: string[]) {
   );
 
   /**
-   * Adds a spine read from a shelf photo. The text is turned into an ISBN (then the normal lookup fills in
-   * the rest). Without a match, a spine the reader trusts goes to the rescan list as "to verify"; raw
-   * unreliable text is dropped. A failing catalogue throws, so the caller can tell "unknown" from "offline".
+   * Adds a spine read from a shelf photo. A sure match goes through the normal ISBN lookup; otherwise the entry
+   * waits for the user, with the possible books or with the text to correct. Text that is not words is dropped.
    */
   const addDetected = useCallback(
-    async (spine: DetectedSpine, kind: BookKind): Promise<AddResult | "unmatched"> => {
+    async (spine: DetectedSpine, kind: BookKind): Promise<DetectedResult> => {
       const detected = spineLabel(spine);
-      const match = await findIsbnByText(spine);
-      if (match) return add(match.isbn, kind, { source: "shelf", detected });
-      if (!spine.reliable) return "unmatched";
+      const isKnown = () =>
+        [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.source === "shelf" && b.detected === detected);
+      if (isKnown()) return "duplicate";
 
-      const { main, rescan } = stateRef.current;
-      if ([...main, ...rescan].some((b) => b.source === "shelf" && b.detected === detected)) return "duplicate";
+      const match = await findCandidates(spine).catch(() => null);
+      if (match?.confidence === "sure") {
+        return add(match.candidates[0].isbn, kind, { source: "shelf", detected }) === "added" ? "added" : "duplicate";
+      }
+      if (isKnown()) return "duplicate";
+      const candidates = match?.candidates ?? [];
+      if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
+
       const entry: ScannedBook = {
         id: crypto.randomUUID(),
         isbn: "",
         kind,
-        status: "notFound",
-        reason: "not-found",
+        status: candidates.length > 0 ? "choose" : "notFound",
+        reason: candidates.length > 0 ? undefined : match ? "not-found" : "error",
         owned: false,
         confirmed: false,
         title: detected,
         author: spine.author,
         source: "shelf",
         detected,
+        candidates,
       };
+      const { main, rescan } = stateRef.current;
+      if (candidates.length > 0) {
+        commit({ main: [entry, ...main], rescan });
+        return "choose";
+      }
       commit({ main, rescan: [entry, ...rescan] });
-      return "added";
+      return "unmatched";
     },
     [add, commit]
+  );
+
+  /** Gives a shelf entry its ISBN. Returns false (and changes nothing) when that book is already in the batch. */
+  const chooseCandidate = useCallback(
+    (id: string, isbn: string): boolean => {
+      if ([...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id !== id && b.isbn === isbn)) return false;
+      patch(id, { isbn, status: "loading", candidates: undefined, reason: undefined });
+      enqueue(id);
+      return true;
+    },
+    [patch, enqueue]
+  );
+
+  /** Searches again with a text corrected by the user, who then always picks the book. */
+  const searchText = useCallback(
+    async (id: string, text: string) => {
+      patch(id, { status: "loading", title: text });
+      const match = await findCandidates({ title: text }).catch(() => null);
+      const candidates = match?.candidates ?? [];
+      patch(id, {
+        status: candidates.length > 0 ? "choose" : "notFound",
+        reason: candidates.length > 0 ? undefined : match ? "not-found" : "error",
+        candidates,
+      });
+    },
+    [patch]
   );
 
   const setKind = useCallback((id: string, kind: BookKind) => patch(id, { kind }), [patch]);
@@ -305,10 +340,15 @@ export function useScanBatch(libraryIsbns: string[]) {
 
   const relookup = useCallback(
     (id: string) => {
+      const entry = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id);
+      if (entry && !entry.isbn) {
+        void searchText(id, entry.title ?? entry.detected ?? "");
+        return;
+      }
       patch(id, { status: "loading" });
       enqueue(id);
     },
-    [patch, enqueue]
+    [patch, enqueue, searchText]
   );
 
   /** Drops entries by id (used after they were saved to the library). */
@@ -329,6 +369,8 @@ export function useScanBatch(libraryIsbns: string[]) {
     rescan: withOwned(stateRef.current.rescan),
     add,
     addDetected,
+    chooseCandidate,
+    searchText,
     setKind,
     setAllKinds,
     toggleConfirmed,
