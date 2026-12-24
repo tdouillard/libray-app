@@ -7,6 +7,11 @@ export const MAX_OVERLAP = 0.35;
 /** Grey border added around the photo, as a share of its longest side: spines running edge to edge are cut wrongly without it. */
 const BORDER = 0.1;
 const CHANNELS = 6;
+/** Least score of a cell. Low: what counts is how many cells agree on a box. */
+const MIN_SCORE = 0.15;
+/** Least agreement of the cells inside a box, and share of a box that better boxes may cover together. */
+const MIN_SUPPORT = 0.3;
+const MAX_COVERED = 0.5;
 
 /** Rotated box: centre x, centre y, width, height, angle in radians. */
 export type Box = [number, number, number, number, number];
@@ -126,12 +131,15 @@ const SETTLE_ROUNDS = 2;
 
 /**
  * Every cell of a spine gives its own box. Each knows best what is near it, so they are combined: the middle line is
- * fitted through all of them, and each end is taken mostly from the cells close to it. `cells` are the cell centres.
+ * fitted through all of them, and each end is taken mostly from the cells close to it. `cells` are the cell centres,
+ * `step` apart. `support` tells how well the cells inside the box agree with it (0 to about 1): a box that lies across
+ * several books has little.
  */
-export function settle(boxes: Box[], scores: number[], cells: Point[], kept: number[]): Box[] {
+export function settle(boxes: Box[], scores: number[], cells: Point[], kept: number[], step: number): { box: Box; support: number }[] {
   const long = boxes.map(lengthwise);
   return kept.map((index) => {
     let [cx, cy, w, h, angle] = long[index];
+    let agreeing = 0;
     for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
       const c = Math.cos(angle);
       const s = Math.sin(angle);
@@ -150,6 +158,7 @@ export function settle(boxes: Box[], scores: number[], cells: Point[], kept: num
         if (Math.abs(c2 * s - s2 * c) < 0.2 && Math.abs(across) < 0.3 * h && ratio > 0.6 && ratio < 1.6 && Math.abs(along) < 0.75 * w)
           rows.push({ along, across, thick: h2, low: along - t - w2 / 2, high: along - t + w2 / 2, weight: scores[i] });
       });
+      agreeing = rows.reduce((sum, row) => sum + row.weight, 0);
       if (rows.length < 3) break;
       const mean = (value: (row: (typeof rows)[number]) => number, weight = (row: (typeof rows)[number]) => row.weight) => {
         let sum = 0;
@@ -165,8 +174,12 @@ export function settle(boxes: Box[], scores: number[], cells: Point[], kept: num
       const spread = mean((r) => (r.along - mu) ** 2);
       // Cells bunched together say nothing about the direction.
       const slope = spread > (h * h) / 4 ? mean((r) => (r.along - mu) * (r.across - mv)) / spread : 0;
-      const low = mean((r) => r.low, (r) => r.weight / (r.along - r.low + h) ** 2);
-      const high = mean((r) => r.high, (r) => r.weight / (r.high - r.along + h) ** 2);
+      // Only the cells of the outer quarter speak for an end: the others may see a part of the book.
+      const first = Math.min(...rows.map((r) => r.along));
+      const last = Math.max(...rows.map((r) => r.along));
+      const quarter = (last - first) / 4;
+      const low = mean((r) => r.low, (r) => (r.along <= first + quarter ? r.weight / (r.along - r.low + h) ** 2 : 0));
+      const high = mean((r) => r.high, (r) => (r.along >= last - quarter ? r.weight / (r.high - r.along + h) ** 2 : 0));
       const thick = mean((r) => r.thick);
       const mid = (low + high) / 2;
       const side = mv + slope * (mid - mu);
@@ -176,8 +189,27 @@ export function settle(boxes: Box[], scores: number[], cells: Point[], kept: num
       h = thick;
       angle += Math.atan(slope);
     }
-    return [cx, cy, w, h, angle];
+    // The network answers in the middle of the spine only (see targets() in ml/train_detector.py).
+    const expected = (0.76 * w * Math.max(0.54 * h, step)) / step ** 2;
+    return { box: [cx, cy, w, h, angle], support: agreeing / Math.max(expected, 1) };
   });
+}
+
+/** Best supported boxes first. A box must not repeat a better one, nor lie across several of them. */
+export function bestSupported(boxes: Box[], support: number[]): number[] {
+  const order = support.map((_, i) => i).sort((i, j) => support[j] - support[i]);
+  const kept: number[] = [];
+  for (const i of order) {
+    const area = boxes[i][2] * boxes[i][3];
+    let covered = 0;
+    const repeats = kept.some((j) => {
+      const share = overlap(boxes[i], boxes[j]);
+      covered += (share * Math.min(area, boxes[j][2] * boxes[j][3])) / area;
+      return share >= MAX_OVERLAP;
+    });
+    if (!repeats && covered < MAX_COVERED) kept.push(i);
+  }
+  return kept;
 }
 
 /** Planar RGB in [0, 1]: [1, 3, SIZE, SIZE]. */
@@ -190,7 +222,7 @@ function toTensorData(pixels: Pixels): Float32Array {
   return data;
 }
 
-export async function detectSpines(photo: Picture, run: RunModel, minScore = 0.25): Promise<SpineBox[]> {
+export async function detectSpines(photo: Picture, run: RunModel, minScore = MIN_SCORE): Promise<SpineBox[]> {
   // The grey border and the letterbox (fit to the square, centred) become one matrix: photo pixels to the square.
   const border = pyRound(Math.max(photo.width, photo.height) * BORDER);
   const boxWidth = photo.width + 2 * border;
@@ -222,13 +254,17 @@ export async function detectSpines(photo: Picture, run: RunModel, minScore = 0.2
   }
 
   const kept = suppress(boxes, scores);
-  const settled = settle(boxes, scores, cells, kept);
-  const joined = joinPieces(settled, settled.map((_, k) => k));
+  const settled = settle(boxes, scores, cells, kept, step).filter(({ support }) => support >= MIN_SUPPORT);
+  const support = settled.map((spine) => spine.support);
+  const joined = joinPieces(
+    settled.map(({ box }) => box),
+    settled.map((_, k) => k)
+  );
   // Two pieces of one spine are both stretched over it: keep it once.
-  const once = suppress(joined, kept.map((index) => scores[index]));
+  const once = bestSupported(joined, support);
   const spines = once.map((k) => {
     const quad = corners(joined[k]).map(([x, y]): Point => [(x - left) / r - border, (y - top) / r - border]);
-    return { quad: quad as Quad, score: scores[kept[k]] };
+    return { quad: quad as Quad, score: support[k] };
   });
   const meanX = (quad: Quad) => (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) / 4;
   return spines.sort((a, b) => meanX(a.quad) - meanX(b.quad));

@@ -2,7 +2,7 @@
 
 DETECTOR=stairscutter uses StairsCutter instead: AGPL-3.0, only here to compare, never shipped.
 
-detect(image_bgr, conf=0.25) -> [{"quad": 4x2 float array (photo pixels), "score": float}], left to right.
+detect(image_bgr) -> [{"quad": 4x2 float array (photo pixels), "score": float}], left to right.
 CLI: python detect.py photo.jpg out.jpg   (draws the quads on a copy of the photo)
 """
 import math
@@ -21,6 +21,10 @@ else:
     MODEL, SIZE = os.path.join(HERE, "models/own/detector.onnx"), 1024
 # Boxes that share this much of the smaller one are the same spine found twice (rule and value of the model's author).
 MAX_OVERLAP = 0.35
+# Share of a box that better boxes may cover together, and least agreement of the cells inside it (own network).
+MAX_COVERED = 0.5
+MIN_SUPPORT = 0.3
+MIN_SCORE = 0.15 if OWN else 0.25
 
 # Grey border added around the photo, as a share of its longest side: books that run from edge to edge are cut wrongly without it.
 BORDER = 0.1
@@ -80,10 +84,11 @@ def _nms(boxes, scores):
     return kept
 
 
-def _settle(boxes, scores, cells, kept):
+def _settle(boxes, scores, cells, kept, step):
     # Every cell of a spine gives its own box. Each knows best what is near it, so they are combined: the middle line is
-    # fitted through all of them, and each end is taken mostly from the cells close to it.
-    settled = []
+    # fitted through all of them, and each end is taken mostly from the cells close to it. Also returns how well the
+    # cells inside each box agree with it (0 to about 1): a box across several books has little support.
+    settled, support = [], []
     for i in kept:
         cx, cy, w, h, angle = boxes[i]
         if w < h:
@@ -110,14 +115,31 @@ def _settle(boxes, scores, cells, kept):
             mu, mv = (weight * u).sum() / total, (weight * v).sum() / total
             spread = (weight * (u - mu) ** 2).sum()
             slope = (weight * (u - mu) * (v - mv)).sum() / spread if spread > total * h * h / 4 else 0.0
-            near_low, near_high = weight / (u - low + h) ** 2, weight / (high - u + h) ** 2
+            # Only the cells of the outer quarter speak for an end: the others may see a part of the book.
+            quarter = 0.25 * (u.max() - u.min())
+            near_low = (u <= u.min() + quarter) * weight / (u - low + h) ** 2
+            near_high = (u >= u.max() - quarter) * weight / (high - u + h) ** 2
             a, b = (near_low * low).sum() / near_low.sum(), (near_high * high).sum() / near_high.sum()
             mid = (a + b) / 2
             side = mv + slope * (mid - mu)
             cx, cy = cx + mid * c - side * s, cy + mid * s + side * c
             w, h, angle = (b - a) * math.hypot(1, slope), (weight * thick).sum() / total, angle + math.atan(slope)
         settled.append((cx, cy, w, h, angle))
-    return settled
+        # The network answers in the middle of the spine only (see targets() in train_detector.py).
+        expected = 0.76 * w * max(0.54 * h, step) / step ** 2
+        support.append(sum(row[5] for row in rows) / max(expected, 1))
+    return settled, support
+
+
+def _best(boxes, support):
+    # Best supported first. A box must not repeat a better one, nor lie across several of them.
+    kept = []
+    for i in np.argsort(-np.asarray(support), kind="stable"):
+        area = boxes[i][2] * boxes[i][3]
+        shares = [(_overlap(boxes[i], boxes[j]), min(area, boxes[j][2] * boxes[j][3]) / area) for j in kept]
+        if all(o < MAX_OVERLAP for o, _ in shares) and sum(o * k for o, k in shares) < MAX_COVERED:
+            kept.append(i)
+    return kept
 
 
 def _join_pieces(boxes, kept):
@@ -142,7 +164,7 @@ def _join_pieces(boxes, kept):
     return joined
 
 
-def detect(image_bgr, conf=0.25):
+def detect(image_bgr, conf=MIN_SCORE):
     session = _load()
     border = round(max(image_bgr.shape[:2]) * BORDER)
     image_bgr = cv2.copyMakeBorder(image_bgr, border, border, border, border, cv2.BORDER_CONSTANT, value=(114, 114, 114))
@@ -161,11 +183,13 @@ def detect(image_bgr, conf=0.25):
     results = []
     kept = _nms(boxes, scores)
     if OWN:
-        boxes = np.array(_settle(boxes, scores, cells, kept)).reshape(-1, 5)
-        scores, kept = scores[kept], list(range(len(kept)))
+        settled, support = _settle(boxes, scores, cells, kept, SIZE / side)
+        solid = [k for k, value in enumerate(support) if value >= MIN_SUPPORT]
+        boxes, scores = np.array(settled).reshape(-1, 5)[solid], np.array(support)[solid]
+        kept = list(range(len(solid)))
     found = _join_pieces(boxes, kept)
     # Two pieces of one spine are both stretched over it: keep it once.
-    for k in _nms(found, scores[kept]):
+    for k in _best(found, scores[kept]) if OWN else _nms(found, scores[kept]):
         i, box = kept[k], found[k]
         quad = _corners(*box).astype(np.float64)
         # Undo the letterbox: photo pixels = (square pixels - padding) / scale.

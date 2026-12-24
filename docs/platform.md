@@ -39,7 +39,7 @@ All tables are in schema `library`, owned by the signed-in user and protected by
 
 ## Reading shelf photos with Claude
 
-By default a shelf photo is read on the device (Tesseract.js). Claude can read it instead, which is more accurate for spines. Claude is optional and off until the user turns it on in the settings.
+By default a shelf photo is read on the device (neural networks, or Tesseract.js when they cannot run). Claude can read it instead, which is more accurate for spines. Claude is optional and off until the user turns it on in the settings.
 
 **What leaves the device.** Only the photo, as a JPEG copy that the app makes, resized to fit Claude's image limits. The title and the other spine text come back from Claude. Nothing else is sent.
 

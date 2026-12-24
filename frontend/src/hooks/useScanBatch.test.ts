@@ -169,6 +169,26 @@ describe("useScanBatch", () => {
       await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found", detected: spine.title }));
     });
 
+    it("keeps the series of the matched volume for the row, never in the library book", async () => {
+      const { result } = renderHook(() => useScanBatch([]));
+      const zheng = { isbn: ISBN_A, title: "La rivière des perles", series: "Zheng Shi", volume: 1, french: true, score: 1 };
+      act(() => {
+        result.current.addDetected({ title: "ZHENG SHI La Riviere des Perles" }, "BD", { confidence: "sure", candidates: [zheng] });
+      });
+      await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, series: "Zheng Shi", status: "found" }));
+      expect(toBooks(result.current.main)[0]).not.toHaveProperty("series");
+    });
+
+    it("takes the series of the edition the user chooses", async () => {
+      const { result } = renderHook(() => useScanBatch([]));
+      act(() => {
+        result.current.addDetected(spine, "BD", { confidence: "unsure", candidates: [{ ...candidate(ISBN_A), series: "Jeremiah" }, candidate(ISBN_B)] });
+      });
+      act(() => void result.current.chooseCandidate(result.current.main[0].id, ISBN_A));
+      expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, series: "Jeremiah" });
+      await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+    });
+
     it("waits for the user to choose between editions before it can be saved", async () => {
       const { result } = renderHook(() => useScanBatch([]));
       act(() => {

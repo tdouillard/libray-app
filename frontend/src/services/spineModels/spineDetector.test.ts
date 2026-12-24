@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { convexIntersectionArea, corners, detectSpines, joinPieces, overlap, pyRound, settle, suppress, type Box } from "./spineDetector";
+import { bestSupported, convexIntersectionArea, corners, detectSpines, joinPieces, overlap, pyRound, settle, suppress, type Box } from "./spineDetector";
 import type { Matrix, Picture, Point, RunModel } from "./types";
 
 const SIZE = 1024;
+/** Cells of the network: one answer every 8 pixels. */
+const STEP = 8;
+const GRID = SIZE / STEP;
 
 /** Overlap of random box pairs from detect._overlap (ml/detect.py), made by a throwaway script on the same boxes. */
 const PYTHON_OVERLAPS: [Box, Box, number][] = [
@@ -52,7 +55,7 @@ function scene(width: number, height: number, spines: FakeSpine[]) {
       throw new Error("not used");
     },
   };
-  const anchors = spines.length + 1;
+  const anchors = GRID * GRID;
   const run: RunModel = async (input) => {
     expect(input.dims).toEqual([1, 3, SIZE, SIZE]);
     // Planar: the red plane is all 1, the green plane 51 / 255, the blue plane 0.
@@ -60,21 +63,22 @@ function scene(width: number, height: number, spines: FakeSpine[]) {
     expect(input.data[SIZE * SIZE]).toBeCloseTo(51 / 255, 6);
     expect(input.data[2 * SIZE * SIZE]).toBe(0);
 
-    // Channel-major output. Anchor 0 is weak noise, so a wrong index would read the wrong box.
+    // Channel-major output: like the network, the cells in the middle of a spine answer with its box.
     const data = new Float32Array(6 * anchors);
-    const put = (i: number, values: number[]) => values.forEach((v, c) => (data[c * anchors + i] = v));
-    put(0, [640, 640, 10, 10, 0.01, 0]);
-    spines.forEach((spine, k) => {
-      const [px, py] = spine.at;
-      put(k + 1, [
-        matrix[0] * px + matrix[4],
-        matrix[3] * py + matrix[5],
-        spine.width * matrix[0],
-        spine.height * matrix[0],
-        spine.score,
-        spine.angle ?? 0,
-      ]);
-    });
+    for (const spine of spines) {
+      const cx = matrix[0] * spine.at[0] + matrix[4];
+      const cy = matrix[3] * spine.at[1] + matrix[5];
+      const [w, h, angle] = [spine.width * matrix[0], spine.height * matrix[0], spine.angle ?? 0];
+      for (let i = 0; i < anchors; i += 1) {
+        const dx = ((i % GRID) + 0.5) * STEP - cx;
+        const dy = (Math.floor(i / GRID) + 0.5) * STEP - cy;
+        const along = dx * Math.cos(angle) + dy * Math.sin(angle);
+        const across = -dx * Math.sin(angle) + dy * Math.cos(angle);
+        const [length, thickness, x, y] = w >= h ? [w, h, along, across] : [h, w, across, along];
+        if (Math.abs(x) > 0.38 * length || Math.abs(y) > Math.max(0.27 * thickness, 0.55 * STEP)) continue;
+        [cx, cy, w, h, spine.score, angle].forEach((v, c) => (data[c * anchors + i] = v));
+      }
+    }
     return { data, dims: [1, 6, anchors] };
   };
   return { photo, run };
@@ -174,7 +178,7 @@ describe("detectSpines", () => {
     expect(right.maxX).toBeCloseTo(740, 4);
     expect(right.minY).toBeCloseTo(235, 4);
     expect(right.maxY).toBeCloseTo(265, 4);
-    expect(found[0].score).toBeCloseTo(0.8, 6);
+    expect(found[0].score).toBeGreaterThan(0.6);
   });
 
   it("maps a tall spine back on a portrait photo", async () => {
@@ -200,11 +204,11 @@ describe("detectSpines", () => {
   });
 
   it("drops scores under minScore", async () => {
-    const make = () => scene(500, 500, [{ at: [250, 250], width: 40, height: 100, score: 0.2 }]);
+    const make = () => scene(500, 500, [{ at: [250, 250], width: 40, height: 100, score: 0.5 }]);
     const strict = make();
-    expect(await detectSpines(strict.photo, strict.run)).toEqual([]);
+    expect(await detectSpines(strict.photo, strict.run, 0.6)).toEqual([]);
     const loose = make();
-    expect(await detectSpines(loose.photo, loose.run, 0.1)).toHaveLength(1);
+    expect(await detectSpines(loose.photo, loose.run)).toHaveLength(1);
   });
 });
 
@@ -221,7 +225,8 @@ describe("settle", () => {
       cells.push([x, 100]);
       boxes.push([x + middle * Math.cos(tilt), 100 + middle * Math.sin(tilt), high - low, 20, tilt]);
     }
-    const [[cx, cy, w, h, angle]] = settle(boxes, boxes.map(() => 0.5), cells, [6]);
+    const [{ box: [cx, cy, w, h, angle], support }] = settle(boxes, boxes.map(() => 0.5), cells, [6], 40);
+    expect(support).toBeGreaterThan(0.4);
     expect(cx).toBeCloseTo(400, -1);
     expect(cy).toBeCloseTo(100, 0);
     expect(w).toBeGreaterThan(540);
@@ -231,6 +236,14 @@ describe("settle", () => {
 
   it("keeps a box that no other cell confirms", () => {
     const box: Box = [50, 50, 40, 10, 0];
-    expect(settle([box], [0.9], [[50, 50]], [0])).toEqual([box]);
+    expect(settle([box], [0.9], [[50, 50]], [0], 8)[0].box).toEqual(box);
+  });
+});
+
+describe("bestSupported", () => {
+  it("drops a box lying across several better ones", () => {
+    const books = [0, 1, 2, 3].map((k): Box => [100, 20 + 40 * k, 200, 40, 0]);
+    const across: Box = [100, 80, 200, 40, Math.PI / 4];
+    expect(bestSupported([across, ...books], [0.3, 0.8, 0.7, 0.9, 0.6]).sort()).toEqual([1, 2, 3, 4]);
   });
 });

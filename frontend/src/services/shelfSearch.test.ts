@@ -346,6 +346,72 @@ describe("createShelfSearcher", () => {
   });
 });
 
+describe("rough readings (OCR): the catalogue answers, the text is ranked loosely, a rough match is never sure", () => {
+  const MALGRE: Fields = [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Malgré tout" }], ["210", { c: "Dargaud" }], ["700", { a: "Lafebre", b: "Jordi" }]];
+  const HOKA: Fields = [["010", { a: "9782010094279" }], ["101", { a: "fre" }], ["200", { a: "Hoka hey !" }], ["210", { c: "Éditions i" }], ["700", { a: "Neyef" }]];
+  const TANANARIVE: Fields = [
+    ["010", { a: "9782344073025" }], ["101", { a: "fre" }], ["200", { a: "Tananarive" }], ["700", { a: "Vallée", b: "Sylvain" }], ["701", { a: "Eacersall", b: "Mark" }],
+  ];
+
+  it("finds the book with a misspelt word of its title, when the author is read: unsure", async () => {
+    stubCatalogues({ bnf: bnfXml(MALGRE) });
+    const match = await findCandidates({ title: "Mahogre tout JORDI LAFEBRE" });
+    expect(match.candidates[0]).toMatchObject({ title: "Malgré tout", author: "Jordi Lafebre" });
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("splits a glued word the way the catalogue indexes it: 'HOKAHEY' is 'Hoka hey', with or without the author", async () => {
+    stubByUrl((url) => (decodeURIComponent(url).includes("hoka hey") ? bnfXml(HOKA) : bnfXml()));
+    const withAuthor = await findCandidates({ title: "HOKAHEY!× NEYEF" });
+    expect(withAuthor.candidates[0]).toMatchObject({ title: "Hoka hey !" });
+    expect(withAuthor.confidence).toBe("unsure");
+    expect((await findCandidates({ title: "HOKAHEY!×" })).candidates[0]).toMatchObject({ title: "Hoka hey !" });
+  });
+
+  it("proposes the books of two authors read when the title is not, and never as sure", async () => {
+    const both: Fields = [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Leave them alone" }], ["700", { a: "Seiter", b: "Roger" }], ["701", { a: "Regnault", b: "Vincent" }]];
+    const one: Fields = [["010", { a: "9782010094279" }], ["101", { a: "fre" }], ["200", { a: "Autre histoire" }], ["700", { a: "Seiter", b: "Roger" }]];
+    stubCatalogues({ bnf: bnfXml(both, one) });
+    const match = await findCandidates({ title: "SEITER REGNAULT" });
+    expect(match.candidates.map((c) => c.title)).toEqual(["Leave them alone"]);
+    expect(match.confidence).toBe("unsure");
+
+    stubCatalogues({ bnf: bnfXml(TANANARIVE) });
+    expect(await findCandidates({ title: "VALLEE EACERSALL" })).toMatchObject({ confidence: "unsure", candidates: [{ title: "Tananarive" }] });
+  });
+
+  it("reads a word cut short by the OCR ('JER' for Jeremiah) as a prefix, in a query with the other words", async () => {
+    const secte = album("9782800115948", "La secte", "6");
+    stubByUrl((url) => (decodeURIComponent(url).includes("secte jer*") ? bnfXml(secte) : bnfXml()));
+    const match = await findCandidates({ title: "ANN LA SECTE JER" });
+    expect(match.candidates[0]).toMatchObject({ title: "La secte", series: "Jeremiah", volume: 6 });
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("searches a publisher misspelt by the OCR ('Glonat' for Glénat) with each other word", async () => {
+    const flic: Fields = [["010", { a: "9782344073025" }], ["101", { a: "fre" }], ["200", { a: "Un flic sous l'Occupation" }], ["210", { c: "Glénat" }]];
+    stubByUrl((url) => (decodeURIComponent(url).includes("glenat") ? bnfXml(flic) : bnfXml()));
+    const match = await findCandidates({ title: "Glonat un flic sus'ocupation tone t" });
+    expect(match.candidates[0]).toMatchObject({ title: "Un flic sous l'Occupation" });
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("splits words joined by a capital: 'FillesNues' is 'filles nues', and the publisher confirms", async () => {
+    const filles: Fields = [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Deux filles nues" }], ["210", { c: "Albin Michel" }], ["700", { a: "Luz" }]];
+    stubCatalogues({ bnf: bnfXml(filles) });
+    const match = await findCandidates({ title: "FillesNues Albin Michel Deux" });
+    expect(match.candidates[0]).toMatchObject({ title: "Deux filles nues" });
+    expect(match.confidence).toBe("sure");
+  });
+
+  it("asks at most five extra spellings in all for a spine, its alternatives included", async () => {
+    const fetchMock = stubCatalogues({});
+    await findCandidates({ title: "Zorglub Pid Glonat Abcdefgh", alternatives: ["Zorglub Pid Glonat Xyzuvwrs", "Zorglub Qux Glonat Hijklmno"] });
+    // Per title: the whole text, the pairs, the Open Library request; then the 5 extra BnF spellings (9 + 5).
+    expect(fetchMock).toHaveBeenCalledTimes(14);
+  });
+});
+
 describe("spineLabel", () => {
   it("shows the series before the title, and keeps a volume 0", () => {
     expect(spineLabel({ title: "Strike", series: "Jeremiah", volume: 13 })).toBe("Jeremiah 13 · Strike");

@@ -30,6 +30,15 @@ interface ScannedBookRowProps {
 const iconButton =
   "flex h-9 w-9 shrink-0 items-center sm:h-10 sm:w-10 justify-center rounded-xl border border-slate-200 bg-white text-base transition hover:bg-slate-50 active:scale-95";
 
+/** "Zheng Shi 1 · La rivière des perles": a volume with its own title also shows its series and number. */
+const headline = (book: ScannedBook) => {
+  const title = book.title || "Unknown book";
+  const series = book.series?.trim();
+  // A title that already names the series ("Zheng Shi - La rivière des perles") is shown as it is.
+  if (!series || title.toLowerCase().includes(series.toLowerCase())) return title;
+  return `${series}${book.volume ? ` ${book.volume}` : ""} · ${title}`;
+};
+
 export function ScannedBookRow({
   book,
   variant,
@@ -78,7 +87,7 @@ export function ScannedBookRow({
       <div className="min-w-0 flex-1">
         {(!field || book.owned || notFound) && (
           <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900">
-            {!field && (loading ? "Looking up…" : book.title || "Unknown book")}
+            {!field && (loading ? "Looking up…" : headline(book))}
             {book.owned && (
               <span className="ml-1.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
                 Owned

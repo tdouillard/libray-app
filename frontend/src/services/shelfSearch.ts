@@ -38,6 +38,8 @@ export interface CatalogueRecord {
   series?: string;
   volume?: number;
   author?: string;
+  /** Every author, co-authors included ("Roger Seiter", "Vincent Regnault"). */
+  authors?: string[];
   publisher?: string;
   year?: number;
   french: boolean;
@@ -82,6 +84,10 @@ const SERIES_WORDS = 8;
 const QUICK_WAIT_MS = 8000;
 const BNF_PARALLEL = 4;
 const OPEN_LIBRARY_PARALLEL = 2;
+/** Ranking only: two authors read and no word of the title. Below SURE_SCORE, so never sure. */
+const AUTHORS_ONLY = 0.6;
+/** Extra BnF requests per spine, spent on spellings the catalogue may not know, when nothing convincing was found. */
+const EXTRA_REQUESTS = 5;
 
 const STOPWORDS = new Set(["the", "a", "an", "of", "and", "le", "la", "les", "l", "un", "une", "de", "du", "des", "d", "et", "vol", "volume", "tome", "t"]);
 const ENGLISH_WORDS = new Set(["the", "of", "and"]);
@@ -96,6 +102,8 @@ const PUBLISHERS = new Set([
 
 const tokensOf = (value: string | undefined): string[] =>
   (value ?? "")
+    // "FillesNues" is two words: a run of 3+ lowercase letters before a capital starts the next one.
+    .replace(/([a-zà-ÿ]{3,})(?=[A-ZÀ-Ý])/g, "$1 ")
     .replace(/œ/gi, "oe")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -115,13 +123,27 @@ function keywords(value: string | undefined): string[] {
   return useful.length > 0 ? useful : all;
 }
 
-const sameWord = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && !/\d/.test(a + b) && editSimilarity(a, b) >= 0.75);
+/**
+ * Strict: the same word, or one misspelt letter in 4+ letters. Loose (ranking only, never the sure check): also a
+ * word cut short ("JER" for "Jeremiah"), a word inside a glued one ("bablet" in "mathieubablet"), a rougher misspelling.
+ */
+const sameWord = (a: string, b: string, loose = false): boolean => {
+  if (a === b) return true;
+  if (/\d/.test(a + b)) return false;
+  const shorter = Math.min(a.length, b.length);
+  if (!loose) return shorter >= 4 && editSimilarity(a, b) >= 0.75;
+  if (shorter >= 3 && Math.abs(a.length - b.length) <= 5 && (a.startsWith(b) || b.startsWith(a) || a.endsWith(b) || b.endsWith(a))) return true;
+  if (shorter >= 4 && (a.includes(b) || b.includes(a))) return true;
+  return shorter >= 3 && editSimilarity(a, b) >= (shorter >= 4 ? 0.65 : 0.7);
+};
 
 /** Share of `words` found in `pool`, long words counting more. */
-function coverage(words: string[], pool: string[]): number {
+function coverage(words: string[], pool: string[], loose = false): number {
   const total = words.reduce((sum, word) => sum + word.length, 0);
   if (total === 0) return 0;
-  return words.reduce((sum, word) => (pool.some((other) => sameWord(word, other)) ? sum + word.length : sum), 0) / total;
+  // Glued in the text: "Hoka Hey" is read "hokahey", so the words together can match one word of the pool.
+  if (loose && words.length > 1 && pool.some((other) => sameWord(words.join(""), other))) return 1;
+  return words.reduce((sum, word) => (pool.some((other) => sameWord(word, other, loose)) ? sum + word.length : sum), 0) / total;
 }
 
 /** Label shown for a detected spine: "Title 12", or "Series 12 · Title" when the series differs from the title. */
@@ -145,13 +167,44 @@ const volumesRead = (spine: DetectedSpine): number[] =>
 const hasOwnTitle = (record: CatalogueRecord) =>
   record.series !== undefined && keywords(record.series).join(" ") !== keywords(record.title).join(" ");
 
-const everythingIn = (record: CatalogueRecord) =>
-  tokensOf([record.title, record.series, record.author, record.publisher, record.extra].join(" "));
+const everythingIn = (record: CatalogueRecord) => {
+  const words = tokensOf([record.title, record.series, record.author, record.authors?.join(" "), record.publisher, record.extra].join(" "));
+  // The words glued together too: the spine may read "hokahey" for "Hoka Hey".
+  return [...words, ...words.slice(1).map((word, i) => words[i] + word)];
+};
 /** The words read on the spine, series included. */
 const readText = (spine: DetectedSpine) => [spine.title, spine.series, spine.author, spine.hint].filter(Boolean).join(" ");
 const readWords = (spine: DetectedSpine) => tokensOf(readText(spine)).filter((t) => !STOPWORDS.has(t) && !isVolumeNumber(t));
 /** Share of the text of the spine that the record accounts for. */
-const explained = (spine: DetectedSpine, record: CatalogueRecord) => coverage(readWords(spine), everythingIn(record));
+const explained = (spine: DetectedSpine, record: CatalogueRecord, loose = false) => coverage(readWords(spine), everythingIn(record), loose);
+
+/** Every author of the record is read by the surname (the last word of the name): "Vallee" and "Eacersall". */
+function authorsRead(record: CatalogueRecord, read: string[], loose: boolean): boolean {
+  const names = (record.authors ?? (record.author ? [record.author] : [])).map((name) => keywords(name)).filter((words) => words.length > 0);
+  return names.length >= 2 && names.every((words) => coverage([words[words.length - 1]], read, loose) === 1);
+}
+
+/** How well the name of the record is read (its title, or its series when the volume has its own title), from 0 to 1. */
+function nameFit(spine: DetectedSpine, record: CatalogueRecord, loose: boolean): number {
+  const read = tokensOf(readText(spine));
+  const volumes = volumesRead(spine);
+  const volumeMatches = record.volume !== undefined && volumes.includes(record.volume);
+  /** The name of a series says little without the right number, and nothing with a wrong one. */
+  const withoutVolume = volumes.length > 0 ? 0.4 : 0.8;
+
+  const titleFit = coverage(keywords(record.title), read, loose);
+  let name = titleFit;
+  if (hasOwnTitle(record)) {
+    // The album title alone identifies the book, whatever number was (mis)read.
+    const seriesFit = coverage(keywords(record.series), read, loose);
+    name = Math.max(titleFit, seriesFit * (volumeMatches ? 0.95 : withoutVolume), titleFit >= 0.5 ? (titleFit + seriesFit) / 2 : 0);
+  } else if (record.volume !== undefined && !volumeMatches) {
+    name *= withoutVolume;
+  }
+  // Two authors read and no word of the title: their books are proposed, as a question.
+  if (titleFit === 0 && authorsRead(record, read, loose)) name = Math.max(name, AUTHORS_ONLY);
+  return name;
+}
 
 /** The publisher of the record is one of the words read on the spine, or the publisher named on it. */
 const publisherOnSpine = (spine: DetectedSpine, record: CatalogueRecord) => {
@@ -159,29 +212,15 @@ const publisherOnSpine = (spine: DetectedSpine, record: CatalogueRecord) => {
   return keywords(record.publisher).some((word) => word.length >= 4 && printed.some((other) => sameWord(word, other)));
 };
 
-/** How well a record fits the spine, from 0 to about 1.2. */
+/** How well a record fits the spine, from 0 to about 1.2 (loose matching: a question is better than a miss). */
 export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): number {
   const read = tokensOf(readText(spine));
-  const volumes = volumesRead(spine);
-  const volumeMatches = record.volume !== undefined && volumes.includes(record.volume);
-  /** The name of a series says little without the right number, and nothing with a wrong one. */
-  const withoutVolume = volumes.length > 0 ? 0.4 : 0.8;
-
-  const titleFit = coverage(keywords(record.title), read);
-  let name = titleFit;
-  if (hasOwnTitle(record)) {
-    // The album title alone identifies the book, whatever number was (mis)read.
-    const seriesFit = coverage(keywords(record.series), read);
-    name = Math.max(titleFit, seriesFit * (volumeMatches ? 0.95 : withoutVolume), titleFit >= 0.5 ? (titleFit + seriesFit) / 2 : 0);
-  } else if (record.volume !== undefined && !volumeMatches) {
-    name *= withoutVolume;
-  }
-
+  const volumeMatches = record.volume !== undefined && volumesRead(spine).includes(record.volume);
   const everything = everythingIn(record);
   // The publisher named on the spine only picks the edition.
   const onSpine = [...read, ...tokensOf(spine.publisher)].filter((token) => PUBLISHERS.has(token));
 
-  let score = name * (0.6 + 0.4 * explained(spine, record));
+  let score = nameFit(spine, record, true) * (0.6 + 0.4 * explained(spine, record, true));
   if (volumeMatches) score += 0.1;
   if (publisherOnSpine(spine, record)) score += 0.1;
   if (onSpine.length > 0 && !onSpine.some((token) => everything.includes(token))) score -= 0.1;
@@ -220,7 +259,10 @@ function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMatch {
   const enoughText = tokensOf(spineLabel(spine)).filter((t) => !STOPWORDS.has(t)).length >= 2;
   // Without its number, any volume of a series could be the one on the shelf.
   const volumeKnown = first.volume === undefined || hasOwnTitle(first) || volumesRead(spine).includes(first.volume);
-  const sure = enoughText && volumeKnown && isConfirmed(spine, first) && explained(spine, first) >= MIN_EXPLAINED && !first.needsCheck && first.score >= SURE_SCORE && (!second || first.score - second.score >= SURE_MARGIN);
+  // The sure check reads the spine strictly: a cut, glued or rough word is only proposed, for the user to confirm.
+  const strictName = nameFit(spine, first, false) >= SURE_SCORE;
+  const sure =
+    enoughText && volumeKnown && strictName && isConfirmed(spine, first) && explained(spine, first) >= MIN_EXPLAINED && !first.needsCheck && first.score >= SURE_SCORE && (!second || first.score - second.score >= SURE_MARGIN);
   return { confidence: sure ? "sure" : "unsure", candidates };
 }
 
@@ -285,6 +327,17 @@ function parseBnfPage(xml: string): BnfPage {
     if (!isbn || !title) return [];
     const volume = (all("200", "h")[0] ?? all("461", "v")[0])?.match(/\d+/)?.[0];
     const surname = all("700", "a")[0];
+    // Every creator: 700 is the author, 701 and 702 the co-authors ("Vincent Regnault" beside "Roger Seiter").
+    const people = ["700", "701", "702"]
+      .flatMap((tag) =>
+        fields
+          .filter((field) => field.getAttribute("tag") === tag)
+          .map((field) => {
+            const part = (code: string) => (Array.from(field.children).find((sub) => sub.getAttribute("code") === code)?.textContent ?? "").normalize("NFC").trim();
+            return [part("b"), part("a")].filter(Boolean).join(" ");
+          })
+      )
+      .filter(Boolean);
     return [
       {
         isbn,
@@ -292,6 +345,7 @@ function parseBnfPage(xml: string): BnfPage {
         series: clean(all("461", "t")[0]),
         volume: volume ? Number(volume) : undefined,
         author: surname ? [all("700", "b")[0], surname].filter(Boolean).join(" ") : undefined,
+        authors: people.length > 0 ? people : undefined,
         publisher: all("214", "c")[0] ?? all("210", "c")[0],
         year: Number([...all("214", "d"), ...all("210", "d")].join(" ").match(/\b(1[5-9]|20)\d{2}\b/)?.[0]) || undefined,
         french: all("101", "a").includes("fre") || isFrenchIsbn(isbn),
@@ -346,6 +400,7 @@ function openLibraryRecords(docs: OpenLibraryDoc[], query: string): CatalogueRec
           title: (volume && stripVolume(fullTitle)) || fullTitle,
           volume: volume ? Number(volume) : undefined,
           author: doc.author_name?.join(", "),
+          authors: doc.author_name,
           publisher: edition.publisher?.[0],
           french: (edition.language ?? []).includes("fre") || isFrenchIsbn(isbn),
           // Open Library also lists print-on-demand books named after a known title: the author must be on the spine.
@@ -376,10 +431,51 @@ function searchWords(title: string, spine: DetectedSpine): string[] {
 
 type Search = (cql: string, limit: number) => Promise<CatalogueRecord[]>;
 
-/** Runs the steps of findCandidates: whole text, pairs of words, Open Library, then the other titles. */
+const byLength = (a: string, b: string) => b.length - a.length;
+
+/** A word of 6+ letters cut in two words of 3+ letters: the catalogue indexes "Hoka Hey", not "hokahey". */
+const splitsOf = (word: string): string[][] =>
+  word.length >= 6 ? Array.from({ length: word.length - 5 }, (_, i) => [word.slice(0, i + 3), word.slice(i + 3)]) : [];
+
+/**
+ * Queries for the spellings the catalogue may not know, one request each: glued words split in two, short words
+ * cut ("JER" for "Jeremiah" as "jer*"), a publisher misspelt ("glonat" for "Glénat") with each other word.
+ */
+function variantQueries(words: string[]): string[] {
+  const named = words.filter((word) => !isVolumeNumber(word));
+  const queries: string[] = [];
+
+  const split = named
+    .filter((word) => word.length >= 6)
+    .sort(byLength)
+    .slice(0, 2)
+    .flatMap((word) => {
+      const others = named.filter((other) => other !== word).sort(byLength).slice(0, 2);
+      return splitsOf(word).map(([a, b]) => allWords([a, b, ...others]));
+    });
+  if (split.length > 0) queries.push(split.join(" or "));
+
+  const longs = named.filter((word) => word.length >= 4).sort(byLength).slice(0, 3);
+  const shorts = named.filter((word) => word.length === 3).slice(0, 2);
+  const cut = longs.flatMap((long) => shorts.map((short) => allWords([long, `${short}*`])));
+  if (cut.length > 0) queries.push(cut.join(" or "));
+
+  const fixed = named.flatMap((word) => {
+    const publisher = [...PUBLISHERS].find((name) => word.length >= 5 && word !== name && editSimilarity(word, name) >= 0.8);
+    return publisher ? [{ word, publisher }] : [];
+  })[0];
+  if (fixed) {
+    const others = named.filter((word) => word !== fixed.word).sort(byLength).slice(0, 4);
+    if (others.length > 0) queries.push(others.map((other) => allWords([fixed.publisher, other])).join(" or "));
+  }
+  return queries;
+}
+
+/** Runs the steps of findCandidates: whole text, pairs of words, spelling variants, Open Library, then the other titles. */
 async function thoroughSearch(spine: DetectedSpine, bnf: Search, openLibrary: (query: string) => Promise<CatalogueRecord[]>, signal?: AbortSignal): Promise<ShelfMatch> {
   let best: ShelfMatch = { confidence: "none", candidates: [] };
   let failure: unknown;
+  let extra = 0;
 
   for (const title of [spine.title, ...(spine.alternatives ?? [])]) {
     const attempt = { ...spine, title };
@@ -407,6 +503,12 @@ async function thoroughSearch(spine: DetectedSpine, bnf: Search, openLibrary: (q
       // Two words leave no pair to spare: either one, but in the title.
       const cql = words.length >= 3 ? anyPair(words) : words.map((word) => `(bib.title all "${word}")`).join(" or ");
       if (await search(() => bnf(cql, 50))) return match;
+    }
+    // Nothing convincing yet: the spellings the catalogue may not know, within the extra requests of the spine.
+    for (const query of variantQueries(words)) {
+      if ((match.candidates[0]?.score ?? 0) >= SURE_SCORE || extra >= EXTRA_REQUESTS) break;
+      extra += 1;
+      if (await search(() => bnf(query, 50))) return match;
     }
     // Several good French editions: asking another catalogue would only add noise to the choice.
     if ((match.candidates[0]?.score ?? 0) < SURE_SCORE) {

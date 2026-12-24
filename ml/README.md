@@ -1,11 +1,29 @@
-# Spine model test
+# Shelf reader: networks and tests
 
-Compares two ways to read a shelf photo: the reader of the app (Tesseract.js) and StairsCutter (finds the spines) + PP-OCRv5 (reads them).
-Nothing here is shipped with the app. Weights, photos and results are git-ignored.
+How the networks of the shelf reader (`frontend/src/services/spineModels/`) are made and measured. This folder is not shipped with the app.
+Weights, photos and results are git-ignored. The Python code is the reference; the TypeScript is a port that gives the same boxes.
+
+## How a photo is read
+
+1. `detect.py`: the spine network answers for every 8 x 8 pixel cell. The cells of one book are combined into one box (line fitted through them, ends taken from the outer cells); boxes few cells agree on, or that lie across several books, are dropped.
+2. `read_shelf.py` + `ocr.py`: each spine is straightened, its text found and read (PP-OCRv5), both ways up until one way wins. Two thin volumes read as one spine (same author or series written twice, one above the other) are cut apart.
+3. The app searches the text in the BnF (`shelfSearch.ts`).
+
+## Run it
+
+Needs `onnxruntime`, `opencv-python-headless` and `numpy`; training also needs `torch`, `torchvision`, `onnx` and `pillow`.
+
+- `python train_detector.py <minutes> [start.pt]`: trains the spine network on the train split of the [Book Spine Dataset](https://doi.org/10.5281/zenodo.21755243) (CC BY 4.0) and on drawn shelves (`fake_shelves.py`). About 45 minutes on 8 processor cores.
+- `python shrink.py in.onnx ../frontend/public/models/spines.onnx`: half-size weights for the download. Bump `MODEL_CACHE` in `modelFiles.ts` when a network changes.
+- `python eval_detection.py`: the detector against the val split.
+- `python read_shelf.py [photos]`, then `python score.py [--details]`: text read against `truth.csv`.
+- `node run_phone.mjs <photo>`: the built app on a simulated phone, with a made-up account: time, screenshots, list to validate. Never contacts the real library.
+
+`DETECTOR=stairscutter` compares with [StairsCutter](https://huggingface.co/amih/stairscutter), whose weights are AGPL-3.0: never ship them.
+
+`truth.csv` was written by reading the photos (by an AI model, not checked by a person), and the reader was debugged on these same photos: expect lower scores on other shelves.
 
 ## File formats
 
 - `truth.csv`: `photo,position,title,volume,author,publisher`, one row per spine, left to right. `photo` is the file name in `photos/`, `volume` may be empty.
 - `out/<reader>/<photo stem>.json`: `{"photo": "tintin.jpg", "ms": 1234, "spines": [{"title": "...", "volume": 3 or null, "lines": ["..."], "quad": [[x, y], ...4 points, pixels of the photo] or null}]}`, spines left to right.
-  `<reader>` is `tesseract` or `models`.
-- `detect.py`: `detect(image_bgr, conf=0.25) -> list[dict]`, each `{"quad": float array 4x2 in photo pixels, "score": float}`, left to right.

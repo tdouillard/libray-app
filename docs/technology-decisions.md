@@ -47,9 +47,11 @@ This document outlines the major technology choices for the libray-app project a
 - Only checksum-valid ISBNs (978/979) are accepted; other barcodes are ignored
 - Fallbacks: photo upload and manual ISBN entry
 
-**Shelf photo scanning** (`frontend/src/services/shelfReader.ts`, `spineDetection.ts`, `spineReading.ts`)
-- Edges between books are found on a small copy of the photo, so the photo stays fast to process
-- Every spine is cut out, straightened and read several times, in both directions, with Tesseract.js
+**Shelf photo scanning** (`frontend/src/services/shelfDeviceReader.ts`, `spineModels/`)
+- `onnxruntime-web` (MIT, processor only) runs three networks in Web Workers: our own spine detector (`ml/train_detector.py`) and PP-OCRv5 mobile (Apache-2.0) to find and read the text. About 13 MB, downloaded on first use and kept in the browser cache
+- The detector was trained for this app because the good public one (StairsCutter) is AGPL-3.0
+- No WebGPU: every spine has another size, which it handles badly, and its engine is twice as big
+- Fallback when the networks cannot run or find nothing: `shelfReader.ts` (edges between books, then Tesseract.js in both directions)
 - The photo never leaves the device: only the text read on each spine is sent to the catalogues
 - The text is matched on the BnF first, then Open Library
 - When several books or editions fit, the user picks one: ties are never decided by the app

@@ -60,6 +60,16 @@ describe("decodeCtc", () => {
     expect(decodeCtc(certain(1, 3, 2), DICT).text).toBe("a b");
   });
 
+  it("writes the space the network only hints at between two letters", () => {
+    const hinted = (space: number) => {
+      const steps = output([[1, 1], [0, 1 - space], [2, 1]]);
+      steps.data[CLASSES + CLASSES - 1] = space;
+      return decodeCtc(steps, DICT);
+    };
+    expect(hinted(0.3)).toEqual({ text: "a b", confidence: 1 });
+    expect(hinted(0.1).text).toBe("ab");
+  });
+
   it("returns an empty line for blanks only", () => {
     expect(decodeCtc(certain(0, 0, 0), DICT)).toEqual({ text: "", confidence: 0 });
   });

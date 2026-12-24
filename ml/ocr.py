@@ -18,6 +18,7 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)
 SHORT_SIDE = 160
 MAX_SIDE = 3840
 MIN_WIDTH = 320
+SPACE_HINT = 0.2
 
 _det = None
 _rec = None
@@ -89,11 +90,17 @@ def read_line(img_bgr):
     # Greedy CTC decode: take the best class per step, drop repeats and blanks
     best = out.argmax(axis=1)
     probs = out.max(axis=1)
-    chars, kept, prev = [], [], 0
-    for k, p in zip(best, probs):
+    chars, kept, prev, space = [], [], 0, 0.0
+    for k, p, hint in zip(best, probs, out[:, -1]):
         if k != 0 and k != prev:
+            # Tight capitals ("HOKAHEY"): the network only hints at the space, but never inside a word.
+            if space > SPACE_HINT and chars and chars[-1] != " " and _table[k] != " ":
+                chars.append(" ")
             chars.append(_table[k])
             kept.append(p)
+            space = 0.0
+        elif k == 0:
+            space = max(space, hint)
         prev = k
     if not kept:
         return "", 0.0

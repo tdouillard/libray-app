@@ -25,6 +25,8 @@ export interface ScannedBook {
   writer?: string;
   artist?: string;
   volume?: string;
+  /** Series of the volume, from the shelf photo's catalogue match: shown before its title, never saved to the library. */
+  series?: string;
   publisher?: string;
   editorCollection?: string;
   originalTitle?: string;
@@ -237,7 +239,8 @@ export function useScanBatch(libraryIsbns: string[]) {
       if (isKnown()) return "duplicate";
 
       if (match?.confidence === "sure") {
-        return add(match.candidates[0].isbn, kind, { source: "shelf", detected, spineImage }) === "added" ? "added" : "duplicate";
+        const best = match.candidates[0];
+        return add(best.isbn, kind, { source: "shelf", detected, spineImage, series: best.series }) === "added" ? "added" : "duplicate";
       }
       const candidates = match?.candidates ?? [];
       if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
@@ -273,7 +276,8 @@ export function useScanBatch(libraryIsbns: string[]) {
   const chooseCandidate = useCallback(
     (id: string, isbn: string): boolean => {
       if ([...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id !== id && b.isbn === isbn)) return false;
-      patch(id, { isbn, status: "loading", candidates: undefined, reason: undefined });
+      const chosen = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id)?.candidates?.find((c) => c.isbn === isbn);
+      patch(id, { isbn, status: "loading", candidates: undefined, reason: undefined, series: chosen?.series });
       enqueue(id);
       return true;
     },

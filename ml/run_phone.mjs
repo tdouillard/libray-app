@@ -117,15 +117,12 @@ try {
     );
     // What the user has to validate: the text of each row, first proposal included.
     const review = await page.evaluate(() =>
-      [...document.querySelectorAll("section ul.space-y-2 > li")].map((li) => {
-        const heading = li.querySelector("p.font-semibold, h3, .font-bold");
-        return {
-          title: heading?.textContent ?? "",
-          choices: [...li.querySelectorAll("button")].map((b) => b.textContent).filter((t) => /97[89]\d{10}/.test(t)),
-          searched: li.querySelector("input")?.value ?? "",
-          text: li.textContent.replace(/\s+/g, " ").slice(0, 400),
-        };
-      })
+      [...document.querySelectorAll('[data-testid="scanned-row"]')].map((row) => ({
+        title: row.querySelector("p.font-semibold")?.textContent ?? "",
+        choices: [...row.querySelectorAll("button")].map((b) => b.textContent).filter((t) => /97[89]\d{10}/.test(t)),
+        searched: row.querySelector("input")?.value ?? "",
+        read: row.querySelector('[data-testid="scan-detected"]')?.textContent ?? "",
+      }))
     );
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     const first = timeline.find((t) => t.rows > 0)?.at;

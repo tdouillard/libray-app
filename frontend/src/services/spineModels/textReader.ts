@@ -8,6 +8,8 @@ const SHORT_SIDE = 160;
 const MAX_SIDE = 3840;
 const MIN_WIDTH = 320;
 const LINE_HEIGHT = 48;
+/** Chance of a space, between two letters, from which one is written although "nothing" is likelier. */
+const SPACE_HINT = 0.2;
 const THRESHOLD = 0.3;
 const MIN_REGION_MEAN = 0.6;
 const MIN_REGION_SIDE = 3;
@@ -97,6 +99,7 @@ export function decodeCtc(output: Tensor, dict: string[]): { text: string; confi
   let total = 0;
   let kept = 0;
   let previous = 0;
+  let space = 0;
   for (let t = 0; t < steps; t += 1) {
     let best = 0;
     let bestValue = -Infinity;
@@ -109,9 +112,14 @@ export function decodeCtc(output: Tensor, dict: string[]): { text: string; confi
     }
     // A repeat only counts as a new letter after a blank, so "a a" is written with a blank between the two a's
     if (best !== 0 && best !== previous) {
+      // Tight capitals ("HOKAHEY"): the network only hints at the space, but never inside a word
+      if (space > SPACE_HINT && text && !text.endsWith(" ") && table[best] !== " ") text += " ";
       text += table[best];
       total += bestValue;
       kept += 1;
+      space = 0;
+    } else if (best === 0) {
+      space = Math.max(space, output.data[t * classes + classes - 1]);
     }
     previous = best;
   }

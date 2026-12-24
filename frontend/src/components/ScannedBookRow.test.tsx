@@ -74,6 +74,16 @@ describe("ScannedBookRow (shelf photo)", () => {
     expect(screen.getByTestId("scan-detected")).toHaveTextContent("Read on the spine: “STRIKF”");
   });
 
+  it("shows the series and the number before the title of a volume", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", candidates: undefined, title: "La rivière des perles", series: "Zheng Shi", volume: "1" });
+    expect(screen.getByText("Zheng Shi 1 · La rivière des perles")).toBeInTheDocument();
+  });
+
+  it("shows a title that already names its series as it is", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", candidates: undefined, title: "Zheng Shi - La rivière des perles", series: "Zheng Shi", volume: "1" });
+    expect(screen.getByText("Zheng Shi - La rivière des perles")).toBeInTheDocument();
+  });
+
   it("makes each candidate at least 44 px high, to tap on a phone", () => {
     setup(entry);
     expect(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/ })).toHaveClass("min-h-[44px]");
