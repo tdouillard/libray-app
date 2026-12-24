@@ -1,0 +1,8 @@
+.venv/
+models/
+photos/
+out/
+__pycache__/
+*.pt
+*.onnx
+own/
