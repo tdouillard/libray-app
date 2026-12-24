@@ -159,7 +159,7 @@ export function ScannedBookRow({
             onClick={() => setChanging(reopened ? "" : book.isbn)}
             className="ml-2 min-h-[32px] rounded-full border border-indigo-200 bg-white px-3 text-xs font-semibold text-indigo-700"
           >
-            {t(reopened ? "scan.shelf.keep" : "scan.shelf.change")}
+            {t("scan.shelf.change")} <span aria-hidden="true">{reopened ? "▴" : "▾"}</span>
           </button>
         )}
       </div>

@@ -120,7 +120,6 @@ const de: Dictionary = {
   "scan.shelf.unread": "Der Titel konnte nicht gelesen werden. Geben Sie ihn ein oder scannen Sie den Barcode.",
   "scan.shelf.choose": "Mehrere Bücher oder Ausgaben passen. Wählen Sie Ihres:",
   "scan.shelf.change": "Ändern",
-  "scan.shelf.keep": "Behalten",
   "scan.shelf.chooseAgain": "Nicht das richtige? Wähle ein anderes:",
   "scan.shelf.searchText": "Suchtext",
   "scan.shelf.search": "Suchen",

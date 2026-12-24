@@ -94,13 +94,22 @@ describe("ScannedBookRow (shelf photo)", () => {
     const { onChoose } = setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: [...entry.candidates!, other] });
     expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Change" }));
-    // Tapping the current one only closes the list.
+    // The same button closes the list again.
+    await userEvent.click(screen.getByRole("button", { name: "Change", expanded: true }));
+    expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change", expanded: false }));
+    // So does tapping the current one.
     await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/, pressed: true }));
     expect(onChoose).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Change" }));
     await userEvent.click(screen.getByRole("button", { name: /new edition/ }));
     expect(onChoose).toHaveBeenCalledWith("1", other.isbn);
+  });
+
+  it("has no change button on a book the app was sure of", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined });
+    expect(screen.queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
   });
 
   it("makes each candidate at least 44 px high, to tap on a phone", () => {

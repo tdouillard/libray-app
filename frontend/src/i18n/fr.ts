@@ -120,7 +120,6 @@ const fr: Dictionary = {
   "scan.shelf.unread": "Le titre n’a pas pu être lu. Saisissez-le ou scannez le code-barres.",
   "scan.shelf.choose": "Plusieurs livres ou éditions correspondent. Choisissez le vôtre :",
   "scan.shelf.change": "Changer",
-  "scan.shelf.keep": "Garder",
   "scan.shelf.chooseAgain": "Pas le bon ? Choisissez-en un autre :",
   "scan.shelf.searchText": "Texte à chercher",
   "scan.shelf.search": "Chercher",

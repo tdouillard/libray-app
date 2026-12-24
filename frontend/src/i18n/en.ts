@@ -120,7 +120,6 @@ const en = {
   "scan.shelf.unread": "The title could not be read. Type it, or scan the barcode.",
   "scan.shelf.choose": "Several books or editions fit. Pick yours:",
   "scan.shelf.change": "Change",
-  "scan.shelf.keep": "Keep",
   "scan.shelf.chooseAgain": "Not the right one? Pick another:",
   "scan.shelf.searchText": "Text to search",
   "scan.shelf.search": "Search",

@@ -167,6 +167,8 @@ describe("useScanBatch", () => {
         expect(result.current.addDetected(spine, "BD", { confidence: "sure", candidates: [candidate(ISBN_A)] })).toBe("added");
       });
       await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found", detected: spine.title }));
+      // Nothing to pick again: the row shows no list.
+      expect(result.current.main[0].candidates).toBeUndefined();
     });
 
     it("keeps the title from the catalogue when the ISBN lookup fails, or was cut short by a reload", async () => {

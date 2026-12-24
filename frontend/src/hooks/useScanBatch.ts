@@ -44,7 +44,7 @@ export interface ScannedBook {
   detected?: string;
   /** Photo of the spine (small JPEG data URL). */
   spineImage?: string;
-  /** Possible books for the text of the spine, best first. Kept after the choice, so that the user can change it. */
+  /** Possible books for the text of the spine, best first. Kept after the user picked one, to change it; none on a sure match. */
   candidates?: Candidate[];
   /** The title and author already come from the catalogue: kept as they are when the ISBN lookup fails. */
   fromCatalogue?: boolean;
@@ -276,7 +276,7 @@ export function useScanBatch(libraryIsbns: string[]) {
 
       if (match?.confidence === "sure") {
         const best = match.candidates[0];
-        return add(best.isbn, kind, { source: "shelf", detected, spineImage, candidates: match.candidates, ...known(best) }) === "added" ? "added" : "duplicate";
+        return add(best.isbn, kind, { source: "shelf", detected, spineImage, ...known(best) }) === "added" ? "added" : "duplicate";
       }
       const candidates = match?.candidates ?? [];
       if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
