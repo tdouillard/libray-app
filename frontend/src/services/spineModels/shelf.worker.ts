@@ -9,7 +9,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import type { DetectedSpine } from "../shelfSearch";
-import { canvasPicture } from "./canvasPicture";
+import { canvasPicture, reducePhoto } from "./canvasPicture";
 import { DICTIONARY, readModelFile, SPINE_DETECTOR, TEXT_DETECTOR, TEXT_READER } from "./modelFiles";
 import { detectSpines } from "./spineDetector";
 import { readBooks, readingTurn, spineImage, spineResult, type Line } from "./spineReader";
@@ -22,7 +22,8 @@ export type WorkerRequest =
   | { type: "release" };
 
 export type WorkerReply =
-  | { type: "spines"; boxes: SpineBox[]; previews: string[] }
+  /** `photo`: the photo made smaller, when it was huge. The boxes are on it, and the spines are read on it. */
+  | { type: "spines"; boxes: SpineBox[]; previews: string[]; photo?: Blob }
   | { type: "books"; books: DetectedSpine[] }
   | { type: "error"; message: string };
 
@@ -121,13 +122,18 @@ async function read(picture: Picture, box: SpineBox): Promise<DetectedSpine[]> {
 }
 
 /** The photo of the scan in progress, decoded once: every spine is cut from it. */
-let decoded: { scan: number; bitmap: ImageBitmap; picture: Picture } | undefined;
-async function pictureOf(scan: number, photo: Blob): Promise<Picture> {
+let decoded: { scan: number; bitmap: ImageBitmap; picture: Picture; reduced?: Blob } | undefined;
+async function pictureOf(scan: number, photo: Blob, reduce = false): Promise<Picture> {
   if (decoded?.scan !== scan) {
     decoded?.bitmap.close();
     decoded = undefined;
-    const bitmap = await createImageBitmap(photo, { imageOrientation: "from-image" });
-    decoded = { scan, bitmap, picture: canvasPicture(bitmap) };
+    let bitmap = await createImageBitmap(photo, { imageOrientation: "from-image" });
+    const reduced = reduce ? await reducePhoto(bitmap) : undefined;
+    if (reduced) {
+      bitmap.close();
+      bitmap = await createImageBitmap(reduced);
+    }
+    decoded = { scan, bitmap, picture: canvasPicture(bitmap), reduced };
   }
   return decoded.picture;
 }
@@ -142,12 +148,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     return;
   }
   try {
-    const picture = await pictureOf(message.scan, message.photo);
     if (message.type === "detect") {
-      const { boxes, previews } = await detect(picture);
-      reply({ type: "spines", boxes, previews });
+      const { boxes, previews } = await detect(await pictureOf(message.scan, message.photo, true));
+      reply({ type: "spines", boxes, previews, photo: decoded?.reduced });
     } else {
-      reply({ type: "books", books: await read(picture, message.box) });
+      reply({ type: "books", books: await read(await pictureOf(message.scan, message.photo), message.box) });
     }
   } catch (error) {
     reply({ type: "error", message: error instanceof Error ? error.message : String(error) });

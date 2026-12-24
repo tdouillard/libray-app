@@ -112,6 +112,35 @@ describe("readShelfWithModels", () => {
     ]);
   });
 
+  it("reads the spines on the smaller photo when the detector made one", async () => {
+    const { events } = recorder();
+    const smaller = photo("smaller");
+    const job = readShelfWithModels(photo("huge"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [box(0)], previews: ["a"], photo: smaller });
+    await until(() => detector.messages.length === 2);
+    expect((detector.messages[1] as { photo: Blob }).photo).toBe(smaller);
+    detector.reply({ type: "books", books: [book("Asterix le Gaulois")] });
+    await job;
+  });
+
+  it("asks for the title of a spine with a few letters, and forgets a box with none (a shelf board)", async () => {
+    const { events } = recorder();
+    const onRead = vi.fn();
+    const job = readShelfWithModels(photo("a"), { ...events, onRead });
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    // The same thickness for all: only the letters make the difference.
+    detector.reply({ type: "spines", boxes: [box(0), box(20), box(40)], previews: ["a", "b", "c"] });
+    for (const [index, title] of ["Asterix le Gaulois", "ab", ""].entries()) {
+      await until(() => detector.messages.length === index + 2);
+      detector.reply({ type: "books", books: [book(title)] });
+    }
+    await job;
+    expect(onRead.mock.calls.map(([, books]) => books.map((b: DetectedSpine) => b.title))).toEqual([["Asterix le Gaulois"], [""], []]);
+  });
+
   it("keeps the volume and the picture of each book, and drops the books without a title", async () => {
     const { events } = recorder();
     const onRead = vi.fn();

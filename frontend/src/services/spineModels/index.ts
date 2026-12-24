@@ -176,11 +176,11 @@ async function detectAndRead(photo: Blob, events: ShelfReadEvents): Promise<void
       throw error;
     });
     growTo(size);
-    const { boxes, previews } = await detection;
+    const { boxes, previews, photo: reduced } = await detection;
 
     const spines: Spine[] = boxes.map((box, index) => ({ id: crypto.randomUUID(), box, thickness: thicknessOf(box), image: previews[index] }));
     say(() => events.onSpines(spines.map(({ id, image }) => ({ id, image }))));
-    if (spines.length > 0) await readSpines(photo, scan, spines, events, say);
+    if (spines.length > 0) await readSpines(reduced ?? photo, scan, spines, events, say);
   } finally {
     // The decoded photos are freed: the workers stay up for the next photo.
     for (const slot of live()) if (!slot.pending) slot.worker.postMessage({ type: "release" });
@@ -217,6 +217,11 @@ function readSpines(photo: Blob, scan: number, spines: Spine[], events: ShelfRea
     const decide = () => {
       const usual = usualThickness(titled.map((spine) => spine.thickness));
       for (const { spine, found } of unclear) {
+        // Not a single letter: a shelf board or the wall more often than a book.
+        if (!found.some((book) => /[\p{L}\p{N}]/u.test(book.title))) {
+          say(() => events.onRead(spine.id, []));
+          continue;
+        }
         const decided = booksOfSpine(
           found.map((book) => book.title),
           spine.thickness,

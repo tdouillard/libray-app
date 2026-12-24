@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ScannedBookRow } from "../components/ScannedBookRow";
 import { isSavable, toBooks, useScanBatch } from "../hooks/useScanBatch";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
+import { useWakeLock } from "../hooks/useWakeLock";
 import { useLibraryData } from "../hooks/useLibraryData";
 import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
@@ -99,6 +100,7 @@ export function BatchScanPage() {
   useEffect(() => {
     if (scanning) progressRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }, [scanning]);
+  useWakeLock(shelfBusy);
   // Leaving the page stops the scan: nothing keeps reading or searching in the background.
   useEffect(() => () => abortRef.current?.abort(), []);
 
