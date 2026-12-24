@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createDeviceStore, defineHubElements, setLang as setKitLang, THEME_KEY } from "hub/kit";
@@ -81,6 +82,7 @@ describe("settings from the profile menu", () => {
     expect(screen.getByRole("button", { name: /Sharing/ })).not.toBeNull();
     expect(screen.getByRole("button", { name: /AI reading/ })).not.toBeNull();
     expect(screen.getByText("Manage account on Hub")).not.toBeNull();
+    expect(screen.getByText(`Version ${version}`)).not.toBeNull();
   });
 
   it("switches the theme from the menu: the page and the saved choice follow", () => {

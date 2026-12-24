@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { SettingsSection } from "hub/kit";
@@ -25,7 +26,7 @@ function renderSection(content: ReactElement) {
   };
 }
 
-/* The settings page: the kit's shared page (Account, Preferences) followed by this app's sections. */
+/* The settings page: the kit's shared page (Account, Preferences) followed by this app's sections and the app version. */
 export function SettingsPage() {
   const ref = useRef<HTMLElement>(null);
   const { user } = useAuth();
@@ -55,5 +56,10 @@ export function SettingsPage() {
     if (ref.current) Object.assign(ref.current, { auth, config });
   }, [user, config]);
 
-  return <hub-settings ref={ref} />;
+  return (
+    <>
+      <hub-settings ref={ref} />
+      <p className="mt-6 text-center text-xs text-slate-500">{t("settings.version", { version })}</p>
+    </>
+  );
 }
