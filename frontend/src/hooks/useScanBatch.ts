@@ -44,7 +44,7 @@ export interface ScannedBook {
   detected?: string;
   /** Photo of the spine (small JPEG data URL). */
   spineImage?: string;
-  /** Possible books for the text of the spine, best first (only when status is "choose"). */
+  /** Possible books for the text of the spine, best first. Kept after the choice, so that the user can change it. */
   candidates?: Candidate[];
   /** The title and author already come from the catalogue: kept as they are when the ISBN lookup fails. */
   fromCatalogue?: boolean;
@@ -73,6 +73,25 @@ function save(state: BatchState) {
     /* storage unavailable: the session just won't survive a reload */
   }
 }
+
+/** Forgets the book an entry stood for, before it stands for another one. */
+const NO_BOOK: Partial<ScannedBook> = {
+  author: undefined,
+  writer: undefined,
+  artist: undefined,
+  volume: undefined,
+  series: undefined,
+  publisher: undefined,
+  editorCollection: undefined,
+  originalTitle: undefined,
+  description: undefined,
+  year: undefined,
+  cover: undefined,
+  tags: undefined,
+  reason: undefined,
+  trace: undefined,
+  fromCatalogue: undefined,
+};
 
 /** What the catalogue search of a shelf photo already knows about the book. */
 const known = (c: Candidate): Partial<ScannedBook> => ({
@@ -163,7 +182,8 @@ export function useScanBatch(libraryIsbns: string[]) {
       lookupBookReport(entry.isbn, { kind: entry.kind })
         .catch(() => null)
         .then((report) => {
-          const still = [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id === id);
+          // Removed, or the user picked another book meanwhile: this answer is not for it.
+          const still = [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id === id && b.isbn === entry.isbn);
           if (!still) return;
           const meta = report?.result;
           if (meta) {
@@ -256,7 +276,7 @@ export function useScanBatch(libraryIsbns: string[]) {
 
       if (match?.confidence === "sure") {
         const best = match.candidates[0];
-        return add(best.isbn, kind, { source: "shelf", detected, spineImage, ...known(best) }) === "added" ? "added" : "duplicate";
+        return add(best.isbn, kind, { source: "shelf", detected, spineImage, candidates: match.candidates, ...known(best) }) === "added" ? "added" : "duplicate";
       }
       const candidates = match?.candidates ?? [];
       if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
@@ -288,12 +308,12 @@ export function useScanBatch(libraryIsbns: string[]) {
     [add, commit]
   );
 
-  /** Gives a shelf entry its ISBN. Returns false (and changes nothing) when that book is already in the batch. */
+  /** Gives a shelf entry its ISBN, the first time or instead of a wrong choice. Returns false (and changes nothing) when that book is already in the batch. */
   const chooseCandidate = useCallback(
     (id: string, isbn: string): boolean => {
       if ([...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id !== id && b.isbn === isbn)) return false;
       const chosen = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id)?.candidates?.find((c) => c.isbn === isbn);
-      patch(id, { isbn, status: "loading", candidates: undefined, reason: undefined, ...(chosen ? known(chosen) : {}) });
+      patch(id, { ...NO_BOOK, isbn, status: "loading", ...(chosen ? known(chosen) : {}) });
       enqueue(id);
       return true;
     },
@@ -303,7 +323,7 @@ export function useScanBatch(libraryIsbns: string[]) {
   /** Searches again with a text corrected by the user, who then always picks the book. */
   const searchText = useCallback(
     async (id: string, text: string) => {
-      patch(id, { status: "loading", title: text });
+      patch(id, { ...NO_BOOK, isbn: "", status: "loading", title: text });
       const match = await findCandidates({ title: text }).catch(() => null);
       const candidates = match?.candidates ?? [];
       patch(id, {

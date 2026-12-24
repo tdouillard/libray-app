@@ -192,6 +192,25 @@ describe("useScanBatch", () => {
       expect(toBooks(result.current.main)[0]).not.toHaveProperty("series");
     });
 
+    it("lets the user pick again, and ignores the late answer for the first pick", async () => {
+      const answers: Record<string, (report: unknown) => void> = {};
+      lookupMock.mockImplementation((isbn: string) => new Promise((resolve) => (answers[isbn] = resolve)));
+      const { result } = renderHook(() => useScanBatch([]));
+      act(() => {
+        result.current.addDetected(spine, "BD", { confidence: "unsure", candidates: [candidate(ISBN_A), { ...candidate(ISBN_B), title: "Goetz 2" }] });
+      });
+      const { id } = result.current.main[0];
+      act(() => void result.current.chooseCandidate(id, ISBN_A));
+      expect(result.current.main[0].candidates).toHaveLength(2);
+      act(() => void result.current.chooseCandidate(id, ISBN_B));
+      await act(async () => answers[ISBN_A]({ result: { title: "Wrong", cover: "wrong.jpg" }, trace: [] }));
+      expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, title: "Goetz 2", status: "loading" });
+      await act(async () => answers[ISBN_B]({ result: { title: "Right" }, trace: [] }));
+      expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, title: "Right", status: "found" });
+      expect(result.current.main[0].cover).toBeUndefined();
+      expect(result.current.main[0].candidates).toHaveLength(2);
+    });
+
     it("takes the series of the edition the user chooses", async () => {
       const { result } = renderHook(() => useScanBatch([]));
       act(() => {

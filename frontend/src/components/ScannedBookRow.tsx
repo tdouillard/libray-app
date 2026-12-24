@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ScannedBook } from "../hooks/useScanBatch";
 import { useI18n } from "../i18n/I18nContext";
 import { BOOK_KINDS, type BookKind } from "../types";
+import { BookCover } from "./BookCover";
 import { SpineImage } from "./SpineImage";
 
 const kindStyles: Record<BookKind, string> = {
@@ -58,7 +59,11 @@ export function ScannedBookRow({
   const choosing = book.status === "choose";
   // These rows show the search field with the text read on the spine: the text is not repeated above it.
   const field = choosing || (notFound && book.source === "shelf" && !book.isbn);
-  const [text, setText] = useState(book.title ?? "");
+  // The ISBN whose choice is being changed: picking another book closes the list by itself.
+  const [changing, setChanging] = useState("");
+  const canChange = !field && book.source === "shelf" && Boolean(book.isbn) && Boolean(book.candidates?.length);
+  const reopened = canChange && changing === book.isbn;
+  const [text, setText] = useState((book.isbn ? book.detected : book.title) ?? "");
   const nextKind = BOOK_KINDS[(BOOK_KINDS.indexOf(book.kind) + 1) % BOOK_KINDS.length];
 
   const tone = book.confirmed
@@ -147,6 +152,16 @@ export function ScannedBookRow({
         >
           {book.kind} ▾
         </button>
+        {canChange && (
+          <button
+            type="button"
+            aria-expanded={reopened}
+            onClick={() => setChanging(reopened ? "" : book.isbn)}
+            className="ml-2 min-h-[32px] rounded-full border border-indigo-200 bg-white px-3 text-xs font-semibold text-indigo-700"
+          >
+            {t(reopened ? "scan.shelf.keep" : "scan.shelf.change")}
+          </button>
+        )}
       </div>
 
       <div className="flex shrink-0 gap-1">
@@ -200,30 +215,38 @@ export function ScannedBookRow({
           ✕
         </button>
       </div>
-      {field && (
+      {(field || reopened) && (
         <div className="w-full">
-          {choosing && (
+          {(choosing || reopened) && (
             <>
-              <p className="mt-0.5 text-xs text-amber-800">{t("scan.shelf.choose")}</p>
+              <p className="mt-0.5 text-xs text-amber-800">{t(reopened ? "scan.shelf.chooseAgain" : "scan.shelf.choose")}</p>
               <ul className="mt-1 space-y-1">
                 {book.candidates?.map((candidate) => (
                   <li key={candidate.isbn}>
                     <button
                       type="button"
-                      onClick={() => onChoose(book.id, candidate.isbn)}
-                      className="w-full min-h-[44px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:border-indigo-400"
+                      aria-pressed={reopened ? candidate.isbn === book.isbn : undefined}
+                      onClick={() => (candidate.isbn === book.isbn ? setChanging("") : onChoose(book.id, candidate.isbn))}
+                      className={`flex w-full min-h-[44px] items-center gap-2 rounded-lg border bg-white p-1.5 text-left text-xs hover:border-indigo-400 ${
+                        candidate.isbn === book.isbn ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200"
+                      }`}
                     >
-                      <span className="block break-words font-semibold text-slate-900">
-                        {[
-                          candidate.series && candidate.series !== candidate.title ? candidate.series : "",
-                          candidate.volume ?? "",
-                          candidate.title,
-                        ]
-                          .filter((part) => part !== "")
-                          .join(" · ")}
+                      <span aria-hidden="true" className="block h-20 w-14 shrink-0 overflow-hidden rounded">
+                        <BookCover book={{ title: candidate.title, kind: book.kind, cover: "", isbn: candidate.isbn }} variant="compact" />
                       </span>
-                      <span className="block break-words text-slate-500">
-                        {[candidate.author, candidate.publisher, candidate.year, candidate.isbn].filter(Boolean).join(" · ")}
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words font-semibold text-slate-900">
+                          {[
+                            candidate.series && candidate.series !== candidate.title ? candidate.series : "",
+                            candidate.volume ?? "",
+                            candidate.title,
+                          ]
+                            .filter((part) => part !== "")
+                            .join(" · ")}
+                        </span>
+                        <span className="block break-words text-slate-500">
+                          {[candidate.author, candidate.publisher, candidate.year, candidate.isbn].filter(Boolean).join(" · ")}
+                        </span>
                       </span>
                     </button>
                   </li>

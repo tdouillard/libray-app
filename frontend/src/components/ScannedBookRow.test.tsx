@@ -13,7 +13,7 @@ const entry: ScannedBook = {
 function setup(book: ScannedBook) {
   const onChoose = vi.fn();
   const onSearchText = vi.fn();
-  render(
+  const { container } = render(
     <I18nProvider>
       <ul>
         <ScannedBookRow
@@ -23,7 +23,7 @@ function setup(book: ScannedBook) {
       </ul>
     </I18nProvider>
   );
-  return { onChoose, onSearchText };
+  return { container, onChoose, onSearchText };
 }
 
 describe("ScannedBookRow (shelf photo)", () => {
@@ -82,6 +82,25 @@ describe("ScannedBookRow (shelf photo)", () => {
   it("shows a title that already names its series as it is", () => {
     setup({ ...entry, status: "found", isbn: "9782800115948", candidates: undefined, title: "Zheng Shi - La rivière des perles", series: "Zheng Shi", volume: "1" });
     expect(screen.getByText("Zheng Shi - La rivière des perles")).toBeInTheDocument();
+  });
+
+  it("shows the cover of each possible book", () => {
+    const { container } = setup(entry);
+    expect(container.querySelector("li li img")?.getAttribute("src")).toContain("9782800115948");
+  });
+
+  it("lets the user change a choice, with the current one marked", async () => {
+    const other = { isbn: "9782800118543", title: "Strike (new edition)", french: true, score: 0.9 };
+    const { onChoose } = setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: [...entry.candidates!, other] });
+    expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    // Tapping the current one only closes the list.
+    await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/, pressed: true }));
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    await userEvent.click(screen.getByRole("button", { name: /new edition/ }));
+    expect(onChoose).toHaveBeenCalledWith("1", other.isbn);
   });
 
   it("makes each candidate at least 44 px high, to tap on a phone", () => {

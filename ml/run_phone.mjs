@@ -20,7 +20,7 @@ const OUT = path.resolve(process.env.OUT ?? path.join(here, "out/phone"));
 const SLOW = Number(process.env.SLOW ?? 1);
 const LIMIT = 15 * 60 * 1000;
 /** Book catalogues and covers: the only outside hosts the page may call. */
-const CATALOGUES = /(^|\.)(bnf\.fr|openlibrary\.org|archive\.org|googleapis\.com|google\.com|googleusercontent\.com)$/;
+const CATALOGUES = /(^|\.)(bnf\.fr|openlibrary\.org|archive\.org|googleapis\.com|google\.com|googleusercontent\.com|epagine\.fr)$/;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png" };
 
 const server = createServer(async (request, response) => {
