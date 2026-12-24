@@ -1,0 +1,6 @@
+# Only the settings of library-read-shelf. Other functions and the local stack use the CLI defaults.
+
+[functions.library-read-shelf]
+# No platform JWT check. The function passes the caller's token to PostgREST, which checks it when the quota is
+# taken (library.claim_ai_photo). See supabase/functions/library-read-shelf/handler.ts.
+verify_jwt = false

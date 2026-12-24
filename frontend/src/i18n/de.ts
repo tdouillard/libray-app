@@ -2,11 +2,15 @@ import type { Dictionary } from "./en";
 import * as collectionsShared from "./parts/collectionsShared";
 import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
+import * as shelfProgress from "./parts/shelfProgress";
+import * as shelfAi from "./parts/shelfAi";
 
 const de: Dictionary = {
   ...collectionsShared.de,
   ...collectionsIndex.de,
   ...collectionDetail.de,
+  ...shelfProgress.de,
+  ...shelfAi.de,
 
   "app.tagline": "Persönliche Bibliothek",
 
@@ -110,11 +114,7 @@ const de: Dictionary = {
   "scan.shelf.hint": "Fotografieren Sie die Buchrücken eines Regals: Die Bücher werden anhand ihres Textes erkannt.",
   "scan.shelf.detected": "Auf dem Buchrücken gelesen",
   "scan.shelf.unmatched": "Auf dem Buchrücken gelesen, aber in keinem Katalog gefunden. Text korrigieren oder Barcode scannen.",
-  "scan.shelf.reading": "Foto wird gelesen…",
-  "scan.shelf.analysing": "Buchrücken werden gelesen {done}/{total}…",
-  "scan.shelf.matching": "Bücher werden erkannt {done}/{total}…",
   "scan.shelf.done": "{added} erkannt, {choose} zur Auswahl, {unmatched} nicht gefunden, {duplicate} bereits im Stapel, {ignored} unlesbar.",
-  "scan.shelf.spine": "Foto des Buchrückens",
   "scan.shelf.unread": "Der Titel konnte nicht gelesen werden. Geben Sie ihn ein oder scannen Sie den Barcode.",
   "scan.shelf.choose": "Mehrere Bücher oder Ausgaben passen. Wählen Sie Ihres:",
   "scan.shelf.searchText": "Suchtext",

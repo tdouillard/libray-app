@@ -2,11 +2,15 @@ import type { Dictionary } from "./en";
 import * as collectionsShared from "./parts/collectionsShared";
 import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
+import * as shelfProgress from "./parts/shelfProgress";
+import * as shelfAi from "./parts/shelfAi";
 
 const fr: Dictionary = {
   ...collectionsShared.fr,
   ...collectionsIndex.fr,
   ...collectionDetail.fr,
+  ...shelfProgress.fr,
+  ...shelfAi.fr,
 
   "app.tagline": "Bibliothèque personnelle",
 
@@ -110,11 +114,7 @@ const fr: Dictionary = {
   "scan.shelf.hint": "Photographiez les tranches d’une étagère : les livres sont reconnus grâce à leur texte.",
   "scan.shelf.detected": "Lu sur la tranche",
   "scan.shelf.unmatched": "Lu sur la tranche mais introuvable dans les catalogues. Corrigez le texte ou scannez le code-barres.",
-  "scan.shelf.reading": "Lecture de la photo…",
-  "scan.shelf.analysing": "Lecture des tranches {done}/{total}…",
-  "scan.shelf.matching": "Identification des livres {done}/{total}…",
   "scan.shelf.done": "{added} identifié(s), {choose} à choisir, {unmatched} introuvable(s), {duplicate} déjà dans le lot, {ignored} illisible(s).",
-  "scan.shelf.spine": "Photo de la tranche",
   "scan.shelf.unread": "Le titre n’a pas pu être lu. Saisissez-le ou scannez le code-barres.",
   "scan.shelf.choose": "Plusieurs livres ou éditions correspondent. Choisissez le vôtre :",
   "scan.shelf.searchText": "Texte à chercher",

@@ -6,7 +6,7 @@ Libray lives in the same Supabase project as the other apps (see [Hub](https://g
 
 | Where | What |
 | --- | --- |
-| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `library_shares`. The client sends `Accept-Profile` / `Content-Profile: library`. |
+| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `library_shares`, `ai_usage`. The client sends `Accept-Profile` / `Content-Profile: library`. |
 | schema `ciam` (not exposed) | apps, groups, user rules, domains: who may use which app |
 | `public` | shared `profiles`, `delete_my_account()`, the `avatars` bucket, `has_app()` / `app_role()` |
 
@@ -35,12 +35,51 @@ All tables are in schema `library`, owned by the signed-in user and protected by
 - **books**: `kind` (Book / BD / Manga), `isbn`, `title`, `author`, `year`, `status` (owned / wishlist / reading / borrowed), `description`, `tags`, `cover`, `rating`
 - **collections**: `name`, `description`, `accent`, `type` (Default / Series / Author / Theme / Wishlist)
 - **collection_books**: link table
+- **ai_usage**: one row per user and day (UTC): the shelf photos sent to Claude with the shared key. Only `library.claim_ai_photo()` writes it; no one reads the table directly.
+
+## Reading shelf photos with Claude
+
+By default a shelf photo is read on the device (Tesseract.js). Claude can read it instead, which is more accurate for spines. Claude is optional and off until the user turns it on in the settings.
+
+**What leaves the device.** Only the photo, as a JPEG copy that the app makes, resized to fit Claude's image limits. The title and the other spine text come back from Claude. Nothing else is sent.
+
+**Two keys.**
+
+- **Own key**: the user pastes their own Anthropic key in the settings. It stays in that browser (`localStorage`) and is removed on sign-out. The browser calls Anthropic directly.
+- **Shared key**: the library's key, kept as a secret of the Supabase project. The browser calls the Edge Function `library-read-shelf` (`supabase/functions/library-read-shelf/`). It needs a signed-in user with the `library` app. The key never reaches the browser.
+
+**Limits (shared key only).** Each one is in the database, so they hold for every client:
+
+- 10 photos per person per day. The constant is `user_limit` in `library.claim_ai_photo()` (`supabase/schema.sql`).
+- 100 photos per day for all users together: `total_limit` in the same function.
+- Days are UTC. The function deletes the caller's `ai_usage` rows older than 30 days (`keep_days`).
+- The function always uses the Haiku model, accepts request bodies up to 8 MB, and answers 503 `not_configured` when the key is not set.
+
+A failed call to Claude still uses one photo of the quota. The quota is taken before Claude is called, so a bad request does not use one.
+
+**Set up the shared key.** Do this once, by the project owner.
+
+1. In the Claude Console, create a workspace named `Library`. Set a monthly spending limit, for example $5, on that workspace.
+2. In that workspace, create an API key. Copy it. It is shown once.
+3. Log in to the Supabase CLI once on this machine: `npx supabase login`.
+4. Store the key as a secret of the project. Typing it in the dashboard (Edge Functions → Secrets) keeps it out of the shell history. From the CLI:
+   `npx supabase secrets set ANTHROPIC_API_KEY=<key> --project-ref <ref>`
+5. Deploy the function: `npx supabase functions deploy library-read-shelf --project-ref <ref>`. `supabase/config.toml` sets `verify_jwt = false` for it, so the deploy needs no extra flag.
+6. The quota table and function come from `supabase/schema.sql`. They are created by `npm run db:setup` or by the `db` workflow on the next merge to `dev`, which applies the schema to the shared project.
+
+The function does not check the caller's token itself. It passes the caller's token to PostgREST when it takes the quota. An invalid or expired token fails there, so the function needs no service key.
+
+**Switch it off.** Remove the secret: `npx supabase secrets unset ANTHROPIC_API_KEY --project-ref <ref>`. The function then answers `not_configured`, and the app says the shared key is not configured and reads on the device. Users with their own key are not affected. To stop the function altogether, delete it in the dashboard.
+
+**Until it is set up** the shared key option says that it is not configured. Shelf photos are read on the device as before.
 
 `supabase/schema.sql` is idempotent; `npm run db:setup` applies it (the `db` workflow does the same on merges to `dev`).
 
 ## Deployment
 
 The frontend deploys to GitHub Pages (custom domain `library.tdouillard.fr`) through `.github/workflows/deploy-pages.yml` on every push to `dev` (or manually). The build reads the repository variables `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `OAUTH_CLIENT_ID`, and copies `index.html` to `404.html`.
+
+The Edge Function `library-read-shelf` is not deployed by a workflow. Deploy it by hand when its code changes (see [Reading shelf photos with Claude](#reading-shelf-photos-with-claude)).
 
 Other workflows:
 

@@ -1,12 +1,16 @@
 import * as collectionsShared from "./parts/collectionsShared";
 import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
+import * as shelfProgress from "./parts/shelfProgress";
+import * as shelfAi from "./parts/shelfAi";
 /* English dictionary: the source of truth for message keys (fr.ts and de.ts must define every key).
    `{name}` placeholders are filled by t(key, { name }). */
 const en = {
   ...collectionsShared.en,
   ...collectionsIndex.en,
   ...collectionDetail.en,
+  ...shelfProgress.en,
+  ...shelfAi.en,
 
   "app.tagline": "Personal library",
 
@@ -110,11 +114,7 @@ const en = {
   "scan.shelf.hint": "Photograph the spines of a shelf: books are recognised from their text.",
   "scan.shelf.detected": "Read on the spine",
   "scan.shelf.unmatched": "Read on the spine but not found in any catalogue. Correct the text or scan the barcode.",
-  "scan.shelf.reading": "Reading the photo…",
-  "scan.shelf.analysing": "Reading spines {done}/{total}…",
-  "scan.shelf.matching": "Identifying books {done}/{total}…",
   "scan.shelf.done": "{added} identified, {choose} to choose, {unmatched} not found, {duplicate} already in the batch, {ignored} unreadable.",
-  "scan.shelf.spine": "Photo of the spine",
   "scan.shelf.unread": "The title could not be read. Type it, or scan the barcode.",
   "scan.shelf.choose": "Several books or editions fit. Pick yours:",
   "scan.shelf.searchText": "Text to search",

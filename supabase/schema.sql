@@ -214,6 +214,49 @@ begin
   return body;
 end $$;
 
+-- Shelf photos read by Claude with the shared key (Edge Function supabase/functions/library-read-shelf).
+-- One row per user and day (UTC): the photos sent that day. Only claim_ai_photo() writes it; nobody reads the table
+-- directly (RLS on, no policies). The limits are the constants at the top of the function.
+create table if not exists library.ai_usage (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  photos integer not null default 0,
+  primary key (user_id, day)
+);
+alter table library.ai_usage enable row level security;
+
+-- Counts one photo for the caller and returns how many are left today. Raises 'no_access' for a caller without the
+-- library app, and 'quota' when the caller or everybody together has used up the day.
+-- The advisory lock serializes the claims, so two calls at the same time cannot both pass the total limit.
+create or replace function library.claim_ai_photo()
+returns integer
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  user_limit constant integer := 10;    -- photos per person and day
+  total_limit constant integer := 100;  -- photos per day for all users together
+  keep_days constant integer := 30;     -- the caller's older rows are deleted
+  uid uuid := (select auth.uid());
+  today date := (now() at time zone 'utc')::date;
+  used integer;
+begin
+  if uid is null or not public.has_app('library') then raise exception 'no_access'; end if;
+
+  delete from library.ai_usage u where u.user_id = uid and u.day < today - keep_days;
+
+  -- Held until the end of the transaction.
+  perform pg_advisory_xact_lock(hashtext('library.claim_ai_photo'));
+  if (select coalesce(sum(u.photos), 0) from library.ai_usage u where u.day = today) >= total_limit then
+    raise exception 'quota';
+  end if;
+
+  -- No row back means the caller's own limit is reached (the WHERE of the conflict update failed).
+  insert into library.ai_usage as a (user_id, day, photos) values (uid, today, 1)
+  on conflict (user_id, day) do update set photos = a.photos + 1 where a.photos < user_limit
+  returning a.photos into used;
+  if used is null then raise exception 'quota'; end if;
+  return user_limit - used;
+end $$;
+
 -- Grants. Usage on the schema is open to anon only so that shared_library() can be called; anon gets no table.
 revoke all on schema library from public;
 grant usage on schema library to anon, authenticated;
@@ -232,6 +275,9 @@ grant execute on function library.shared_library(text) to anon, authenticated;
 revoke all on library.bookstore_pages from anon, authenticated;
 revoke all on function library.bookstore_page(text) from public, anon;
 grant execute on function library.bookstore_page(text) to authenticated;
+revoke all on library.ai_usage from anon, authenticated;
+revoke all on function library.claim_ai_photo() from public, anon;
+grant execute on function library.claim_ai_photo() to authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keep-alive for the OLD project B only. Project A (the shared project) is kept awake by the platform; this block is

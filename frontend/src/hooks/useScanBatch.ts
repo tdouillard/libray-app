@@ -3,7 +3,7 @@ import { lookupBookReport } from "../services/bookLookup";
 import type { ProviderTrace } from "../services/bookLookup";
 import { failureReason, logScanFailure, type ScanFailureReason } from "../services/scanLogs";
 import { normalizeIsbn } from "../services/isbn";
-import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type DetectedSpine } from "../services/shelfSearch";
+import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
 import type { Book, BookKind } from "../types";
 
 const STORAGE_KEY = "libray.scanBatch";
@@ -53,6 +53,22 @@ interface BatchState {
 
 export type AddResult = "added" | "duplicate" | "invalid";
 export type DetectedResult = "added" | "duplicate" | "choose" | "unmatched" | "ignored";
+
+/** Spine photos are the bulk of the session: when the storage is full, the list is kept without them. */
+function save(state: BatchState) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return;
+  } catch {
+    /* quota exceeded: retry below */
+  }
+  const withoutImages = (list: ScannedBook[]) => list.map((b) => ({ ...b, spineImage: undefined }));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ main: withoutImages(state.main), rescan: withoutImages(state.rescan) }));
+  } catch {
+    /* storage unavailable: the session just won't survive a reload */
+  }
+}
 
 function loadState(): BatchState {
   try {
@@ -111,11 +127,7 @@ export function useScanBatch(libraryIsbns: string[]) {
 
   const commit = useCallback((next: BatchState) => {
     stateRef.current = next;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      /* storage full or unavailable: the session just won't survive a reload */
-    }
+    save(next);
     if (aliveRef.current) rerender();
   }, []);
 
@@ -211,11 +223,12 @@ export function useScanBatch(libraryIsbns: string[]) {
   );
 
   /**
-   * Adds a spine read from a shelf photo. A sure match goes through the normal ISBN lookup; otherwise the entry
-   * waits for the user, with the possible books or with the text to correct. Text that is not words is dropped.
+   * Adds a spine read from a shelf photo, with the answer of the search (null: the search failed, or there is no
+   * title to search). A sure match goes through the normal ISBN lookup; otherwise the entry waits for the user,
+   * with the possible books or with the text to correct. Text that is not words is dropped.
    */
   const addDetected = useCallback(
-    async (spine: DetectedSpine, kind: BookKind): Promise<DetectedResult> => {
+    (spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null): DetectedResult => {
       const detected = spineLabel(spine);
       const spineImage = spine.image;
       const isKnown = () =>
@@ -223,11 +236,9 @@ export function useScanBatch(libraryIsbns: string[]) {
         [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.source === "shelf" && b.detected === detected);
       if (isKnown()) return "duplicate";
 
-      const match = await findCandidates(spine).catch(() => null);
       if (match?.confidence === "sure") {
         return add(match.candidates[0].isbn, kind, { source: "shelf", detected, spineImage }) === "added" ? "added" : "duplicate";
       }
-      if (isKnown()) return "duplicate";
       const candidates = match?.candidates ?? [];
       if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
 
@@ -236,7 +247,8 @@ export function useScanBatch(libraryIsbns: string[]) {
         isbn: "",
         kind,
         status: candidates.length > 0 ? "choose" : "notFound",
-        reason: candidates.length > 0 ? undefined : match ? "not-found" : "error",
+        // A failed search is an error; a spine without title was never searched, so it is simply not found.
+        reason: candidates.length > 0 ? undefined : match === null && spine.title.trim() !== "" ? "error" : "not-found",
         owned: false,
         confirmed: false,
         title: detected,
