@@ -46,6 +46,8 @@ export interface ScannedBook {
   spineImage?: string;
   /** Possible books for the text of the spine, best first (only when status is "choose"). */
   candidates?: Candidate[];
+  /** The title and author already come from the catalogue: kept as they are when the ISBN lookup fails. */
+  fromCatalogue?: boolean;
 }
 
 interface BatchState {
@@ -72,12 +74,22 @@ function save(state: BatchState) {
   }
 }
 
+/** What the catalogue search of a shelf photo already knows about the book. */
+const known = (c: Candidate): Partial<ScannedBook> => ({
+  title: c.title,
+  author: c.author,
+  volume: c.volume === undefined ? undefined : String(c.volume),
+  publisher: c.publisher,
+  series: c.series,
+  fromCatalogue: true,
+});
+
 function loadState(): BatchState {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as BatchState | null;
     if (!raw || !Array.isArray(raw.main) || !Array.isArray(raw.rescan)) return { main: [], rescan: [] };
     // A lookup interrupted by a reload never finishes: let the user retry it with the re-lookup button.
-    const settle = (b: ScannedBook): ScannedBook => (b.status === "loading" ? { ...b, status: "notFound" } : b);
+    const settle = (b: ScannedBook): ScannedBook => (b.status === "loading" ? { ...b, status: b.fromCatalogue ? "found" : "notFound" } : b);
     return { main: raw.main.map(settle), rescan: raw.rescan.map(settle) };
   } catch {
     return { main: [], rescan: [] };
@@ -174,6 +186,10 @@ export function useScanBatch(libraryIsbns: string[]) {
             });
             return;
           }
+          if (entry.fromCatalogue) {
+            patch(id, { status: "found", reason: undefined, trace: undefined });
+            return;
+          }
           const trace = report?.trace ?? [];
           const reason = failureReason(report ? trace : undefined);
           patch(id, { status: "notFound", reason, trace });
@@ -240,7 +256,7 @@ export function useScanBatch(libraryIsbns: string[]) {
 
       if (match?.confidence === "sure") {
         const best = match.candidates[0];
-        return add(best.isbn, kind, { source: "shelf", detected, spineImage, series: best.series }) === "added" ? "added" : "duplicate";
+        return add(best.isbn, kind, { source: "shelf", detected, spineImage, ...known(best) }) === "added" ? "added" : "duplicate";
       }
       const candidates = match?.candidates ?? [];
       if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
@@ -277,7 +293,7 @@ export function useScanBatch(libraryIsbns: string[]) {
     (id: string, isbn: string): boolean => {
       if ([...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id !== id && b.isbn === isbn)) return false;
       const chosen = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id)?.candidates?.find((c) => c.isbn === isbn);
-      patch(id, { isbn, status: "loading", candidates: undefined, reason: undefined, series: chosen?.series });
+      patch(id, { isbn, status: "loading", candidates: undefined, reason: undefined, ...(chosen ? known(chosen) : {}) });
       enqueue(id);
       return true;
     },

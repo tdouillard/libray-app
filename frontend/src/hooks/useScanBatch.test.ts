@@ -169,6 +169,19 @@ describe("useScanBatch", () => {
       await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found", detected: spine.title }));
     });
 
+    it("keeps the title from the catalogue when the ISBN lookup fails, or was cut short by a reload", async () => {
+      lookupMock.mockRejectedValueOnce(new Error("offline"));
+      const { result } = renderHook(() => useScanBatch([]));
+      act(() => {
+        result.current.addDetected(spine, "BD", { confidence: "sure", candidates: [candidate(ISBN_A)] });
+      });
+      // Shown at once, and saved so that a reload finds it.
+      expect(result.current.main[0]).toMatchObject({ status: "loading", title: "Goetz" });
+      const reloaded = renderHook(() => useScanBatch([]));
+      expect(reloaded.result.current.main[0]).toMatchObject({ status: "found", title: "Goetz" });
+      await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", title: "Goetz", isbn: ISBN_A }));
+    });
+
     it("keeps the series of the matched volume for the row, never in the library book", async () => {
       const { result } = renderHook(() => useScanBatch([]));
       const zheng = { isbn: ISBN_A, title: "La rivière des perles", series: "Zheng Shi", volume: 1, french: true, score: 1 };

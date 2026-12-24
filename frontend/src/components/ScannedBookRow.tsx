@@ -87,7 +87,7 @@ export function ScannedBookRow({
       <div className="min-w-0 flex-1">
         {(!field || book.owned || notFound) && (
           <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900">
-            {!field && (loading ? "Looking up…" : headline(book))}
+            {!field && (loading && !book.fromCatalogue ? "Looking up…" : headline(book))}
             {book.owned && (
               <span className="ml-1.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
                 Owned
