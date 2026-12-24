@@ -47,6 +47,22 @@ function run(read: ShelfReader, searcher: ShelfSearcher | ReturnType<typeof fake
 }
 
 describe("scanShelf", () => {
+  it("shows the stage of the reader while preparing, and drops it once the spines are found", async () => {
+    const gate = deferred<void>();
+    const { states, promise } = run(async (_, e) => {
+      e.onStage?.({ step: "download", percent: 10 });
+      e.onStage?.({ step: "search" });
+      await gate.promise;
+      e.onSpines([]);
+    }, fakeSearcher({}), makeAdd());
+    await flush();
+    expect(states[states.length - 1]).toMatchObject({ phase: "preparing", stage: { step: "search" } });
+    gate.resolve();
+    await promise;
+    expect(states[states.length - 1]).toMatchObject({ phase: "done" });
+    expect(states[states.length - 1]).not.toHaveProperty("stage");
+  });
+
   it("shows every spine as waiting, reading, searching, then found", async () => {
     const gate = deferred<void>();
     const quick = deferred<ShelfMatch>();

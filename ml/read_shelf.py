@@ -1,12 +1,15 @@
 """Read the text on book spines in shelf photos: detect spines, then read them with PP-OCRv5.
 
 CLI: python read_shelf.py [photos...]   (default: every photos/*.jpg)
-Writes out/models/<stem>.json for each photo.
+Writes out/models/<stem>.json for each photo (OUT=<folder> to write elsewhere).
 """
 import json
+import os
 import re
 import sys
 import time
+import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import cv2
@@ -16,7 +19,7 @@ from ocr import find_lines, read_line
 
 HERE = Path(__file__).resolve().parent
 PHOTOS = HERE / "photos"
-OUT = HERE / "out/models"
+OUT = Path(os.environ.get("OUT", HERE / "out/models"))
 
 from detect import detect
 
@@ -45,25 +48,30 @@ def straighten(img, quad):
 
 
 def candidates(img, turn, spine_size, flips=(0, 2)):
-    """Lines read on the spine turned by `turn` x 90 degrees, both ways up, with their box on the unturned spine."""
+    """Lines read on the spine turned by `turn` x 90 degrees, with their box on the unturned spine. The widest texts are
+    read both ways up; the way that reads best is then used for the others."""
     W, H = spine_size
-    found = []
+    boxes = []
     for box in find_lines(img):
         x0, y0, x1, y1 = (int(round(v)) for v in box)
         x0, y0, x1, y1 = max(0, x0), max(0, y0), min(img.shape[1], x1), min(img.shape[0], y1)
         w, h = x1 - x0, y1 - y0
         # Much taller than wide: letters lying on their side, read in the other turn. A single digit is up to twice as tall.
-        if w < 4 or h < 4 or h > 2.2 * w:
-            continue
+        if w >= 4 and h >= 4 and h <= 2.2 * w:
+            boxes.append((x0, y0, x1, y1))
+    found, score = [], {flip: 0.0 for flip in flips}
+    for k, (x0, y0, x1, y1) in enumerate(sorted(boxes, key=lambda b: b[0] - b[2])):
         patch = img[y0:y1, x0:x1]
         # Back to the unturned spine (turn 1 = clockwise).
         box = (x0, y0, x1, y1) if turn == 0 else (y0, H - x1, y1, H - x0)
-        for flip in flips:
+        settled = k >= 2 and max(score.values()) > 0
+        for flip in [max(score, key=score.get)] if settled else flips:
             text, conf = read_line(cv2.rotate(patch, cv2.ROTATE_180) if flip else patch)
             text = text.strip()
             size = sum(ch.isalnum() for ch in text)
             if size and conf >= MIN_CONF:
-                found.append({"text": text, "conf": conf, "size": size, "h": h, "turn": turn + flip, "box": box})
+                score[flip] += conf ** 2 * size
+                found.append({"text": text, "conf": conf, "size": size, "h": y1 - y0, "turn": turn + flip, "box": box})
     return found
 
 
@@ -104,6 +112,46 @@ def read_spine(photo, quad):
     return sorted(kept, key=lambda l: (place(l)[0] if main_first else -place(l)[0], *place(l)[1:]))
 
 
+def halves(quad, share):
+    """The quad cut in two along its length, at `share` of its height."""
+    (cx, cy), (w, h), a = cv2.minAreaRect(np.asarray(quad, np.float32))
+    if w < h:
+        w, h, a = h, w, a + 90
+    a = np.radians((a + 45) % 180 - 45)
+    u, v = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
+    o = np.array([cx, cy]) - u * w / 2 - v * h / 2
+    return [np.array([o + v * y0, o + u * w + v * y0, o + u * w + v * y1, o + v * y1], np.float32)
+            for y0, y1 in ((0, h * share), (h * share, h))]
+
+
+def plain(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text.upper()) if c.isalnum())
+
+
+def seam(lines):
+    """Height between two books read as one spine: the same words (author, series) written twice, one above the other."""
+    along = [l for l in lines if l["turn"] in (0, 2) and len(plain(l["text"])) >= 5]
+    for i, a in enumerate(along):
+        for b in along[i + 1:]:
+            A, B = sorted((a["box"], b["box"]), key=lambda box: box[1])
+            wide = min(A[2], B[2]) - max(A[0], B[0])
+            apart = (B[1] + B[3]) / 2 - (A[1] + A[3]) / 2
+            if (wide > 0.5 * min(A[2] - A[0], B[2] - B[0]) and apart > 0.7 * min(a["h"], b["h"])
+                    and SequenceMatcher(None, plain(a["text"]), plain(b["text"])).ratio() >= 0.8):
+                return (A[3] + B[1]) / 2
+    return None
+
+
+def read_books(photo, quad, depth=0):
+    """(quad, lines) of each book of a spine: two thin volumes can be found as one."""
+    lines = read_spine(photo, quad)
+    y = seam(lines) if depth < 2 else None
+    height = min(cv2.minAreaRect(np.asarray(quad, np.float32))[1])
+    if y is None or not 0.2 * height < y < 0.8 * height:
+        return [(quad, lines)]
+    return [book for half in halves(quad, y / height) for book in read_books(photo, half, depth + 1)]
+
+
 def spine_result(lines):
     texts = [l["text"] for l in lines]
     title = " ".join(t for t in texts if not VOLUME_ONLY.fullmatch(t))
@@ -131,11 +179,11 @@ def read_photo(path):
     spines = []
     for s in detect(img):
         quad = np.asarray(s["quad"], np.float32).reshape(4, 2)
-        lines = read_spine(img, quad)
-        title, volume = spine_result(lines)
-        spines.append({"title": title, "volume": volume,
-                       "lines": [l["text"] for l in lines],
-                       "quad": quad.tolist()})
+        for book, lines in read_books(img, quad):
+            title, volume = spine_result(lines)
+            spines.append({"title": title, "volume": volume,
+                           "lines": [l["text"] for l in lines],
+                           "quad": np.asarray(book).tolist()})
     ms = int(round((time.perf_counter() - t0) * 1000))
     return {"photo": path.name, "ms": ms, "spines": spines}
 

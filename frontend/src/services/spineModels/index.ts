@@ -1,7 +1,11 @@
-import type { DetectedSpine } from "../shelfSearch";
-import type { WorkerReply } from "./shelf.worker";
+import { booksOfSpine, usualThickness } from "../shelfReader";
+import { looksLikeTitle, type DetectedSpine } from "../shelfSearch";
+import type { ShelfReadEvents, ShelfReader } from "../shelfScanTypes";
+import { ensureModels } from "./modelFiles";
+import type { WorkerReply, WorkerRequest } from "./shelf.worker";
+import type { SpineBox } from "./types";
 
-/** What the models worker needs from the browser. */
+/** What the models reader needs from the browser. */
 export function modelsSupported(): boolean {
   return (
     typeof Worker !== "undefined" &&
@@ -11,62 +15,250 @@ export function modelsSupported(): boolean {
   );
 }
 
-interface Job {
-  onProgress?: (done: number, total: number) => void;
-  resolve: (spines: DetectedSpine[]) => void;
-  reject: (error: Error) => void;
+/** Workers that read the spines: one on a phone with little memory, up to three otherwise. */
+export function poolSize(memory: number | undefined, cores: number): number {
+  if (memory !== undefined && memory < 4) return 1;
+  return Math.min(3, Math.max(1, Math.floor(cores / 2)));
 }
 
-let worker: Worker | undefined;
-let current: Job | undefined;
-/** One photo at a time: the worker reads one and the next waits for it. */
+/** How long the workers wait for the next photo before they are stopped, to free the memory of the phone. */
+const IDLE_MS = 60_000;
+
+interface Slot {
+  worker: Worker;
+  /** The request in flight: its answer, or the error that stopped the worker, settles it. */
+  pending?: { resolve: (reply: WorkerReply) => void; reject: (error: Error) => void };
+  /** Failed or crashed: never given work again. */
+  broken: boolean;
+}
+
+interface Spine {
+  id: string;
+  box: SpineBox;
+  thickness: number;
+  /** Small picture of the spine as it stands. */
+  image: string;
+}
+
+let pool: Slot[] = [];
+/** One photo at a time: the workers read one and the next waits for it. */
 let queue: Promise<unknown> = Promise.resolve();
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let scans = 0;
 
-/** Stops a worker and forgets it, so that the next photo starts a fresh one. */
-function retire(broken: Worker): void {
-  broken.terminate();
-  if (worker === broken) worker = undefined;
+const abortError = () => new DOMException("The shelf scan was stopped", "AbortError");
+
+function spawn(): Slot {
+  const worker = new Worker(new URL("./shelf.worker.ts", import.meta.url), { type: "module" });
+  const slot: Slot = { worker, broken: false };
+  worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+    const pending = slot.pending;
+    slot.pending = undefined;
+    if (event.data.type === "error") {
+      // A failed run can leave the models in a bad state: this worker is not given work again.
+      slot.broken = true;
+      pending?.reject(new Error(event.data.message));
+    } else {
+      pending?.resolve(event.data);
+    }
+  };
+  worker.onerror = (event: ErrorEvent) => {
+    const pending = slot.pending;
+    slot.pending = undefined;
+    slot.broken = true;
+    pending?.reject(new Error(event.message || "The shelf reader stopped"));
+  };
+  return slot;
 }
 
-function start(): Worker {
-  const created = new Worker(new URL("./shelf.worker.ts", import.meta.url), { type: "module" });
-  created.onmessage = (event: MessageEvent<WorkerReply>) => {
-    const job = current;
-    if (!job) return;
-    const reply = event.data;
-    if (reply.type === "progress") {
-      job.onProgress?.(reply.done, reply.total);
+const live = (): Slot[] => pool.filter((slot) => !slot.broken);
+
+/** Adds workers up to `size`. A worker that cannot start is not a failure of the scan: the others read the spines. */
+function growTo(size: number): void {
+  while (live().length < size) {
+    try {
+      pool.push(spawn());
+    } catch {
       return;
     }
-    current = undefined;
-    if (reply.type === "done") {
-      job.resolve(reply.spines);
-      return;
-    }
-    // A failed run can leave the models in a bad state: the next photo gets a new worker.
-    retire(created);
-    job.reject(new Error(reply.message));
-  };
-  created.onerror = (event: ErrorEvent) => {
-    const job = current;
-    current = undefined;
-    retire(created);
-    job?.reject(new Error(event.message || "The shelf reader stopped"));
-  };
-  return created;
+  }
 }
 
-function send(photo: Blob, onProgress?: (done: number, total: number) => void): Promise<DetectedSpine[]> {
+function retire(slot: Slot): void {
+  slot.broken = true;
+  slot.worker.terminate();
+  pool = pool.filter((other) => other !== slot);
+}
+
+function stopWorkers(): void {
+  for (const slot of pool) slot.worker.terminate();
+  pool = [];
+}
+
+function send(slot: Slot, message: WorkerRequest): Promise<WorkerReply> {
   return new Promise((resolve, reject) => {
-    const active = worker ?? (worker = start());
-    current = { onProgress, resolve, reject };
-    active.postMessage({ photo });
+    slot.pending = { resolve, reject };
+    slot.worker.postMessage(message);
   });
 }
 
-/** Reads the spines of a shelf photo with the models, in a worker that stays up for the next photos. */
-export function readShelfWithModels(photo: Blob, onProgress?: (done: number, total: number) => void): Promise<DetectedSpine[]> {
-  const job = queue.then(() => send(photo, onProgress));
+/** Sends a request and checks the kind of answer that comes back. */
+async function ask<T extends WorkerReply["type"]>(slot: Slot, message: WorkerRequest, type: T): Promise<Extract<WorkerReply, { type: T }>> {
+  const reply = await send(slot, message);
+  if (reply.type !== type) throw new Error(`Unexpected answer of the shelf reader: ${reply.type}`);
+  return reply as Extract<WorkerReply, { type: T }>;
+}
+
+/** The short side of the spine on the photo: the thickness of the book. */
+function thicknessOf({ quad: [p0, p1, p2] }: SpineBox): number {
+  return Math.min(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), Math.hypot(p2[0] - p1[0], p2[1] - p1[1]));
+}
+
+/** Rejects with AbortError as soon as the signal is aborted, whatever the job is doing. */
+function untilAborted<T>(job: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    job.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/**
+ * Reads a shelf photo with the models. Streams like shelfReader.ts: the spines first, then each spine as its
+ * books are read. Rejects with AbortError when stopped, after terminating the workers at once.
+ */
+export const readShelfWithModels: ShelfReader = (photo, events) => {
+  const { signal } = events;
+  const job = queue.then(() => readOnce(photo, events));
   queue = job.catch(() => undefined);
-  return job;
+  return signal ? untilAborted(job, signal) : job;
+};
+
+async function readOnce(photo: Blob, events: ShelfReadEvents): Promise<void> {
+  const { signal } = events;
+  if (signal?.aborted) throw abortError();
+  clearTimeout(idleTimer);
+  let onAbort = () => {};
+  const stopped = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      stopWorkers();
+      reject(abortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([detectAndRead(photo, events), stopped]);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    idleTimer = setTimeout(stopWorkers, IDLE_MS);
+  }
+}
+
+async function detectAndRead(photo: Blob, events: ShelfReadEvents): Promise<void> {
+  const { signal } = events;
+  // Nothing is reported after an abort, not even by a step that was already running.
+  const say = (send: () => void) => {
+    if (!signal?.aborted) send();
+  };
+  const scan = ++scans;
+  const size = poolSize((navigator as { deviceMemory?: number }).deviceMemory, navigator.hardwareConcurrency ?? 1);
+
+  await ensureModels((percent) => say(() => events.onStage?.({ step: "download", percent })));
+  say(() => events.onStage?.({ step: "search" }));
+
+  try {
+    // One worker finds the spines; the others start loading only now.
+    if (live().length === 0) pool.push(spawn());
+    const detector = live()[0];
+    const detection = ask(detector, { type: "detect", scan, photo }, "spines").catch((error: Error) => {
+      retire(detector);
+      throw error;
+    });
+    growTo(size);
+    const { boxes, previews } = await detection;
+
+    const spines: Spine[] = boxes.map((box, index) => ({ id: crypto.randomUUID(), box, thickness: thicknessOf(box), image: previews[index] }));
+    say(() => events.onSpines(spines.map(({ id, image }) => ({ id, image }))));
+    if (spines.length > 0) await readSpines(photo, scan, spines, events, say);
+  } finally {
+    // The decoded photos are freed: the workers stay up for the next photo.
+    for (const slot of live()) if (!slot.pending) slot.worker.postMessage({ type: "release" });
+  }
+}
+
+/**
+ * Reads the spines with the live workers: each one takes the next spine when it is free. A worker that fails hands
+ * its spine to another; the scan fails only when no worker is left. Then the spines without a title are decided.
+ */
+function readSpines(photo: Blob, scan: number, spines: Spine[], events: ShelfReadEvents, say: (send: () => void) => void): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const waiting = [...spines];
+    const titled: Spine[] = [];
+    const unclear: { spine: Spine; found: DetectedSpine[] }[] = [];
+    let inFlight = 0;
+    let finished = false;
+
+    const settle = (spine: Spine, found: DetectedSpine[]) => {
+      const kept = found.filter((book) => looksLikeTitle(book.title));
+      if (kept.length > 0) {
+        titled.push(spine);
+        say(() => events.onRead(spine.id, kept));
+      } else {
+        unclear.push({ spine, found });
+        say(() => events.onUnclear?.(spine.id));
+      }
+    };
+
+    /**
+     * Once every spine is read: a spine with no title is a book when it is as thick as the usual titled spines,
+     * as in shelfReader.ts. Otherwise it is reported with no books.
+     */
+    const decide = () => {
+      const usual = usualThickness(titled.map((spine) => spine.thickness));
+      for (const { spine, found } of unclear) {
+        const decided = booksOfSpine(
+          found.map((book) => book.title),
+          spine.thickness,
+          usual
+        );
+        // Same count of books as read: each keeps its own volume and picture.
+        say(() => events.onRead(spine.id, decided.map((book, index) => ({ ...found[index], title: book.title, reliable: true }))));
+      }
+    };
+
+    const pump = (): void => {
+      if (finished) return;
+      for (const slot of live()) {
+        if (waiting.length === 0) break;
+        if (slot.pending) continue;
+        const spine = waiting.shift()!;
+        inFlight += 1;
+        say(() => events.onReading?.(spine.id));
+        ask(slot, { type: "read", scan, photo, box: spine.box }, "books").then(
+          (reply) => {
+            inFlight -= 1;
+            settle(spine, reply.books);
+            pump();
+          },
+          (error: Error) => {
+            inFlight -= 1;
+            retire(slot);
+            waiting.unshift(spine);
+            pump();
+            if (inFlight === 0 && live().length === 0 && !finished) {
+              finished = true;
+              reject(error);
+            }
+          }
+        );
+      }
+      if (waiting.length === 0 && inFlight === 0 && !finished) {
+        finished = true;
+        decide();
+        resolve();
+      }
+    };
+    pump();
+  });
 }

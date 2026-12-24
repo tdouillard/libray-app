@@ -59,4 +59,23 @@ describe("ScannedBookRow (shelf photo)", () => {
     await userEvent.type(input, "Jeremiah Strike{Enter}");
     expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
   });
+
+  it("shows the text read on the spine once: in the search field, not above it", () => {
+    setup(entry);
+    expect(screen.getByRole("textbox")).toHaveValue("STRIKF");
+    expect(screen.queryByTestId("scan-detected")).toBeNull();
+    expect(screen.queryByText("STRIKF")).toBeNull();
+  });
+
+  it("keeps the title and the spine line on a row without the search field", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", candidates: undefined });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("STRIKF")).toBeInTheDocument();
+    expect(screen.getByTestId("scan-detected")).toHaveTextContent("Read on the spine: “STRIKF”");
+  });
+
+  it("makes each candidate at least 44 px high, to tap on a phone", () => {
+    setup(entry);
+    expect(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/ })).toHaveClass("min-h-[44px]");
+  });
 });

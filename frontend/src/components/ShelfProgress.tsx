@@ -1,6 +1,10 @@
+import { useEffect, useRef } from "react";
 import { useI18n } from "../i18n/I18nContext";
 import type { ShelfItemStatus, ShelfScanState } from "../services/shelfScan";
 import { SpineImage } from "./SpineImage";
+
+/* After the user touches the spine list, it stops following the reader for this long. */
+const USER_PAUSE_MS = 5000;
 
 interface ShelfProgressProps {
   state: ShelfScanState;
@@ -30,10 +34,19 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
   const { t } = useI18n();
   const over = state.phase === "done" || state.phase === "stopped";
   const preparing = state.phase === "preparing";
+  // Only the download of the models has a known size: the other stages show an indeterminate bar.
+  const download = preparing && state.stage?.step === "download" ? state.stage.percent : undefined;
 
   // Reading and searching count for half of the bar each.
   const share = state.total === 0 ? 0 : (state.read + state.searched) / (2 * state.total);
   const percent = state.phase === "done" ? 100 : Math.round(share * 100);
+
+  const note =
+    download !== undefined
+      ? t("scan.progress.downloading", { percent: download })
+      : state.stage?.step === "search"
+        ? t("scan.progress.looking")
+        : t(reader === "ai" ? "scan.progress.preparingAi" : "scan.progress.preparingDevice");
 
   const summary = {
     found: state.found,
@@ -43,13 +56,69 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
     ignored: state.ignored,
   };
 
+  // The list follows the spine being read, in its own scroll box (never the page), unless the user is using it.
+  const listRef = useRef<HTMLUListElement>(null);
+  const touchedAt = useRef(0);
+  const autoTop = useRef(0);
+  const running = !preparing && !over;
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !running || Date.now() - touchedAt.current < USER_PAUSE_MS) return;
+    const reading = list.querySelector<HTMLElement>('[data-status="reading"]');
+    if (!reading) return;
+    list.scrollTop = reading.offsetTop;
+    // The browser may clamp the value: remember what it really is, so this is not taken for the user.
+    autoTop.current = list.scrollTop;
+  }, [state.items, running]);
+  const userScrolled = () => {
+    touchedAt.current = Date.now();
+  };
+  const onListScroll = () => {
+    const list = listRef.current;
+    if (list && Math.abs(list.scrollTop - autoTop.current) > 2) userScrolled();
+  };
+
+  const list = (
+    <ul
+      ref={listRef}
+      onScroll={onListScroll}
+      onPointerDown={userScrolled}
+      onWheel={userScrolled}
+      className="relative mt-2 max-h-[40vh] space-y-1.5 overflow-y-auto overflow-x-hidden pr-1"
+    >
+      {state.items.map((item) => {
+        const style = STATUS_STYLE[item.status];
+        return (
+          <li
+            key={item.id}
+            data-status={item.status}
+            className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-slate-100 bg-white p-1.5"
+          >
+            {/* A spine is long and thin: it needs the whole width to be readable on a phone. */}
+            <div className="w-full">{item.image && <SpineImage src={item.image} />}</div>
+            <p className="min-w-0 flex-1 break-words text-sm text-slate-900">{item.text || "…"}</p>
+            <span
+              className={`inline-flex max-w-[6.5rem] shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-center text-[11px] font-bold leading-tight ${style.tone}`}
+            >
+              <span aria-hidden="true">{style.icon}</span>
+              <span>{t(`scan.progress.status.${item.status}`)}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
     <section aria-label={t("scan.progress.panel")} className="min-w-0 overflow-hidden rounded-3xl border border-indigo-200 bg-white p-3">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           {photo && <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">{photo}</p>}
-          <p className="break-words text-sm font-semibold text-slate-900">
-            {t("scan.progress.title", { read: state.read, searched: state.searched, total: state.total, found: state.found })}
+          {/* One line at 360 px: the counts are short, and anything longer is cut rather than wrapped. */}
+          <p className="truncate text-sm font-semibold text-slate-900">
+            {preparing
+              ? t("scan.progress.reading")
+              : t("scan.progress.title", { read: state.read, total: state.total, found: state.found })}
           </p>
         </div>
         {over ? (
@@ -71,7 +140,7 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
         )}
       </div>
 
-      {preparing ? (
+      {preparing && download === undefined ? (
         <div
           role="progressbar"
           aria-label={t("scan.progress.label")}
@@ -85,44 +154,32 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
           aria-label={t("scan.progress.label")}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={percent}
+          aria-valuenow={download ?? percent}
           className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"
         >
-          <div className="h-full rounded-full bg-indigo-600 transition-[width] duration-300" style={{ width: `${percent}%` }} />
+          <div className="h-full rounded-full bg-indigo-600 transition-[width] duration-300" style={{ width: `${download ?? percent}%` }} />
         </div>
       )}
 
-      {preparing && (
-        <p className="mt-2 break-words text-xs text-slate-600">
-          {reader === "ai" ? t("scan.progress.preparingAi") : t("scan.progress.preparingDevice")}
-        </p>
-      )}
-
-      {!preparing && (
-        <ul className="mt-3 max-h-[40vh] space-y-1.5 overflow-y-auto overflow-x-hidden pr-1">
-          {state.items.map((item) => {
-            const style = STATUS_STYLE[item.status];
-            return (
-              <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-slate-100 bg-white p-1.5">
-                {/* A spine is long and thin: it needs the whole width to be readable on a phone. */}
-                <div className="w-full">{item.image && <SpineImage src={item.image} />}</div>
-                <p className="min-w-0 flex-1 break-words text-sm text-slate-900">{item.text || "…"}</p>
-                <span
-                  className={`inline-flex max-w-[6.5rem] shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-center text-[11px] font-bold leading-tight ${style.tone}`}
-                >
-                  <span aria-hidden="true">{style.icon}</span>
-                  <span>{t(`scan.progress.status.${item.status}`)}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {preparing && <p className="mt-2 break-words text-xs text-slate-600">{note}</p>}
 
       {/* The only live region of the panel: the rows change too often to be read aloud one by one. */}
-      <p role="status" aria-live="polite" className="mt-2 break-words text-xs font-semibold text-slate-700">
+      <p role="status" aria-live="polite" className="mt-2 break-words text-xs font-semibold text-slate-700 empty:mt-0">
         {over && t(state.phase === "done" ? "scan.progress.summaryDone" : "scan.progress.summaryStopped", summary)}
       </p>
+
+      {/* Once the scan is over the list is folded: the books to validate come right under this panel. */}
+      {!preparing &&
+        (over ? (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-xs font-semibold text-indigo-700">
+              {state.total === 1 ? t("scan.progress.showOneSpine") : t("scan.progress.showSpines", { count: state.total })}
+            </summary>
+            {list}
+          </details>
+        ) : (
+          list
+        ))}
     </section>
   );
 }

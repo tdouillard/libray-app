@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { convexIntersectionArea, corners, detectSpines, joinPieces, overlap, pyRound, suppress, type Box } from "./spineDetector";
+import { convexIntersectionArea, corners, detectSpines, joinPieces, overlap, pyRound, settle, suppress, type Box } from "./spineDetector";
 import type { Matrix, Picture, Point, RunModel } from "./types";
 
-const SIZE = 1280;
+const SIZE = 1024;
 
 /** Overlap of random box pairs from detect._overlap (ml/detect.py), made by a throwaway script on the same boxes. */
 const PYTHON_OVERLAPS: [Box, Box, number][] = [
@@ -205,5 +205,32 @@ describe("detectSpines", () => {
     expect(await detectSpines(strict.photo, strict.run)).toEqual([]);
     const loose = make();
     expect(await detectSpines(loose.photo, loose.run, 0.1)).toHaveLength(1);
+  });
+});
+
+describe("settle", () => {
+  it("fits one straight box through the partial and tilted answers of the cells", () => {
+    // A book from x = 100 to 700 and y = 90 to 110. Cells see 200 pixels each way at most, and tilt by turns.
+    const boxes: Box[] = [];
+    const cells: Point[] = [];
+    for (let x = 140; x <= 660; x += 40) {
+      const low = Math.max(100, x - 200);
+      const high = Math.min(700, x + 200);
+      const tilt = (x / 40) % 2 === 0 ? 0.03 : -0.03;
+      const middle = (low + high) / 2 - x;
+      cells.push([x, 100]);
+      boxes.push([x + middle * Math.cos(tilt), 100 + middle * Math.sin(tilt), high - low, 20, tilt]);
+    }
+    const [[cx, cy, w, h, angle]] = settle(boxes, boxes.map(() => 0.5), cells, [6]);
+    expect(cx).toBeCloseTo(400, -1);
+    expect(cy).toBeCloseTo(100, 0);
+    expect(w).toBeGreaterThan(540);
+    expect(h).toBeCloseTo(20, 5);
+    expect(Math.abs(angle)).toBeLessThan(0.01);
+  });
+
+  it("keeps a box that no other cell confirms", () => {
+    const box: Box = [50, 50, 40, 10, 0];
+    expect(settle([box], [0.9], [[50, 50]], [0])).toEqual([box]);
   });
 });

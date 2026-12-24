@@ -1,5 +1,5 @@
 import type { DetectedResult } from "../hooks/useScanBatch";
-import type { ShelfReader } from "./shelfScanTypes";
+import type { ShelfReadStage, ShelfReader } from "./shelfScanTypes";
 import { isGoodChoice, spineLabel, type DetectedSpine, type ShelfMatch, type ShelfSearcher } from "./shelfSearch";
 
 /**
@@ -22,6 +22,8 @@ export interface ShelfItem {
 export interface ShelfScanState {
   phase: "preparing" | "running" | "done" | "stopped";
   items: ShelfItem[];
+  /** While preparing: what the reader does before the spines are found (download, then search). */
+  stage?: ShelfReadStage;
   /** Spines still in the list (ignored ones are not counted). */
   total: number;
   /** Spines whose text is known. */
@@ -87,6 +89,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     let round = 0;
     let phase: ShelfScanState["phase"] = "preparing";
     let ignored = 0;
+    let stage: ShelfReadStage | undefined;
     let finished = false;
     let readerDone = false;
     let readerError: { error: unknown } | null = null;
@@ -98,6 +101,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     const count = (status: ShelfItemStatus) => entries.filter((e) => e.status === status).length;
     const snapshot = (): ShelfScanState => ({
       phase,
+      ...(phase === "preparing" && stage ? { stage } : {}),
       items: entries.map(({ id, image, text, status }) => ({ id, image, text, status })),
       total: entries.length,
       read: entries.filter((e) => e.spine || e.status === "unclear").length,
@@ -226,6 +230,11 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
 
     const events = {
       signal,
+      onStage: (next: ShelfReadStage) => {
+        if (finished || phase !== "preparing") return;
+        stage = next;
+        emit();
+      },
       onSpines: (spines: { id: string; image?: string }[]) => {
         if (finished) return;
         round += 1;

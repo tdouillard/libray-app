@@ -112,6 +112,8 @@ const fr: Dictionary = {
   "scan.diag.logged": "Enregistré dans le journal des scans.",
   "scan.shelf.button": "Photo d’étagère",
   "scan.shelf.hint": "Photographiez les tranches d’une étagère : les livres sont reconnus grâce à leur texte.",
+  "scan.shelf.gallery": "Mes photos",
+  "scan.shelf.tip": "Une étagère par photo, d’assez près pour lire les titres vous-même.",
   "scan.shelf.detected": "Lu sur la tranche",
   "scan.shelf.unmatched": "Lu sur la tranche mais introuvable dans les catalogues. Corrigez le texte ou scannez le code-barres.",
   "scan.shelf.done": "{added} identifié(s), {choose} à choisir, {unmatched} introuvable(s), {duplicate} déjà dans le lot, {ignored} illisible(s).",

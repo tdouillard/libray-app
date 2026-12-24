@@ -60,9 +60,10 @@ function Shell() {
       <BrowserRouter basename={import.meta.env.BASE_URL}>
         <div className="min-h-screen bg-slate-100 text-slate-900">
           <header className="relative z-40 border-b border-slate-200 bg-white/90 backdrop-blur-sm">
-            <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+            {/* Fits 360 px: the navigation goes on its own row on a phone, and its labels never wrap. */}
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-3 px-3 py-3 sm:px-6 sm:py-4 lg:px-8">
+              <div className="min-w-0">
+                <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500 sm:text-xs">
                   {t("app.tagline")}
                 </p>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
@@ -70,13 +71,16 @@ function Shell() {
                 </h1>
               </div>
 
-              <nav aria-label={t("nav.label")} className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1.5">
+              <nav
+                aria-label={t("nav.label")}
+                className="order-last flex w-full min-w-0 items-center gap-1 overflow-x-auto rounded-full border border-slate-200 bg-slate-50 p-1 sm:order-none sm:w-auto sm:gap-2 sm:p-1.5"
+              >
                 {navItems.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     className={({ isActive }) =>
-                      `rounded-full px-4 py-2 text-sm font-medium transition ${
+                      `flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-center text-sm font-medium transition sm:flex-none sm:px-4 sm:py-2 ${
                         isActive
                           ? "bg-slate-900 text-white shadow-sm"
                           : "text-slate-600 hover:bg-white hover:text-slate-900"

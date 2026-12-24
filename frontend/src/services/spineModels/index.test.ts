@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DetectedSpine } from "../shelfSearch";
+import type { ShelfReadEvents } from "../shelfScanTypes";
+import type { SpineBox } from "./types";
 
 type Listener<T> = ((event: T) => void) | null;
 
@@ -28,98 +30,251 @@ class FakeWorker {
   }
 }
 
-const SPINE: DetectedSpine = { title: "Asterix", volume: 3, image: "data:image/jpeg;base64,", reliable: true };
+const ensureModels = vi.hoisted(() => vi.fn<(onPercent?: (percent: number) => void, signal?: AbortSignal) => Promise<void>>(async () => {}));
+vi.mock("./modelFiles", () => ({ ensureModels }));
+
+/** A spine whose short side is `thickness` pixels tall, starting at x. */
+const box = (x: number, thickness = 10): SpineBox => ({
+  quad: [
+    [x, 0],
+    [x + 300, 0],
+    [x + 300, thickness],
+    [x, thickness],
+  ],
+  score: 1,
+});
+const book = (title: string, extra: Partial<DetectedSpine> = {}): DetectedSpine => ({ title, reliable: true, image: "img", ...extra });
 const photo = (name: string) => new Blob([name], { type: "image/jpeg" });
-/** Lets the queue start the next job. */
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Waits until the check holds: the reader works in steps that go through promises. */
+const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
+
+/** Records every call of the events, in order, as one line each. */
+function recorder() {
+  const log: string[] = [];
+  const events: ShelfReadEvents = {
+    onStage: (stage) => log.push(`stage:${stage.step}${stage.step === "download" ? `:${stage.percent}` : ""}`),
+    onSpines: (spines) => log.push(`spines:${spines.map((s) => s.id).join(",")}`),
+    onReading: (id) => log.push(`reading:${id}`),
+    onUnclear: (id) => log.push(`unclear:${id}`),
+    onRead: (id, books) => log.push(`read:${id}:${books.map((b) => b.title).join("|")}`),
+  };
+  return { log, events };
+}
 
 let readShelfWithModels: typeof import("./index").readShelfWithModels;
 let modelsSupported: typeof import("./index").modelsSupported;
+let poolSize: typeof import("./index").poolSize;
 
 beforeEach(async () => {
   vi.resetModules();
   FakeWorker.created = [];
+  ensureModels.mockClear();
+  ensureModels.mockImplementation(async () => {});
   vi.stubGlobal("Worker", FakeWorker);
-  ({ readShelfWithModels, modelsSupported } = await import("./index"));
+  // Two cores: one worker, so the first tests follow a single worker.
+  vi.stubGlobal("navigator", { hardwareConcurrency: 2 });
+  ({ readShelfWithModels, modelsSupported, poolSize } = await import("./index"));
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe("readShelfWithModels", () => {
-  it("starts one worker and keeps it for the next photo", async () => {
-    const first = readShelfWithModels(photo("a"));
-    await tick();
-    FakeWorker.created[0].reply({ type: "done", spines: [SPINE], backend: "wasm" });
-    expect(await first).toEqual([SPINE]);
+  it("reports the spines first, then each spine as it is read, and the untitled ones at the end", async () => {
+    const { log, events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    expect(detector.messages[0]).toEqual({ type: "detect", scan: 1, photo: expect.any(Blob) });
 
-    const second = readShelfWithModels(photo("b"));
-    await tick();
-    FakeWorker.created[0].reply({ type: "done", spines: [], backend: "webgpu" });
-    expect(await second).toEqual([]);
+    // Spine A: a title. Spine B: no title, and too thick to be a book once the usual thickness is known.
+    detector.reply({ type: "spines", boxes: [box(0), box(100, 100)], previews: ["data:a", "data:b"] });
+    await until(() => detector.messages.length === 2);
+    const [idA, idB] = log.filter((line) => line.startsWith("spines:"))[0].slice("spines:".length).split(",");
+    expect(log).toEqual(["stage:search", `spines:${idA},${idB}`, `reading:${idA}`]);
 
-    expect(FakeWorker.created).toHaveLength(1);
-    expect(FakeWorker.created[0].messages).toEqual([{ photo: expect.any(Blob) }, { photo: expect.any(Blob) }]);
-  });
-
-  it("reports the progress of the photo it is reading", async () => {
-    const onProgress = vi.fn();
-    const job = readShelfWithModels(photo("a"), onProgress);
-    await tick();
-    const worker = FakeWorker.created[0];
-    worker.reply({ type: "progress", done: 0, total: 2 });
-    worker.reply({ type: "progress", done: 1, total: 2 });
-    worker.reply({ type: "done", spines: [SPINE], backend: "wasm" });
+    detector.reply({ type: "books", books: [book("Asterix le Gaulois", { volume: 3 })] });
+    await until(() => detector.messages.length === 3);
+    detector.reply({ type: "books", books: [book("")] });
     await job;
-    expect(onProgress.mock.calls).toEqual([
-      [0, 2],
-      [1, 2],
+
+    expect(log).toEqual([
+      "stage:search",
+      `spines:${idA},${idB}`,
+      `reading:${idA}`,
+      `read:${idA}:Asterix le Gaulois`,
+      `reading:${idB}`,
+      `unclear:${idB}`,
+      `read:${idB}:`,
     ]);
   });
 
-  it("handles one photo at a time: the next is sent once the previous is done", async () => {
-    const first = readShelfWithModels(photo("a"));
-    const second = readShelfWithModels(photo("b"));
-    await tick();
-    const worker = FakeWorker.created[0];
-    expect(worker.messages).toHaveLength(1);
-
-    worker.reply({ type: "done", spines: [], backend: "wasm" });
-    await first;
-    await tick();
-    expect(worker.messages).toHaveLength(2);
-
-    worker.reply({ type: "done", spines: [SPINE], backend: "wasm" });
-    expect(await second).toEqual([SPINE]);
+  it("keeps the volume and the picture of each book, and drops the books without a title", async () => {
+    const { events } = recorder();
+    const onRead = vi.fn();
+    const job = readShelfWithModels(photo("a"), { ...events, onRead });
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [box(0)], previews: ["data:a"] });
+    await until(() => detector.messages.length === 2);
+    detector.reply({ type: "books", books: [book("Asterix le Gaulois", { volume: 3, image: "turned" }), book("ok")] });
+    await job;
+    expect(onRead).toHaveBeenCalledWith(expect.any(String), [book("Asterix le Gaulois", { volume: 3, image: "turned" })]);
   });
 
-  it("rejects on a worker crash, drops the worker, and the next photo gets a new one", async () => {
-    const crashed = readShelfWithModels(photo("a"));
-    await tick();
-    FakeWorker.created[0].crash("boom");
-    await expect(crashed).rejects.toThrow("boom");
-    expect(FakeWorker.created[0].terminated).toBe(true);
-
-    const next = readShelfWithModels(photo("b"));
-    await tick();
-    expect(FakeWorker.created).toHaveLength(2);
-    FakeWorker.created[1].reply({ type: "done", spines: [SPINE], backend: "wasm" });
-    expect(await next).toEqual([SPINE]);
+  it("sends the photo to the detector, then releases it once the scan is over", async () => {
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [], previews: [] });
+    await job;
+    expect(detector.messages).toEqual([{ type: "detect", scan: 1, photo: expect.any(Blob) }, { type: "release" }]);
   });
 
-  it("rejects on an error reply, drops the worker, and the queue carries on", async () => {
-    const failed = readShelfWithModels(photo("a"));
-    const next = readShelfWithModels(photo("b"));
-    await tick();
-    FakeWorker.created[0].reply({ type: "error", message: "no model" });
-    await expect(failed).rejects.toThrow("no model");
-    expect(FakeWorker.created[0].terminated).toBe(true);
+  it("starts no extra worker until the detection is under way, then shares the spines between them", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    // Detection started: now the pool grows to three workers.
+    expect(FakeWorker.created).toHaveLength(3);
 
-    await tick();
-    expect(FakeWorker.created).toHaveLength(2);
-    FakeWorker.created[1].reply({ type: "done", spines: [SPINE], backend: "wasm" });
-    expect(await next).toEqual([SPINE]);
+    detector.reply({ type: "spines", boxes: [box(0), box(100), box(200), box(300)], previews: ["a", "b", "c", "d"] });
+    const [, second, third] = FakeWorker.created;
+    await until(() => second.messages.length === 1 && third.messages.length === 1);
+    expect(detector.messages[1]).toMatchObject({ type: "read", box: box(0) });
+    expect(second.messages[0]).toMatchObject({ type: "read", box: box(100) });
+    expect(third.messages[0]).toMatchObject({ type: "read", box: box(200) });
+
+    // The first worker to answer takes the spine left over.
+    second.reply({ type: "books", books: [book("Goetz")] });
+    await until(() => second.messages.length === 2);
+    expect(second.messages[1]).toMatchObject({ type: "read", box: box(300) });
+
+    detector.reply({ type: "books", books: [book("A")] });
+    third.reply({ type: "books", books: [book("C")] });
+    second.reply({ type: "books", books: [book("D")] });
+    await job;
+    expect(FakeWorker.created.every((worker) => !worker.terminated)).toBe(true);
+  });
+
+  it("hands the spine of an extra worker that fails to another one, and the scan goes on", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    const { log, events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [box(0), box(100), box(200)], previews: ["a", "b", "c"] });
+    const [, second, third] = FakeWorker.created;
+    await until(() => second.messages.length === 1 && third.messages.length === 1);
+
+    third.crash("out of memory");
+    await until(() => third.terminated);
+    detector.reply({ type: "books", books: [book("Asterix le Gaulois")] });
+    second.reply({ type: "books", books: [book("Goetz Fane")] });
+    await until(() => detector.messages.length === 3);
+    expect(detector.messages[2]).toMatchObject({ type: "read", box: box(200) });
+    detector.reply({ type: "books", books: [book("Fane")] });
+    await job;
+
+    expect(log.filter((line) => line.startsWith("read:"))).toHaveLength(3);
+  });
+
+  it("fails the scan when the detector fails, so that the device reader can take over", async () => {
+    const { log, events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "error", message: "no model" });
+    await expect(job).rejects.toThrow("no model");
+    expect(detector.terminated).toBe(true);
+    expect(log).toEqual(["stage:search"]);
+  });
+
+  it("fails when the last worker of a scan fails in the middle of it", async () => {
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [box(0)], previews: ["a"] });
+    await until(() => detector.messages.length === 2);
+    detector.crash("boom");
+    await expect(job).rejects.toThrow("boom");
+  });
+
+  it("stops at once on abort: rejects with AbortError, terminates the workers and reports nothing more", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    const { log, events } = recorder();
+    const controller = new AbortController();
+    const job = readShelfWithModels(photo("a"), { ...events, signal: controller.signal });
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [box(0), box(100)], previews: ["a", "b"] });
+    await until(() => FakeWorker.created.length === 3);
+    const before = log.length;
+
+    controller.abort();
+    const error = await job.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DOMException);
+    expect((error as DOMException).name).toBe("AbortError");
+    expect(FakeWorker.created.every((worker) => worker.terminated)).toBe(true);
+
+    // Late answers of the terminated workers are not reported.
+    detector.reply({ type: "books", books: [book("Asterix")] });
+    expect(log).toHaveLength(before);
+  });
+
+  it("rejects with AbortError at once when stopped before it starts", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { events } = recorder();
+    await expect(readShelfWithModels(photo("a"), { ...events, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(FakeWorker.created).toHaveLength(0);
+  });
+
+  it("forwards the download of the models as a percent, then the search", async () => {
+    ensureModels.mockImplementation(async (onPercent?: (percent: number) => void) => {
+      onPercent?.(42);
+    });
+    const { log, events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [], previews: [] });
+    await job;
+    expect(log).toEqual(["stage:download:42", "stage:search", "spines:"]);
+  });
+
+  it("stops the workers 60 seconds after the last scan, to free the phone's memory", async () => {
+    vi.useFakeTimers();
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => detector.messages.length === 1);
+    detector.reply({ type: "spines", boxes: [], previews: [] });
+    await job;
+
+    vi.advanceTimersByTime(59_999);
+    expect(detector.terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(detector.terminated).toBe(true);
+  });
+});
+
+describe("poolSize", () => {
+  it("keeps one worker with little memory", () => {
+    expect(poolSize(2, 8)).toBe(1);
+  });
+
+  it("uses half the cores, between one and three", () => {
+    expect(poolSize(undefined, 2)).toBe(1);
+    expect(poolSize(undefined, 4)).toBe(2);
+    expect(poolSize(8, 16)).toBe(3);
   });
 });
 
@@ -130,7 +285,14 @@ describe("modelsSupported", () => {
     expect(modelsSupported()).toBe(true);
 
     vi.unstubAllGlobals();
+    vi.stubGlobal("navigator", { hardwareConcurrency: 2 });
     vi.stubGlobal("Worker", undefined);
     expect(modelsSupported()).toBe(false);
   });
 });
+
+/** The first worker the scan starts (the detector). */
+async function waitForWorker(): Promise<FakeWorker> {
+  await until(() => FakeWorker.created.length >= 1);
+  return FakeWorker.created[0];
+}

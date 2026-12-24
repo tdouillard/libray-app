@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readSpine, spineResult, type Line } from "./spineReader";
+import { readBooks, readSpine, spineResult, type Line } from "./spineReader";
 import { findLines, readLine } from "./textReader";
-import type { Matrix, Picture, Pixels, SpineBox, SpineModels } from "./types";
+import type { Matrix, Picture, Pixels, Point, SpineBox, ReadingModels } from "./types";
 
 vi.mock("./textReader", () => ({ findLines: vi.fn(), readLine: vi.fn() }));
 
 const unused = async () => {
   throw new Error("the readers are mocked");
 };
-const models: SpineModels = { spineDetector: unused, textDetector: unused, textReader: unused, dict: [] };
+const models: ReadingModels = { textDetector: unused, textReader: unused, dict: [] };
 
 /** A picture that remembers the matrices it was cut with. */
 function fakePicture(width: number, height: number, cuts: Matrix[] = []): Picture {
@@ -26,13 +26,24 @@ function fakePicture(width: number, height: number, cuts: Matrix[] = []): Pictur
   };
 }
 
-/** A spine 100 x 20 whose long side runs at `degrees` (y down), centred on (200, 200). */
-function spineAt(degrees: number): SpineBox {
+/** The point `u` along and `v` across a book whose long side runs at `degrees` (y down), centred on (200, 200). */
+function pointOf(degrees: number, u: number, v: number): Point {
   const a = (degrees * Math.PI) / 180;
   const d = [Math.cos(a), Math.sin(a)];
   const n = [-d[1], d[0]];
-  const corner = (u: number, v: number): [number, number] => [200 + u * d[0] + v * n[0], 200 + u * d[1] + v * n[1]];
-  return { quad: [corner(-50, -10), corner(50, -10), corner(50, 10), corner(-50, 10)], score: 0.9 };
+  return [200 + u * d[0] + v * n[0], 200 + u * d[1] + v * n[1]];
+}
+
+/** A spine `long` x `short` (100 x 20 by default) whose long side runs at `degrees`, centred on (200, 200). */
+function spineAt(degrees: number, long = 100, short = 20): SpineBox {
+  const corner = (u: number, v: number) => pointOf(degrees, u, v);
+  return { quad: [corner(-long / 2, -short / 2), corner(long / 2, -short / 2), corner(long / 2, short / 2), corner(-long / 2, short / 2)], score: 0.9 };
+}
+
+/** Whether a quad has the same four corners as `expected`, in any order. */
+function isQuad(actual: SpineBox["quad"], expected: Point[]): boolean {
+  const same = (p: Point, q: Point) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
+  return actual.every((p) => expected.some((q) => same(p, q))) && expected.every((q) => actual.some((p) => same(p, q)));
 }
 
 /** The picture of the spine turned a quarter (tall), as readSpine makes it. */
@@ -96,6 +107,101 @@ describe("readSpine: which lines are kept", () => {
     );
     const lines = await readSpine(fakePicture(400, 400), spineAt(0), models);
     expect(lines.map((l) => [l.text, l.turn])).toEqual([["LONG TITLE", 2]]);
+  });
+});
+
+/** Boxes stacked down a spine, one line each, the first widths on top. */
+const stacked = (widths: number[]) => widths.map((x1, i) => ({ x0: 0, y0: i * 10, x1, y1: i * 10 + 8 }));
+
+describe("readSpine: which way up is read, and how often", () => {
+  it("the two widest boxes are read both ways, the others only the way that is kept", async () => {
+    vi.mocked(findLines).mockImplementation(async (picture) => (isTurned(picture) ? [] : stacked([100, 95, 90, 85, 80, 75])));
+    vi.mocked(readLine).mockResolvedValue({ text: "ASTERIX", confidence: 0.95 });
+    const lines = await readSpine(fakePicture(400, 400), spineAt(0, 100, 60), models);
+    expect(lines).toHaveLength(6);
+    // 2 boxes both ways (4 reads), then the 4 others one way: 8 reads where reading every box both ways took 12.
+    expect(vi.mocked(readLine)).toHaveBeenCalledTimes(8);
+  });
+
+  it("the way that scores on the two widest boxes is the one kept, for the other boxes too", async () => {
+    vi.mocked(findLines).mockImplementation(async (picture) => (isTurned(picture) ? [] : stacked([100, 90, 80, 70])));
+    vi.mocked(readLine).mockImplementation(async (_picture, _box, upsideDown) =>
+      upsideDown ? { text: "LONG TITLE", confidence: 0.99 } : { text: "xzq", confidence: 0.7 }
+    );
+    const lines = await readSpine(fakePicture(400, 400), spineAt(0, 100, 40), models);
+    expect(lines.map((l) => [l.text, l.turn])).toEqual([
+      ["LONG TITLE", 2],
+      ["LONG TITLE", 2],
+      ["LONG TITLE", 2],
+      ["LONG TITLE", 2],
+    ]);
+    // Only the two widest boxes were read the way that was not kept.
+    const readUprightWay = vi.mocked(readLine).mock.calls.filter(([picture, , upsideDown]) => !upsideDown && !isTurned(picture));
+    expect(readUprightWay).toHaveLength(2);
+  });
+
+  it("when the two widest boxes score nothing, the next box decides the way up", async () => {
+    vi.mocked(findLines).mockImplementation(async (picture) => (isTurned(picture) ? [] : stacked([100, 90, 80])));
+    vi.mocked(readLine).mockImplementation(async (_picture, box, upsideDown) =>
+      box.x1 === 80 && upsideDown ? { text: "LONG TITLE", confidence: 0.99 } : { text: "", confidence: 0 }
+    );
+    const lines = await readSpine(fakePicture(400, 400), spineAt(0, 100, 40), models);
+    expect(lines.map((l) => [l.text, l.turn])).toEqual([["LONG TITLE", 2]]);
+    // Box 1 and box 2 both ways, then box 3 both ways until it scores: 6 reads.
+    expect(vi.mocked(readLine)).toHaveBeenCalledTimes(6);
+  });
+});
+
+/** Two lines of text one above the other on a 100 x 40 spine. A picture of half the height (a book) reads its one line. */
+function stackedWords(first: string, second: string): void {
+  vi.mocked(findLines).mockImplementation(async (picture) => {
+    if (isTurned(picture)) return [];
+    if (picture.height === 40) {
+      return [
+        { x0: 0, y0: 2, x1: 100, y1: 14 },
+        { x0: 0, y0: 26, x1: 100, y1: 38 },
+      ];
+    }
+    return [{ x0: 0, y0: 0, x1: picture.width, y1: picture.height }];
+  });
+  vi.mocked(readLine).mockImplementation(async (_picture, box) => ({ text: box.y0 < 20 ? first : second, confidence: 0.95 }));
+}
+
+describe("readBooks: a spine that holds two books", () => {
+  it.each([0, 10, 80, -100])("the same words written twice, one above the other, cut the spine in two (%i degrees)", async (degrees) => {
+    stackedWords("ASTERIX", "ASTERIX");
+    const books = await readBooks(fakePicture(400, 400), spineAt(degrees, 100, 40), models);
+    expect(books).toHaveLength(2);
+    // The two halves of the spine, in the spine's own axes: across it, from -20 to 0 and from 0 to 20.
+    const quads = books.map((b) => b.spine.quad);
+    const top = [pointOf(degrees, -50, -20), pointOf(degrees, 50, -20), pointOf(degrees, 50, 0), pointOf(degrees, -50, 0)];
+    const bottom = [pointOf(degrees, -50, 0), pointOf(degrees, 50, 0), pointOf(degrees, 50, 20), pointOf(degrees, -50, 20)];
+    expect(quads.some((q) => isQuad(q, top))).toBe(true);
+    expect(quads.some((q) => isQuad(q, bottom))).toBe(true);
+    expect(books.map((b) => b.lines.map((l) => l.text))).toEqual([["ASTERIX"], ["ASTERIX"]]);
+  });
+
+  it("a title on two lines with different words is not split", async () => {
+    stackedWords("ASTERIX", "OBELIX");
+    const spine = spineAt(0, 100, 40);
+    const books = await readBooks(fakePicture(400, 400), spine, models);
+    expect(books).toHaveLength(1);
+    expect(books[0].spine).toBe(spine);
+    expect(books[0].lines.map((l) => l.text)).toEqual(["ASTERIX", "OBELIX"]);
+  });
+
+  it("one long word repeated side by side on the same row is not split", async () => {
+    vi.mocked(findLines).mockImplementation(async (picture) =>
+      isTurned(picture)
+        ? []
+        : [
+            { x0: 0, y0: 2, x1: 45, y1: 14 },
+            { x0: 50, y0: 2, x1: 95, y1: 14 },
+          ]
+    );
+    vi.mocked(readLine).mockResolvedValue({ text: "ABRACADABRA", confidence: 0.95 });
+    const books = await readBooks(fakePicture(400, 400), spineAt(0, 100, 40), models);
+    expect(books).toHaveLength(1);
   });
 });
 

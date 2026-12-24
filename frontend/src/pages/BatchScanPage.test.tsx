@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => {
   return {
     ai,
     updateAi: vi.fn((changes: Record<string, unknown>) => ai.set(changes)),
-    readShelf: vi.fn(),
+    readDevice: vi.fn(),
     readAi: vi.fn(),
     quick: vi.fn(),
     thorough: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock("../components/AiConsentDialog", async () => {
         : null,
   };
 });
-vi.mock("../services/shelfReader", () => ({ readShelf: mocks.readShelf }));
+vi.mock("../services/shelfDeviceReader", () => ({ prepareShelfReader: vi.fn(), readShelfOnDevice: mocks.readDevice }));
 vi.mock("../services/shelfAi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/shelfAi")>()),
   readShelfWithAi: mocks.readAi,
@@ -109,7 +109,7 @@ describe("BatchScanPage (shelf photos)", () => {
     // The batch is kept in localStorage: each test starts with an empty one.
     localStorage.clear();
     mocks.ai.reset();
-    mocks.readShelf.mockResolvedValue(undefined);
+    mocks.readDevice.mockResolvedValue(undefined);
     mocks.readAi.mockResolvedValue(undefined);
     mocks.quick.mockResolvedValue(none);
     mocks.thorough.mockResolvedValue(none);
@@ -117,7 +117,7 @@ describe("BatchScanPage (shelf photos)", () => {
   });
 
   it("lists each spine as it is read, and sums up when the photo is done", async () => {
-    mocks.readShelf.mockImplementation(async (_photo, events) => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
       events.onSpines([{ id: "a", image: "data:a" }, { id: "b", image: "data:b" }]);
       events.onReading?.("a");
       events.onRead("a", [{ title: "GOETZ FANE" }]);
@@ -133,7 +133,7 @@ describe("BatchScanPage (shelf photos)", () => {
   });
 
   it("stops the scan, keeps what was read, and does not read the rest", async () => {
-    mocks.readShelf.mockImplementation((_photo, events) => {
+    mocks.readDevice.mockImplementation((_photo, events) => {
       events.onSpines([{ id: "a" }, { id: "b" }]);
       events.onRead("a", [{ title: "GOETZ FANE" }]);
       return aborted(events.signal);
@@ -142,7 +142,7 @@ describe("BatchScanPage (shelf photos)", () => {
     renderPage();
 
     choosePhoto("shelf.jpg");
-    expect(await screen.findByText("Reading 1/2 · Searching 0/2 · 0 found")).toBeInTheDocument();
+    expect(await screen.findByText("1/2 read · 0 found")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /Stop/ }));
 
@@ -182,13 +182,13 @@ describe("BatchScanPage (shelf photos)", () => {
     choosePhoto("shelf.jpg");
     expect(await screen.findByText("Goetz")).toBeInTheDocument();
     expect(mocks.readAi).toHaveBeenCalledTimes(1);
-    expect(mocks.readShelf).not.toHaveBeenCalled();
+    expect(mocks.readDevice).not.toHaveBeenCalled();
   });
 
   it("reads on the device when Claude fails before reading anything", async () => {
     mocks.ai.set({ enabled: true, consent: true });
     mocks.readAi.mockRejectedValue(new AiError("quota"));
-    mocks.readShelf.mockImplementation(async (_photo, events) => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
       events.onSpines([{ id: "a" }]);
       events.onRead("a", [{ title: "GOETZ FANE" }]);
     });
@@ -200,7 +200,7 @@ describe("BatchScanPage (shelf photos)", () => {
     expect(await screen.findByText(/Read on this device instead\./)).toBeInTheDocument();
     expect(await screen.findByText("Goetz")).toBeInTheDocument();
     expect(mocks.readAi).toHaveBeenCalledTimes(1);
-    expect(mocks.readShelf).toHaveBeenCalledTimes(1);
+    expect(mocks.readDevice).toHaveBeenCalledTimes(1);
   });
 
   it("does not read on the device after the user stopped Claude", async () => {
@@ -212,22 +212,58 @@ describe("BatchScanPage (shelf photos)", () => {
     renderPage();
 
     choosePhoto("shelf.jpg");
-    expect(await screen.findByText("Reading 0/1 · Searching 0/1 · 0 found")).toBeInTheDocument();
+    expect(await screen.findByText("0/1 read · 0 found")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Stop/ }));
 
     expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
-    expect(mocks.readShelf).not.toHaveBeenCalled();
+    expect(mocks.readDevice).not.toHaveBeenCalled();
   });
 
   it("reads several photos one after another, with their number", async () => {
     // The first photo is done at once; the second one waits, so its number stays on screen.
-    mocks.readShelf.mockResolvedValueOnce(undefined).mockImplementation((_photo, events) => aborted(events.signal));
+    mocks.readDevice.mockResolvedValueOnce(undefined).mockImplementation((_photo, events) => aborted(events.signal));
     renderPage();
 
     choosePhoto("one.jpg", "two.jpg");
     expect(await screen.findByText("Photo 2/2")).toBeInTheDocument();
-    expect(mocks.readShelf).toHaveBeenCalledTimes(2);
+    expect(mocks.readDevice).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole("button", { name: /Stop/ }));
-    expect(mocks.readShelf).toHaveBeenCalledTimes(2);
+    expect(mocks.readDevice).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides the camera column during a scan, keeps the video, and shows the message once above the progress", async () => {
+    mocks.readDevice.mockRejectedValue(new Error("boom"));
+    // The page logs the failure on purpose: keep the test output quiet.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    renderPage();
+    const column = document.querySelector("video")?.closest("div.sticky") as HTMLElement;
+    expect(column).not.toHaveClass("hidden");
+
+    choosePhoto("shelf.jpg");
+    const message = "The photo could not be analysed: boom";
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    expect(column).toHaveClass("hidden", "lg:block");
+    // The video stays mounted: the camera comes back as it was.
+    expect(document.querySelector("video")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(column).not.toHaveClass("hidden");
+    expect(screen.getAllByText(message)).toHaveLength(1);
+  });
+
+  it("shows the To review list once a photo is done, even after the Rescan tab was open", async () => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      events.onRead("a", [{ title: "GOETZ FANE" }]);
+    });
+    mocks.quick.mockResolvedValue(sure);
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: /Rescan/ }));
+    expect(screen.getByRole("tab", { name: /Rescan/ })).toHaveAttribute("aria-selected", "true");
+
+    choosePhoto("shelf.jpg");
+    expect(await screen.findByText("Done: 1 found, 0 to choose, 0 not found, 0 already in the batch, 0 unreadable.")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /To review/ })).toHaveAttribute("aria-selected", "true");
   });
 });

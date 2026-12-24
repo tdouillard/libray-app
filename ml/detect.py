@@ -1,4 +1,6 @@
-"""Find book spines in a shelf photo with StairsCutter (ONNX, no ultralytics).
+"""Find book spines in a shelf photo with our own network (train_detector.py), run with ONNX.
+
+DETECTOR=stairscutter uses StairsCutter instead: AGPL-3.0, only here to compare, never shipped.
 
 detect(image_bgr, conf=0.25) -> [{"quad": 4x2 float array (photo pixels), "score": float}], left to right.
 CLI: python detect.py photo.jpg out.jpg   (draws the quads on a copy of the photo)
@@ -11,8 +13,12 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models/stairscutter/stairscutter.onnx")
-SIZE = 1280
+HERE = os.path.dirname(os.path.abspath(__file__))
+OWN = os.environ.get("DETECTOR") != "stairscutter"
+if not OWN:
+    MODEL, SIZE = os.path.join(HERE, "models/stairscutter/stairscutter.onnx"), 1280
+else:
+    MODEL, SIZE = os.path.join(HERE, "models/own/detector.onnx"), 1024
 # Boxes that share this much of the smaller one are the same spine found twice (rule and value of the model's author).
 MAX_OVERLAP = 0.35
 
@@ -32,7 +38,7 @@ def _load():
 
 
 def _letterbox(image_bgr):
-    # Scale to fit the 1280 square keeping the aspect ratio, pad the rest with grey 114, centred.
+    # Scale to fit the square keeping the aspect ratio, pad the rest with grey 114, centred.
     h, w = image_bgr.shape[:2]
     r = min(SIZE / h, SIZE / w)
     new_w, new_h = round(w * r), round(h * r)
@@ -74,6 +80,46 @@ def _nms(boxes, scores):
     return kept
 
 
+def _settle(boxes, scores, cells, kept):
+    # Every cell of a spine gives its own box. Each knows best what is near it, so they are combined: the middle line is
+    # fitted through all of them, and each end is taken mostly from the cells close to it.
+    settled = []
+    for i in kept:
+        cx, cy, w, h, angle = boxes[i]
+        if w < h:
+            w, h, angle = h, w, angle + math.pi / 2
+        for _ in range(2):
+            c, s = math.cos(angle), math.sin(angle)
+            rows = []
+            for (x, y, w2, h2, a2), score, (px, py) in zip(boxes, scores, cells):
+                if w2 < h2:
+                    w2, h2, a2 = h2, w2, a2 + math.pi / 2
+                c2, s2 = math.cos(a2), math.sin(a2)
+                if c2 * c + s2 * s < 0:
+                    c2, s2 = -c2, -s2
+                t = (px - x) * c2 + (py - y) * s2
+                # The cell brought onto the middle line of its own box, seen from the spine.
+                mx, my = x + t * c2 - cx, y + t * s2 - cy
+                along, across = mx * c + my * s, -mx * s + my * c
+                if abs(c2 * s - s2 * c) < 0.2 and abs(across) < 0.3 * h and 0.6 < h2 / h < 1.6 and abs(along) < 0.75 * w:
+                    rows.append((along, across, h2, along - t - w2 / 2, along - t + w2 / 2, score))
+            if len(rows) < 3:
+                break
+            u, v, thick, low, high, weight = np.array(rows).T
+            total = weight.sum()
+            mu, mv = (weight * u).sum() / total, (weight * v).sum() / total
+            spread = (weight * (u - mu) ** 2).sum()
+            slope = (weight * (u - mu) * (v - mv)).sum() / spread if spread > total * h * h / 4 else 0.0
+            near_low, near_high = weight / (u - low + h) ** 2, weight / (high - u + h) ** 2
+            a, b = (near_low * low).sum() / near_low.sum(), (near_high * high).sum() / near_high.sum()
+            mid = (a + b) / 2
+            side = mv + slope * (mid - mu)
+            cx, cy = cx + mid * c - side * s, cy + mid * s + side * c
+            w, h, angle = (b - a) * math.hypot(1, slope), (weight * thick).sum() / total, angle + math.atan(slope)
+        settled.append((cx, cy, w, h, angle))
+    return settled
+
+
 def _join_pieces(boxes, kept):
     # A long thin spine is sometimes found in pieces: the best one is stretched, along its length, over the
     # others that lie on the same line and are about as thick.
@@ -104,19 +150,25 @@ def detect(image_bgr, conf=0.25):
     rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
     x = rgb.astype(np.float32).transpose(2, 0, 1)[None] / 255.0
 
-    out = session.run(None, {"images": x})[0][0].T  # (33600, 6): cx, cy, w, h, score, angle
-    out = out[out[:, 4] >= conf]
+    out = session.run(None, {"images": x})[0][0].T  # (cells, 6): cx, cy, w, h, score, angle
+    side = round(math.sqrt(len(out)))
+    strong = out[:, 4] >= conf
+    cells = (np.stack([np.arange(len(out)) % side, np.arange(len(out)) // side], 1)[strong] + 0.5) * SIZE / side
+    out = out[strong]
     boxes = out[:, [0, 1, 2, 3, 5]].astype(np.float64)  # cx, cy, w, h, angle (radians)
     scores = out[:, 4].astype(np.float64)
 
     results = []
     kept = _nms(boxes, scores)
+    if OWN:
+        boxes = np.array(_settle(boxes, scores, cells, kept)).reshape(-1, 5)
+        scores, kept = scores[kept], list(range(len(kept)))
     found = _join_pieces(boxes, kept)
     # Two pieces of one spine are both stretched over it: keep it once.
     for k in _nms(found, scores[kept]):
         i, box = kept[k], found[k]
         quad = _corners(*box).astype(np.float64)
-        # Undo the letterbox: photo pixels = (1280 square pixels - padding) / scale.
+        # Undo the letterbox: photo pixels = (square pixels - padding) / scale.
         quad[:, 0] = (quad[:, 0] - left) / r - border
         quad[:, 1] = (quad[:, 1] - top) / r - border
         results.append({"quad": quad, "score": float(scores[i])})

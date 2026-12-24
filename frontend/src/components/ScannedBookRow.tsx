@@ -47,6 +47,8 @@ export function ScannedBookRow({
   const loading = book.status === "loading";
   const notFound = book.status === "notFound";
   const choosing = book.status === "choose";
+  // These rows show the search field with the text read on the spine: the text is not repeated above it.
+  const field = choosing || (notFound && book.source === "shelf" && !book.isbn);
   const [text, setText] = useState(book.title ?? "");
   const nextKind = BOOK_KINDS[(BOOK_KINDS.indexOf(book.kind) + 1) % BOOK_KINDS.length];
 
@@ -74,21 +76,23 @@ export function ScannedBookRow({
       )}
 
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900">
-          {loading ? "Looking up…" : book.title || "Unknown book"}
-          {book.owned && (
-            <span className="ml-1.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
-              Owned
-            </span>
-          )}
-          {notFound && (
-            <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-              {t("scan.notFound")}
-            </span>
-          )}
-        </p>
+        {(!field || book.owned || notFound) && (
+          <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900">
+            {!field && (loading ? "Looking up…" : book.title || "Unknown book")}
+            {book.owned && (
+              <span className="ml-1.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                Owned
+              </span>
+            )}
+            {notFound && (
+              <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                {t("scan.notFound")}
+              </span>
+            )}
+          </p>
+        )}
         <p className="truncate text-xs text-slate-500">{book.author || (book.isbn ? `ISBN ${book.isbn}` : "")}</p>
-        {book.source === "shelf" && book.detected && (
+        {book.source === "shelf" && book.detected && !field && (
           <p className="truncate text-[11px] text-indigo-700" data-testid="scan-detected">
             📷 {t("scan.shelf.detected")}: “{book.detected}”
           </p>
@@ -187,7 +191,7 @@ export function ScannedBookRow({
           ✕
         </button>
       </div>
-      {(choosing || (notFound && book.source === "shelf" && !book.isbn)) && (
+      {field && (
         <div className="w-full">
           {choosing && (
             <>
@@ -198,7 +202,7 @@ export function ScannedBookRow({
                     <button
                       type="button"
                       onClick={() => onChoose(book.id, candidate.isbn)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:border-indigo-400"
+                      className="w-full min-h-[44px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:border-indigo-400"
                     >
                       <span className="block break-words font-semibold text-slate-900">
                         {[

@@ -112,6 +112,8 @@ const en = {
   "scan.diag.logged": "Saved to the scan log.",
   "scan.shelf.button": "Shelf photo",
   "scan.shelf.hint": "Photograph the spines of a shelf: books are recognised from their text.",
+  "scan.shelf.gallery": "From my photos",
+  "scan.shelf.tip": "One shelf per photo, close enough to read the titles yourself.",
   "scan.shelf.detected": "Read on the spine",
   "scan.shelf.unmatched": "Read on the spine but not found in any catalogue. Correct the text or scan the barcode.",
   "scan.shelf.done": "{added} identified, {choose} to choose, {unmatched} not found, {duplicate} already in the batch, {ignored} unreadable.",

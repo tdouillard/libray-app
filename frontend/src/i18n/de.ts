@@ -112,6 +112,8 @@ const de: Dictionary = {
   "scan.diag.logged": "Im Scan-Protokoll gespeichert.",
   "scan.shelf.button": "Regalfoto",
   "scan.shelf.hint": "Fotografieren Sie die Buchrücken eines Regals: Die Bücher werden anhand ihres Textes erkannt.",
+  "scan.shelf.gallery": "Meine Fotos",
+  "scan.shelf.tip": "Ein Regalbrett pro Foto, nah genug, um die Titel selbst zu lesen.",
   "scan.shelf.detected": "Auf dem Buchrücken gelesen",
   "scan.shelf.unmatched": "Auf dem Buchrücken gelesen, aber in keinem Katalog gefunden. Text korrigieren oder Barcode scannen.",
   "scan.shelf.done": "{added} erkannt, {choose} zur Auswahl, {unmatched} nicht gefunden, {duplicate} bereits im Stapel, {ignored} unlesbar.",

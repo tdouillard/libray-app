@@ -1,7 +1,7 @@
-/** Port of ml/detect.py: finds the spines on a photo with the StairsCutter network. */
+/** Port of ml/detect.py: finds the spines on a photo with our own network (ml/train_detector.py). */
 import type { Matrix, Picture, Pixels, Point, RunModel, SpineBox } from "./types";
 
-const SIZE = 1280;
+const SIZE = 1024;
 /** Boxes that share this much of the smaller one are the same spine found twice. */
 export const MAX_OVERLAP = 0.35;
 /** Grey border added around the photo, as a share of its longest side: spines running edge to edge are cut wrongly without it. */
@@ -121,6 +121,65 @@ export function joinPieces(boxes: Box[], kept: number[]): Box[] {
   });
 }
 
+/** Rounds of fitting: the second one starts from a better box and gathers the right cells. */
+const SETTLE_ROUNDS = 2;
+
+/**
+ * Every cell of a spine gives its own box. Each knows best what is near it, so they are combined: the middle line is
+ * fitted through all of them, and each end is taken mostly from the cells close to it. `cells` are the cell centres.
+ */
+export function settle(boxes: Box[], scores: number[], cells: Point[], kept: number[]): Box[] {
+  const long = boxes.map(lengthwise);
+  return kept.map((index) => {
+    let [cx, cy, w, h, angle] = long[index];
+    for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const rows: { along: number; across: number; thick: number; low: number; high: number; weight: number }[] = [];
+      long.forEach(([x, y, w2, h2, a2], i) => {
+        let c2 = Math.cos(a2);
+        let s2 = Math.sin(a2);
+        if (c2 * c + s2 * s < 0) [c2, s2] = [-c2, -s2];
+        const t = (cells[i][0] - x) * c2 + (cells[i][1] - y) * s2;
+        // The cell brought onto the middle line of its own box, seen from the spine.
+        const mx = x + t * c2 - cx;
+        const my = y + t * s2 - cy;
+        const along = mx * c + my * s;
+        const across = -mx * s + my * c;
+        const ratio = h2 / h;
+        if (Math.abs(c2 * s - s2 * c) < 0.2 && Math.abs(across) < 0.3 * h && ratio > 0.6 && ratio < 1.6 && Math.abs(along) < 0.75 * w)
+          rows.push({ along, across, thick: h2, low: along - t - w2 / 2, high: along - t + w2 / 2, weight: scores[i] });
+      });
+      if (rows.length < 3) break;
+      const mean = (value: (row: (typeof rows)[number]) => number, weight = (row: (typeof rows)[number]) => row.weight) => {
+        let sum = 0;
+        let total = 0;
+        for (const row of rows) {
+          sum += weight(row) * value(row);
+          total += weight(row);
+        }
+        return sum / total;
+      };
+      const mu = mean((r) => r.along);
+      const mv = mean((r) => r.across);
+      const spread = mean((r) => (r.along - mu) ** 2);
+      // Cells bunched together say nothing about the direction.
+      const slope = spread > (h * h) / 4 ? mean((r) => (r.along - mu) * (r.across - mv)) / spread : 0;
+      const low = mean((r) => r.low, (r) => r.weight / (r.along - r.low + h) ** 2);
+      const high = mean((r) => r.high, (r) => r.weight / (r.high - r.along + h) ** 2);
+      const thick = mean((r) => r.thick);
+      const mid = (low + high) / 2;
+      const side = mv + slope * (mid - mu);
+      cx += mid * c - side * s;
+      cy += mid * s + side * c;
+      w = (high - low) * Math.hypot(1, slope);
+      h = thick;
+      angle += Math.atan(slope);
+    }
+    return [cx, cy, w, h, angle];
+  });
+}
+
 /** Planar RGB in [0, 1]: [1, 3, SIZE, SIZE]. */
 function toTensorData(pixels: Pixels): Float32Array {
   const plane = SIZE * SIZE;
@@ -132,7 +191,7 @@ function toTensorData(pixels: Pixels): Float32Array {
 }
 
 export async function detectSpines(photo: Picture, run: RunModel, minScore = 0.25): Promise<SpineBox[]> {
-  // The grey border and the letterbox (fit to the square, centred) become one matrix: photo pixels to the 1280 square.
+  // The grey border and the letterbox (fit to the square, centred) become one matrix: photo pixels to the square.
   const border = pyRound(Math.max(photo.width, photo.height) * BORDER);
   const boxWidth = photo.width + 2 * border;
   const boxHeight = photo.height + 2 * border;
@@ -149,16 +208,22 @@ export async function detectSpines(photo: Picture, run: RunModel, minScore = 0.2
   // Channel-major: value(channel c, anchor i) = data[c * anchors + i].
   const boxes: Box[] = [];
   const scores: number[] = [];
+  const cells: Point[] = [];
+  // One answer per cell of a square grid laid over the picture, row by row.
+  const side = Math.round(Math.sqrt(anchors));
+  const step = SIZE / side;
   for (let i = 0; i < anchors; i += 1) {
     const score = output.data[4 * anchors + i];
     if (score < minScore) continue;
     const at = (c: number) => output.data[c * anchors + i];
     boxes.push([at(0), at(1), at(2), at(3), at(5)]);
     scores.push(score);
+    cells.push([((i % side) + 0.5) * step, (Math.floor(i / side) + 0.5) * step]);
   }
 
   const kept = suppress(boxes, scores);
-  const joined = joinPieces(boxes, kept);
+  const settled = settle(boxes, scores, cells, kept);
+  const joined = joinPieces(settled, settled.map((_, k) => k));
   // Two pieces of one spine are both stretched over it: keep it once.
   const once = suppress(joined, kept.map((index) => scores[index]));
   const spines = once.map((k) => {

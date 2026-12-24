@@ -44,8 +44,8 @@ export interface Tensor {
 /** Runs a network that has one input and one output. */
 export type RunModel = (input: Tensor) => Promise<Tensor>;
 
-export interface SpineModels {
-  spineDetector: RunModel;
+/** The networks and the alphabet that read a spine. */
+export interface ReadingModels {
   textDetector: RunModel;
   textReader: RunModel;
   /** Characters of the text reader: class 0 is blank, class k + 1 is dict[k], the last class is a space. */

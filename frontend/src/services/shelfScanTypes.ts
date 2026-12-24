@@ -7,9 +7,14 @@ export interface SpinePreview {
   image?: string;
 }
 
+/** What the reader does before the spines are known: first use downloads its models, then it looks for the books. */
+export type ShelfReadStage = { step: "download"; percent: number } | { step: "search" };
+
 /** What a reader reports while it works. Nothing is reported after `signal` is aborted. */
 export interface ShelfReadEvents {
   signal?: AbortSignal;
+  /** Where the reader is before the spines are found. Not reported when nothing has to be downloaded. */
+  onStage?: (stage: ShelfReadStage) => void;
   /** The spines found on the photo. A second call replaces the first list (the reader tried another way). */
   onSpines: (spines: SpinePreview[]) => void;
   /** A worker starts reading this spine. */

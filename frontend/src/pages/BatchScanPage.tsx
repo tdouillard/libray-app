@@ -7,7 +7,7 @@ import { useLibraryData } from "../hooks/useLibraryData";
 import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { normalizeIsbn } from "../services/isbn";
-import { readShelf } from "../services/shelfReader";
+import { prepareShelfReader, readShelfOnDevice } from "../services/shelfDeviceReader";
 import { readShelfWithAi, AiError } from "../services/shelfAi";
 import { scanShelf, type ShelfScanState } from "../services/shelfScan";
 import type { ShelfReader } from "../services/shelfScanTypes";
@@ -85,6 +85,8 @@ export function BatchScanPage() {
   const [saveError, setSaveError] = useState("");
   const toastTimer = useRef<number>();
   const shelfInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
   const [shelfBusy, setShelfBusy] = useState(false);
   const [scan, setScan] = useState<ShelfScanState | null>(null);
   const [scanReader, setScanReader] = useState<"ai" | "device">("device");
@@ -92,6 +94,11 @@ export function BatchScanPage() {
   const abortRef = useRef<AbortController | null>(null);
   const ai = useAiSettings();
   const [consentOpen, setConsentOpen] = useState(false);
+  // On a phone the camera column is hidden during a scan: bring the progress panel to the top when it opens.
+  const scanning = scan !== null;
+  useEffect(() => {
+    if (scanning) progressRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [scanning]);
   // Leaving the page stops the scan: nothing keeps reading or searching in the background.
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -158,14 +165,20 @@ export function BatchScanPage() {
     setScan(NO_SPINES);
     setScanReader(useAi ? "ai" : "device");
     try {
-      await run(useAi ? readShelfWithAi : readShelf);
+      await run(useAi ? readShelfWithAi : readShelfOnDevice);
     } catch (error) {
       // A stop is not a failure: the scan has already resolved then.
       if (!useAi || !(error instanceof AiError) || signal.aborted || (latest?.read ?? 0) > 0) throw error;
       setScanReader("device");
       setMessage(`${t(`ai.error.${error.code}`)} ${t("scan.progress.fallback")}`);
-      await run(readShelf);
+      await run(readShelfOnDevice);
     }
+  };
+
+  /** The reader is downloaded while the user takes the photo: less to wait for afterwards. */
+  const pickPhoto = (input: HTMLInputElement | null) => {
+    if (!ai.enabled) prepareShelfReader();
+    input?.click();
   };
 
   const handleShelfPhotos = async (files: FileList | null) => {
@@ -202,7 +215,9 @@ export function BatchScanPage() {
       abortRef.current = null;
       setShelfBusy(false);
       setPhotoLabel("");
-      if (shelfInput.current) shelfInput.current.value = "";
+      for (const input of [shelfInput.current, galleryInput.current]) if (input) input.value = "";
+      // On a phone the list to validate is the one to look at once the photo is done.
+      setTab("main");
     }
   };
 
@@ -280,9 +295,11 @@ export function BatchScanPage() {
   return (
     <div className="w-full max-w-full overflow-x-hidden pb-24">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
-        <div className="sticky top-0 z-10 -mx-4 min-w-0 bg-slate-100 px-4 pb-2 pt-1 sm:mx-0 sm:px-0 lg:top-4">
-          {/* On a phone the camera would push the progress of a shelf photo off the screen. */}
-          <div className={`relative h-56 overflow-hidden rounded-3xl bg-slate-900 sm:h-64 ${scan ? "hidden lg:block" : ""}`}>
+        {/* On a phone the camera would push the progress of a shelf photo off the screen: the column is hidden, the video stays mounted. */}
+        <div
+          className={`sticky top-0 z-10 -mx-4 min-w-0 bg-slate-100 px-4 pb-2 pt-1 sm:mx-0 sm:px-0 lg:top-4 ${scan ? "hidden lg:block" : ""}`}
+        >
+          <div className="relative h-56 overflow-hidden rounded-3xl bg-slate-900 sm:h-64">
             <video ref={videoRef} className="h-full w-full object-cover" playsInline muted autoPlay />
             <div
               className={`pointer-events-none absolute inset-x-[8%] top-1/2 h-24 -translate-y-1/2 rounded-xl border-2 transition ${
@@ -356,15 +373,35 @@ export function BatchScanPage() {
               data-testid="shelf-file-input"
               onChange={(e) => void handleShelfPhotos(e.target.files)}
             />
-            <button
-              type="button"
-              disabled={shelfBusy}
-              title={t("scan.shelf.hint")}
-              onClick={() => shelfInput.current?.click()}
-              className="w-full rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 disabled:opacity-60"
-            >
-              📷 {t("scan.shelf.button")}
-            </button>
+            <input
+              ref={galleryInput}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              data-testid="shelf-gallery-input"
+              onChange={(e) => void handleShelfPhotos(e.target.files)}
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={shelfBusy}
+                title={t("scan.shelf.hint")}
+                onClick={() => pickPhoto(shelfInput.current)}
+                className="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-800 disabled:opacity-60"
+              >
+                📷 {t("scan.shelf.button")}
+              </button>
+              <button
+                type="button"
+                disabled={shelfBusy}
+                onClick={() => pickPhoto(galleryInput.current)}
+                className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 disabled:opacity-60"
+              >
+                🖼 {t("scan.shelf.gallery")}
+              </button>
+            </div>
+            <p className="mt-1 px-1 text-xs text-slate-500">{t("scan.shelf.tip")}</p>
             <div className="mt-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
               <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-semibold text-slate-800">
                 <span className="min-w-0 break-words">{t("ai.toggle")}</span>
@@ -387,7 +424,8 @@ export function BatchScanPage() {
             </div>
           </div>
 
-          {(message_ || scanner.hint) && (
+          {/* During a scan the message is shown above the progress instead (this column is hidden on a phone). */}
+          {!scan && (message_ || scanner.hint) && (
             <p className={`mt-2 text-sm ${message_ ? "text-red-600" : "text-slate-500"}`}>{message_ || scanner.hint}</p>
           )}
 
@@ -422,7 +460,8 @@ export function BatchScanPage() {
 
         <div className="min-w-0">
           {scan && (
-            <div className="mb-3">
+            <div ref={progressRef} className="mb-3 scroll-mt-20">
+              {message_ && <p className="mb-2 break-words text-sm text-red-600">{message_}</p>}
               <ShelfProgress
                 state={scan}
                 reader={scanReader}
@@ -503,7 +542,7 @@ export function BatchScanPage() {
 
       {toast && (
         <div
-          className="fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg"
+          className="fixed bottom-24 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg"
           role="status"
         >
           <span>{toast.message}</span>
