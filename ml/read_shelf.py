@@ -33,6 +33,9 @@ VOLUME_ONLY = re.compile(r"(?:tome|t|vol|volume|#)?\.?\s*\d{1,3}", re.I)
 MIN_CONF = 0.6
 ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10}
 
+# Added around a spine before reading: shares of its thickness and of its length, both sides together.
+MARGIN_THICK, MARGIN_LONG = 0.15, 0.02
+
 
 def straighten(img, quad):
     """Cuts a quad out of the photo, straightened, its long side horizontal."""
@@ -142,6 +145,13 @@ def seam(lines):
     return None
 
 
+def with_margin(quad):
+    """The spine with a little of what surrounds it: a box slightly too tight would cut the letters."""
+    (cx, cy), (w, h), angle = cv2.minAreaRect(np.asarray(quad, np.float32))
+    thick, long = (1 + MARGIN_THICK, 1 + MARGIN_LONG)
+    return cv2.boxPoints(((cx, cy), (w * thick, h * long) if w < h else (w * long, h * thick), angle))
+
+
 def read_books(photo, quad, depth=0):
     """(quad, lines) of each book of a spine: two thin volumes can be found as one."""
     lines = read_spine(photo, quad)
@@ -179,7 +189,7 @@ def read_photo(path):
     spines = []
     for s in detect(img):
         quad = np.asarray(s["quad"], np.float32).reshape(4, 2)
-        for book, lines in read_books(img, quad):
+        for book, lines in read_books(img, with_margin(quad)):
             title, volume = spine_result(lines)
             spines.append({"title": title, "volume": volume,
                            "lines": [l["text"] for l in lines],

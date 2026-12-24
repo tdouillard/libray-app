@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readBooks, readSpine, spineResult, type Line } from "./spineReader";
+import { readBooks, readSpine, spineResult, type Line, withMargin } from "./spineReader";
 import { findLines, readLine } from "./textReader";
 import type { Matrix, Picture, Pixels, Point, SpineBox, ReadingModels } from "./types";
 
@@ -254,5 +254,15 @@ describe("spineResult matches read_shelf.spine_result", () => {
   it.each(PARITY)("$lines -> $title, $volume", ({ lines, title, volume }) => {
     const result = spineResult(lines.map(([text, h]) => line(text, h)));
     expect(result).toEqual({ title, volume: volume ?? undefined });
+  });
+});
+
+describe("withMargin", () => {
+  it("adds 15 % of the thickness and 2 % of the length around a standing spine", () => {
+    const { quad, score } = withMargin({ quad: [[100, 100], [200, 100], [200, 1100], [100, 1100]], score: 0.9 });
+    const xs = quad.map(([x]) => x);
+    const ys = quad.map(([, y]) => y);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map((n) => Math.round(n * 10) / 10)).toEqual([92.5, 207.5, 90, 1110]);
+    expect(score).toBe(0.9);
   });
 });

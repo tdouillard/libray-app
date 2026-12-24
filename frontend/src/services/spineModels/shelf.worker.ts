@@ -12,7 +12,7 @@ import type { DetectedSpine } from "../shelfSearch";
 import { canvasPicture, reducePhoto } from "./canvasPicture";
 import { DICTIONARY, readModelFile, SPINE_DETECTOR, TEXT_DETECTOR, TEXT_READER } from "./modelFiles";
 import { detectSpines } from "./spineDetector";
-import { readBooks, readingTurn, spineImage, spineResult, type Line } from "./spineReader";
+import { readBooks, readingTurn, spineImage, spineResult, withMargin, type Line } from "./spineReader";
 import type { Picture, Pixels, ReadingModels, RunModel, SpineBox, Tensor } from "./types";
 
 /** The page asks: `release` frees the photo of the scan in progress and gets no answer. */
@@ -117,7 +117,7 @@ async function detect(picture: Picture): Promise<{ boxes: SpineBox[]; previews: 
 
 /** The books on one spine: one per book, usually one; two thin books can look like one spine. */
 async function read(picture: Picture, box: SpineBox): Promise<DetectedSpine[]> {
-  const found = await readBooks(picture, box, await readingModels());
+  const found = await readBooks(picture, withMargin(box), await readingModels());
   return Promise.all(found.map(({ spine, lines }) => describe(picture, spine, lines)));
 }
 

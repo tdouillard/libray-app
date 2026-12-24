@@ -260,9 +260,21 @@ function seam(lines: Line[]): number | undefined {
 /** Deepest split: two books, and a third if one of them is split again. */
 const MAX_SPLIT_DEPTH = 2;
 
+/** Added around a spine before reading: shares of its thickness and of its length, both sides together. */
+const MARGIN_THICK = 0.15;
+const MARGIN_LONG = 0.02;
+
+/** The spine with a little of what surrounds it: a box slightly too tight would cut the letters. */
+export function withMargin(spine: SpineBox): SpineBox {
+  const { width, height } = frameOf(spine.quad);
+  const long = (width * MARGIN_LONG) / 2;
+  const thick = (height * MARGIN_THICK) / 2;
+  return { ...spine, quad: cutQuad(spine.quad, -long, width + long, -thick, height + thick) };
+}
+
 /**
  * Reads the books of a spine: a spine that holds two thin books is cut in two at the seam between them and each half
- * is read again. Returns one entry per book, with the quad of its half. Port of ml/own/exp.py (read, split branch).
+ * is read again. Returns one entry per book, with the quad of its half. Port of ml/read_shelf.py.
  */
 export async function readBooks(photo: Picture, spine: SpineBox, models: ReadingModels): Promise<{ spine: SpineBox; lines: Line[] }[]> {
   return readPart(photo, spine, models, 0);
