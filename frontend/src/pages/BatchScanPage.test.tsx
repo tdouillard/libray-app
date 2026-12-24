@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => {
   };
   return {
     ai,
-    updateAi: vi.fn((changes: Record<string, unknown>) => ai.set(changes)),
+    available: { value: true },
     readDevice: vi.fn(),
     readAi: vi.fn(),
     quick: vi.fn(),
@@ -38,23 +38,11 @@ const mocks = vi.hoisted(() => {
 vi.mock("../aiSettings", async () => {
   const { useSyncExternalStore } = await import("react");
   return {
+    get AI_READING_AVAILABLE() {
+      return mocks.available.value;
+    },
     getAiSettings: mocks.ai.get,
-    updateAiSettings: mocks.updateAi,
     useAiSettings: () => useSyncExternalStore(mocks.ai.subscribe, mocks.ai.get),
-  };
-});
-vi.mock("../components/AiConsentDialog", async () => {
-  const { createElement } = await import("react");
-  return {
-    AiConsentDialog: ({ open, onAccept, onCancel }: { open: boolean; onAccept: () => void; onCancel: () => void }) =>
-      open
-        ? createElement(
-            "div",
-            { role: "dialog" },
-            createElement("button", { onClick: onAccept }, "Accept consent"),
-            createElement("button", { onClick: onCancel }, "Cancel consent")
-          )
-        : null,
   };
 });
 vi.mock("../services/shelfDeviceReader", () => ({ prepareShelfReader: vi.fn(), readShelfOnDevice: mocks.readDevice }));
@@ -109,6 +97,7 @@ describe("BatchScanPage (shelf photos)", () => {
     // The batch is kept in localStorage: each test starts with an empty one.
     localStorage.clear();
     mocks.ai.reset();
+    mocks.available.value = true;
     mocks.readDevice.mockResolvedValue(undefined);
     mocks.readAi.mockResolvedValue(undefined);
     mocks.quick.mockResolvedValue(none);
@@ -154,20 +143,17 @@ describe("BatchScanPage (shelf photos)", () => {
     expect(screen.getByText("Stopped", { selector: "span" })).toBeInTheDocument();
   });
 
-  it("asks for consent before the first AI reading, and keeps the switch off when refused", async () => {
+  it("does not suggest AI reading when it is off", () => {
     renderPage();
-    await userEvent.click(screen.getByRole("switch"));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/Anthropic|Claude/)).toBeNull();
+  });
 
-    await userEvent.click(screen.getByRole("button", { name: "Cancel consent" }));
-    expect(mocks.updateAi).not.toHaveBeenCalled();
-    expect(screen.getByRole("switch")).not.toBeChecked();
-
-    await userEvent.click(screen.getByRole("switch"));
-    await userEvent.click(screen.getByRole("button", { name: "Accept consent" }));
-    expect(mocks.updateAi).toHaveBeenLastCalledWith({ consent: true, enabled: true });
-    expect(screen.getByRole("switch")).toBeChecked();
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/settings");
+  it("says the photo is sent to Anthropic, with a link to the settings, when AI reading is on", () => {
+    mocks.ai.set({ enabled: true, consent: true });
+    renderPage();
+    expect(screen.getByText(/The photo is sent to Anthropic/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "AI settings" })).toHaveAttribute("href", "/settings");
   });
 
   it("reads with Claude when it is on and consented", async () => {
@@ -183,6 +169,17 @@ describe("BatchScanPage (shelf photos)", () => {
     expect(await screen.findByText("Goetz")).toBeInTheDocument();
     expect(mocks.readAi).toHaveBeenCalledTimes(1);
     expect(mocks.readDevice).not.toHaveBeenCalled();
+  });
+
+  it("reads on the device when AI reading is not available, even if the user had turned it on", async () => {
+    mocks.available.value = false;
+    mocks.ai.set({ enabled: true, consent: true });
+    renderPage();
+    expect(screen.queryByText(/Anthropic/)).toBeNull();
+
+    choosePhoto("shelf.jpg");
+    await vi.waitFor(() => expect(mocks.readDevice).toHaveBeenCalledTimes(1));
+    expect(mocks.readAi).not.toHaveBeenCalled();
   });
 
   it("reads on the device when Claude fails before reading anything", async () => {

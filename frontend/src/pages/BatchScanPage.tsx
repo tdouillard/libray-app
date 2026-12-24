@@ -13,8 +13,7 @@ import { readShelfWithAi, AiError } from "../services/shelfAi";
 import { scanShelf, type ShelfScanState } from "../services/shelfScan";
 import type { ShelfReader } from "../services/shelfScanTypes";
 import { createShelfSearcher, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
-import { updateAiSettings, useAiSettings } from "../aiSettings";
-import { AiConsentDialog } from "../components/AiConsentDialog";
+import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
 import { logScanFailure } from "../services/scanLogs";
 import { BOOK_KINDS, type BookKind } from "../types";
@@ -94,7 +93,7 @@ export function BatchScanPage() {
   const [photoLabel, setPhotoLabel] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const ai = useAiSettings();
-  const [consentOpen, setConsentOpen] = useState(false);
+  const aiOn = AI_READING_AVAILABLE && ai.enabled && ai.consent;
   // On a phone the camera column is hidden during a scan: bring the progress panel to the top when it opens.
   const scanning = scan !== null;
   useEffect(() => {
@@ -141,12 +140,6 @@ export function BatchScanPage() {
     setManualIsbn("");
   };
 
-  const setAiEnabled = (enabled: boolean) => {
-    // Photos leave the device with Claude: the user accepts that once, before the first time.
-    if (enabled && !ai.consent) setConsentOpen(true);
-    else updateAiSettings({ enabled });
-  };
-
   /** Reads one photo and searches its spines. Claude failing before anything was read: the device reads it instead. */
   const scanPhoto = async (photo: Blob, useAi: boolean, signal: AbortSignal, add: (spine: DetectedSpine, match: ShelfMatch | null) => DetectedResult) => {
     const searcher = createShelfSearcher(signal);
@@ -179,7 +172,7 @@ export function BatchScanPage() {
 
   /** The reader is downloaded while the user takes the photo: less to wait for afterwards. */
   const pickPhoto = (input: HTMLInputElement | null) => {
-    if (!ai.enabled) prepareShelfReader();
+    if (!aiOn) prepareShelfReader();
     input?.click();
   };
 
@@ -188,7 +181,7 @@ export function BatchScanPage() {
     const photos = Array.from(files);
     const controller = new AbortController();
     abortRef.current = controller;
-    const useAi = ai.enabled && ai.consent;
+    const useAi = aiOn;
     setShelfBusy(true);
     setMessage("");
     const totals = { added: 0, choose: 0, unmatched: 0, duplicate: 0, ignored: 0 };
@@ -405,26 +398,15 @@ export function BatchScanPage() {
               </button>
             </div>
             <p className="mt-1 px-1 text-xs text-slate-500">{t("scan.shelf.tip")}</p>
-            <div className="mt-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
-              <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-semibold text-slate-800">
-                <span className="min-w-0 break-words">{t("ai.toggle")}</span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  className="h-5 w-9 shrink-0 accent-indigo-600"
-                  checked={ai.enabled}
-                  onChange={(event) => setAiEnabled(event.target.checked)}
-                />
-              </label>
-              {ai.enabled && (
-                <p className="mt-1 text-xs text-slate-600">
-                  {t("ai.sent")}{" "}
-                  <Link to="/settings" className="font-semibold text-indigo-700 underline">
-                    {t("ai.settingsLink")}
-                  </Link>
-                </p>
-              )}
-            </div>
+            {/* AI reading is turned on in the settings only; when it is on, say that the photo leaves the device. */}
+            {aiOn && (
+              <p className="mt-1 px-1 text-xs text-slate-600">
+                {t("ai.sent")}{" "}
+                <Link to="/settings" className="font-semibold text-indigo-700 underline">
+                  {t("ai.settingsLink")}
+                </Link>
+              </p>
+            )}
           </div>
 
           {/* During a scan the message is shown above the progress instead (this column is hidden on a phone). */}
@@ -533,15 +515,6 @@ export function BatchScanPage() {
           {pendingLookups > 0 && <p className="text-xs text-slate-500">{pendingLookups} lookup(s) in progress…</p>}
         </div>
       </div>
-
-      <AiConsentDialog
-        open={consentOpen}
-        onAccept={() => {
-          updateAiSettings({ consent: true, enabled: true });
-          setConsentOpen(false);
-        }}
-        onCancel={() => setConsentOpen(false)}
-      />
 
       {toast && (
         <div

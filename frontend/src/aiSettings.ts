@@ -16,6 +16,10 @@ export interface AiSettings {
   model: AiModel;
 }
 
+/* Whether the app offers AI reading at all. false: no section in the settings, and photos are always read on the device,
+   even for users who turned it on before. Their saved settings are kept. */
+export const AI_READING_AVAILABLE: boolean = false;
+
 export const AI_STORAGE_KEY = "library.ai";
 export const DEFAULT_AI_SETTINGS: AiSettings = { enabled: false, consent: false, source: "shared", ownKey: "", model: "haiku" };
 

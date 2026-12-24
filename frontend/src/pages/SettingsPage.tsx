@@ -2,6 +2,7 @@ import { version } from "../../package.json";
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { SettingsSection } from "hub/kit";
+import { AI_READING_AVAILABLE } from "../aiSettings";
 import { settingsConfig } from "../appSettings";
 import { AiSettingsPanel } from "../components/AiSettingsPanel";
 import { SharingPanel } from "../components/SharingPanel";
@@ -48,7 +49,7 @@ export function SettingsPage() {
       hint: t("ai.settings.hint"),
       render: renderSection(<AiSettingsPanel />),
     };
-    return { ...base, sections: [...base.sections, sharing, ai] };
+    return { ...base, sections: [...base.sections, sharing, ...(AI_READING_AVAILABLE ? [ai] : [])] };
   }, [t]);
 
   // The kit's auth object follows the session; the config follows the language (the section titles are translated).
