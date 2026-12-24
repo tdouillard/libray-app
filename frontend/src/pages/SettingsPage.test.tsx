@@ -79,6 +79,7 @@ describe("settings from the profile menu", () => {
 
     expect(await screen.findByRole("button", { name: /Books/ })).not.toBeNull();
     expect(screen.getByRole("button", { name: /Sharing/ })).not.toBeNull();
+    expect(screen.getByRole("button", { name: /AI reading/ })).not.toBeNull();
     expect(screen.getByText("Manage account on Hub")).not.toBeNull();
   });
 

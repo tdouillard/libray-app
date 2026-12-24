@@ -41,9 +41,12 @@ describe("ScannedBookRow (shelf photo)", () => {
     expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
   });
 
-  it("shows the photo of the spine", () => {
+  it("shows the photo of the spine, enlarged on tap", async () => {
     setup({ ...entry, spineImage: "data:image/jpeg;base64,AA" });
-    expect(screen.getByRole("img", { name: "Photo of the spine" })).toHaveAttribute("src", "data:image/jpeg;base64,AA");
+    const photo = screen.getByRole("button", { name: "Enlarge the photo of the spine" });
+    expect(photo.querySelector("img")).toHaveAttribute("src", "data:image/jpeg;base64,AA");
+    await userEvent.click(photo);
+    expect(await screen.findByRole("dialog", { name: "Enlarge the photo of the spine" })).toBeInTheDocument();
   });
 
   it("says the title could not be read, and takes the typed title", async () => {

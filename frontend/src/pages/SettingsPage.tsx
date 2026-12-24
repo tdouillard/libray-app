@@ -1,29 +1,28 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { SettingsSection } from "hub/kit";
 import { settingsConfig } from "../appSettings";
+import { AiSettingsPanel } from "../components/AiSettingsPanel";
 import { SharingPanel } from "../components/SharingPanel";
 import { useAuth } from "../auth/AuthContext";
 import { I18nProvider, useI18n } from "../i18n/I18nContext";
 import { auth } from "../services/hub";
 
-/* The Sharing section is the library's own: it is drawn into the section by a React root of its own (the settings page
-   itself is the kit's <hub-settings>, which is not React). The root goes away when the section is removed. */
-function renderSharing(container: HTMLElement) {
-  const mount = document.createElement("div");
-  container.append(mount);
-  const root = createRoot(mount);
-  root.render(
-    <I18nProvider>
-      <SharingPanel />
-    </I18nProvider>
-  );
-  return () =>
-    // Not inside the kit's own update: unmounting right away could run during a React commit.
-    queueMicrotask(() => {
-      root.unmount();
-      mount.remove();
-    });
+/* The app's own sections are drawn into the section by a React root of their own (the settings page itself is the kit's
+   <hub-settings>, which is not React). The root goes away when the section is removed. */
+function renderSection(content: ReactElement) {
+  return (container: HTMLElement) => {
+    const mount = document.createElement("div");
+    container.append(mount);
+    const root = createRoot(mount);
+    root.render(<I18nProvider>{content}</I18nProvider>);
+    return () =>
+      // Not inside the kit's own update: unmounting right away could run during a React commit.
+      queueMicrotask(() => {
+        root.unmount();
+        mount.remove();
+      });
+  };
 }
 
 /* The settings page: the kit's shared page (Account, Preferences) followed by this app's sections. */
@@ -39,9 +38,16 @@ export function SettingsPage() {
       title: t("settings.sharing"),
       icon: "🔗",
       hint: t("settings.sharingHint"),
-      render: renderSharing,
+      render: renderSection(<SharingPanel />),
     };
-    return { ...base, sections: [...base.sections, sharing] };
+    const ai: SettingsSection = {
+      id: "ai",
+      title: t("ai.settings.title"),
+      icon: "🤖",
+      hint: t("ai.settings.hint"),
+      render: renderSection(<AiSettingsPanel />),
+    };
+    return { ...base, sections: [...base.sections, sharing, ai] };
   }, [t]);
 
   // The kit's auth object follows the session; the config follows the language (the section titles are translated).

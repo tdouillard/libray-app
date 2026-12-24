@@ -8,8 +8,16 @@ import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { normalizeIsbn } from "../services/isbn";
 import { readShelf } from "../services/shelfReader";
+import { readShelfWithAi, AiError } from "../services/shelfAi";
+import { scanShelf, type ShelfScanState } from "../services/shelfScan";
+import type { ShelfReader } from "../services/shelfScanTypes";
+import { createShelfSearcher, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
+import { updateAiSettings, useAiSettings } from "../aiSettings";
+import { AiConsentDialog } from "../components/AiConsentDialog";
+import { ShelfProgress } from "../components/ShelfProgress";
 import { logScanFailure } from "../services/scanLogs";
 import { BOOK_KINDS, type BookKind } from "../types";
+import type { DetectedResult } from "../hooks/useScanBatch";
 
 const kindLabels: Record<BookKind, string> = { Book: "📖 Book", BD: "🎨 BD", Manga: "🈶 Manga" };
 const kindActive: Record<BookKind, string> = {
@@ -18,8 +26,19 @@ const kindActive: Record<BookKind, string> = {
   Manga: "bg-pink-700 text-white",
 };
 const TOAST_MS = 5000;
-/** The catalogues take a few seconds per spine: search several at once, without hammering them. */
-const SHELF_SEARCHES = 3;
+
+const NO_SPINES: ShelfScanState = {
+  phase: "preparing",
+  items: [],
+  total: 0,
+  read: 0,
+  searched: 0,
+  found: 0,
+  choose: 0,
+  notFound: 0,
+  duplicate: 0,
+  ignored: 0,
+};
 
 function beep() {
   try {
@@ -67,7 +86,14 @@ export function BatchScanPage() {
   const toastTimer = useRef<number>();
   const shelfInput = useRef<HTMLInputElement>(null);
   const [shelfBusy, setShelfBusy] = useState(false);
-  const [shelfStatus, setShelfStatus] = useState("");
+  const [scan, setScan] = useState<ShelfScanState | null>(null);
+  const [scanReader, setScanReader] = useState<"ai" | "device">("device");
+  const [photoLabel, setPhotoLabel] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const ai = useAiSettings();
+  const [consentOpen, setConsentOpen] = useState(false);
+  // Leaving the page stops the scan: nothing keeps reading or searching in the background.
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const showToast = useCallback((next: Toast) => {
     window.clearTimeout(toastTimer.current);
@@ -92,7 +118,8 @@ export function BatchScanPage() {
     [batch]
   );
 
-  const scanner = useBarcodeScanner({ videoRef, active: true, continuous: true, onIsbn: handleIsbn });
+  // Paused during a shelf photo: looking for barcodes takes the processor time the reading needs.
+  const scanner = useBarcodeScanner({ videoRef, active: !shelfBusy, continuous: true, onIsbn: handleIsbn });
 
   const handleManual = (event: React.FormEvent) => {
     event.preventDefault();
@@ -105,29 +132,65 @@ export function BatchScanPage() {
     setManualIsbn("");
   };
 
+  const setAiEnabled = (enabled: boolean) => {
+    // Photos leave the device with Claude: the user accepts that once, before the first time.
+    if (enabled && !ai.consent) setConsentOpen(true);
+    else updateAiSettings({ enabled });
+  };
+
+  /** Reads one photo and searches its spines. Claude failing before anything was read: the device reads it instead. */
+  const scanPhoto = async (photo: Blob, useAi: boolean, signal: AbortSignal, add: (spine: DetectedSpine, match: ShelfMatch | null) => DetectedResult) => {
+    const searcher = createShelfSearcher(signal);
+    let latest = null as ShelfScanState | null;
+    const run = (read: ShelfReader) =>
+      scanShelf({
+        photo,
+        read,
+        searcher,
+        add,
+        signal,
+        onChange: (state) => {
+          latest = state;
+          setScan(state);
+        },
+      });
+
+    setScan(NO_SPINES);
+    setScanReader(useAi ? "ai" : "device");
+    try {
+      await run(useAi ? readShelfWithAi : readShelf);
+    } catch (error) {
+      // A stop is not a failure: the scan has already resolved then.
+      if (!useAi || !(error instanceof AiError) || signal.aborted || (latest?.read ?? 0) > 0) throw error;
+      setScanReader("device");
+      setMessage(`${t(`ai.error.${error.code}`)} ${t("scan.progress.fallback")}`);
+      await run(readShelf);
+    }
+  };
+
   const handleShelfPhotos = async (files: FileList | null) => {
     if (!files || files.length === 0 || shelfBusy) return;
+    const photos = Array.from(files);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const useAi = ai.enabled && ai.consent;
     setShelfBusy(true);
     setMessage("");
     const totals = { added: 0, choose: 0, unmatched: 0, duplicate: 0, ignored: 0 };
+    const add = (spine: DetectedSpine, match: ShelfMatch | null): DetectedResult => {
+      const result = batch.addDetected(spine, kindRef.current, match);
+      totals[result] += 1;
+      return result;
+    };
     try {
-      for (const file of Array.from(files)) {
-        setShelfStatus(t("scan.shelf.reading"));
-        const spines = await readShelf(file, (done, total) => setShelfStatus(t("scan.shelf.analysing", { done, total })));
-        const waiting = [...spines];
-        let done = 0;
-        const worker = async () => {
-          for (let spine = waiting.shift(); spine; spine = waiting.shift()) {
-            totals[await batch.addDetected(spine, kindRef.current)] += 1;
-            done += 1;
-            setShelfStatus(t("scan.shelf.matching", { done, total: spines.length }));
-          }
-        };
-        setShelfStatus(t("scan.shelf.matching", { done, total: spines.length }));
-        await Promise.all(Array.from({ length: SHELF_SEARCHES }, worker));
+      for (const [index, photo] of photos.entries()) {
+        if (controller.signal.aborted) break;
+        setPhotoLabel(photos.length > 1 ? t("scan.progress.photo", { n: index + 1, total: photos.length }) : "");
+        await scanPhoto(photo, useAi, controller.signal, add);
       }
       if (totals.added + totals.choose + totals.unmatched + totals.duplicate === 0) {
-        setMessage(t("scan.shelf.none"));
+        // Stopped before anything was read: nothing is wrong with the photo.
+        if (!controller.signal.aborted) setMessage(t("scan.shelf.none"));
       } else {
         showToast({ message: t("scan.shelf.done", totals) });
         beep();
@@ -136,8 +199,9 @@ export function BatchScanPage() {
       console.error(error);
       setMessage(t("scan.shelf.failed", { error: error instanceof Error ? error.message : String(error) }));
     } finally {
+      abortRef.current = null;
       setShelfBusy(false);
-      setShelfStatus("");
+      setPhotoLabel("");
       if (shelfInput.current) shelfInput.current.value = "";
     }
   };
@@ -217,7 +281,8 @@ export function BatchScanPage() {
     <div className="w-full max-w-full overflow-x-hidden pb-24">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
         <div className="sticky top-0 z-10 -mx-4 min-w-0 bg-slate-100 px-4 pb-2 pt-1 sm:mx-0 sm:px-0 lg:top-4">
-          <div className="relative h-56 overflow-hidden rounded-3xl bg-slate-900 sm:h-64">
+          {/* On a phone the camera would push the progress of a shelf photo off the screen. */}
+          <div className={`relative h-56 overflow-hidden rounded-3xl bg-slate-900 sm:h-64 ${scan ? "hidden lg:block" : ""}`}>
             <video ref={videoRef} className="h-full w-full object-cover" playsInline muted autoPlay />
             <div
               className={`pointer-events-none absolute inset-x-[8%] top-1/2 h-24 -translate-y-1/2 rounded-xl border-2 transition ${
@@ -298,8 +363,28 @@ export function BatchScanPage() {
               onClick={() => shelfInput.current?.click()}
               className="w-full rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 disabled:opacity-60"
             >
-              📷 {shelfBusy ? shelfStatus : t("scan.shelf.button")}
+              📷 {t("scan.shelf.button")}
             </button>
+            <div className="mt-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+              <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-semibold text-slate-800">
+                <span className="min-w-0 break-words">{t("ai.toggle")}</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="h-5 w-9 shrink-0 accent-indigo-600"
+                  checked={ai.enabled}
+                  onChange={(event) => setAiEnabled(event.target.checked)}
+                />
+              </label>
+              {ai.enabled && (
+                <p className="mt-1 text-xs text-slate-600">
+                  {t("ai.sent")}{" "}
+                  <Link to="/settings" className="font-semibold text-indigo-700 underline">
+                    {t("ai.settingsLink")}
+                  </Link>
+                </p>
+              )}
+            </div>
           </div>
 
           {(message_ || scanner.hint) && (
@@ -336,6 +421,17 @@ export function BatchScanPage() {
         </div>
 
         <div className="min-w-0">
+          {scan && (
+            <div className="mb-3">
+              <ShelfProgress
+                state={scan}
+                reader={scanReader}
+                photo={photoLabel || undefined}
+                onStop={() => abortRef.current?.abort()}
+                onClose={() => setScan(null)}
+              />
+            </div>
+          )}
           <div className="flex rounded-full border border-slate-200 bg-white p-1 lg:hidden" role="tablist">
             <button type="button" role="tab" aria-selected={tab === "main"} className={tabClass(tab === "main")} onClick={() => setTab("main")}>
               To review ({batch.main.length})
@@ -395,6 +491,15 @@ export function BatchScanPage() {
           {pendingLookups > 0 && <p className="text-xs text-slate-500">{pendingLookups} lookup(s) in progress…</p>}
         </div>
       </div>
+
+      <AiConsentDialog
+        open={consentOpen}
+        onAccept={() => {
+          updateAiSettings({ consent: true, enabled: true });
+          setConsentOpen(false);
+        }}
+        onCancel={() => setConsentOpen(false)}
+      />
 
       {toast && (
         <div

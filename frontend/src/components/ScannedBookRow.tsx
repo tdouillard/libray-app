@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ScannedBook } from "../hooks/useScanBatch";
 import { useI18n } from "../i18n/I18nContext";
 import { BOOK_KINDS, type BookKind } from "../types";
+import { SpineImage } from "./SpineImage";
 
 const kindStyles: Record<BookKind, string> = {
   Book: "bg-sky-700",
@@ -57,7 +58,11 @@ export function ScannedBookRow({
 
   return (
     <li className={`flex min-w-0 flex-wrap items-center gap-2 rounded-2xl border p-2 sm:gap-3 ${tone}`} data-testid="scanned-row">
-      {book.spineImage && <img src={book.spineImage} alt={t("scan.shelf.spine")} className="max-h-12 w-full rounded object-contain" />}
+      {book.spineImage && (
+        <div className="w-full">
+          <SpineImage src={book.spineImage} />
+        </div>
+      )}
       {loading ? (
         <div className="h-[60px] w-[42px] shrink-0 animate-pulse rounded bg-slate-200" />
       ) : book.cover ? (

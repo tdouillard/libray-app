@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findCandidates, looksLikeTitle, parseBnfRecords, scoreRecord, type CatalogueRecord } from "./shelfSearch";
+import {
+  createShelfSearcher,
+  findCandidates,
+  looksLikeTitle,
+  parseBnfRecords,
+  scoreRecord,
+  spineLabel,
+  type CatalogueRecord,
+  type DetectedSpine,
+} from "./shelfSearch";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 type Fields = Array<[tag: string, subfields: Record<string, string>]>;
 const bnfXml = (...records: Fields[]) =>
@@ -18,6 +30,9 @@ const bnfXml = (...records: Fields[]) =>
           .join("")}</mxc:record></srw:recordData></srw:record>`
     )
     .join("")}</srw:records></srw:searchRetrieveResponse>`;
+
+/** The same answer, with the number of records the catalogue holds for the query. */
+const withTotal = (total: number, xml: string) => xml.replace("<srw:records>", `<srw:numberOfRecords>${total}</srw:numberOfRecords><srw:records>`);
 
 const album = (isbn: string, title: string, volume: string, publisher = "Dupuis"): Fields => [
   ["010", { a: isbn }],
@@ -40,7 +55,28 @@ function stubCatalogues({ bnf = bnfXml(), openLibrary = [] as unknown[] }: { bnf
   return fetchMock;
 }
 
+/** Answers each request by its URL; an Error makes that request fail. */
+function stubByUrl(answer: (url: string) => string | Error) {
+  const fetchMock = vi.fn(async (url: string) => {
+    const reply = answer(url);
+    if (reply instanceof Error) throw reply;
+    return { ok: true, text: async () => reply };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+/** The series queries of a scan are the ones naming the series with `bib.anywhere` or in the title. */
+const isSeriesQuery = (url: string) => url.includes("bib.anywhere") || url.includes("bib.title%20all%20%22jeremiah%22");
+
 const record = (changes: Partial<CatalogueRecord>): CatalogueRecord => ({ isbn: "9782800115948", title: "Strike", french: true, ...changes });
+
+/** Lets the background requests and their callbacks run. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Texts read on a shelf, where "jeremiah" and "hermann" come up on three spines. */
+const JEREMIAH_TEXTS = ["JEREMIAH 13 STRIKE HERMANN", "JEREMIAH 12 TU PIGES HERMANN", "JEREMIAH 14 KURDY HERMANN"];
+const STRIKE_SPINE: DetectedSpine = { title: "Strike", volume: 13, series: "Jeremiah", author: "Hermann" };
 
 describe("parseBnfRecords", () => {
   it("reads the series, volume and publisher, and skips records without an ISBN", () => {
@@ -75,6 +111,12 @@ describe("scoreRecord", () => {
   it("prefers the publisher printed on the spine", () => {
     const spine = { title: "HERMANN STRIKE DUPUIS" };
     expect(scoreRecord(spine, record({ publisher: "Dupuis" }))).toBeGreaterThan(scoreRecord(spine, record({ publisher: "Hachette" })) + 0.15);
+  });
+  it("takes the publisher given by the reader into account, but not as a search word", () => {
+    const strike = record({ title: "Strike", series: "Jeremiah", volume: 13, author: "Hermann", publisher: "Dupuis" });
+    expect(scoreRecord({ title: "Strike", publisher: "Dupuis" }, strike)).toBeGreaterThan(
+      scoreRecord({ title: "Strike", publisher: "Dupuis" }, { ...strike, publisher: "Hachette" })
+    );
   });
   it("does not replace an English book by its translation, but accepts a French edition with an English title", () => {
     expect(scoreRecord({ title: "Rory Stewart The Marches" }, record({ title: "Les Marches", author: "Rory Stewart" }))).toBeLessThan(0.8);
@@ -163,6 +205,153 @@ describe("findCandidates", () => {
   it("returns nothing for unrelated records", async () => {
     stubCatalogues({ bnf: bnfXml(STRIKE) });
     expect(await findCandidates({ title: "Dragon Ball Toriyama" })).toEqual({ confidence: "none", candidates: [] });
+  });
+});
+
+describe("createShelfSearcher", () => {
+  it("asks once for identical requests, also when they are concurrent, and retries a failed one", async () => {
+    const fetchMock = stubCatalogues({ bnf: bnfXml(STRIKE) });
+    const searcher = createShelfSearcher();
+    const [first, second] = await Promise.all([searcher.quick(STRIKE_SPINE), searcher.quick(STRIKE_SPINE)]);
+    expect(first.confidence).toBe("sure");
+    expect(second.confidence).toBe("sure");
+    expect((await searcher.thorough(STRIKE_SPINE)).confidence).toBe("sure");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const flaky = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ok: true, text: async () => bnfXml(STRIKE) });
+    vi.stubGlobal("fetch", flaky);
+    const retrying = createShelfSearcher();
+    await expect(retrying.quick(STRIKE_SPINE)).rejects.toThrow("offline");
+    expect((await retrying.quick(STRIKE_SPINE)).confidence).toBe("sure");
+    expect(flaky).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts one series request once three texts read the same word", async () => {
+    const fetchMock = stubByUrl(() => withTotal(1, bnfXml(STRIKE)));
+    const searcher = createShelfSearcher();
+    searcher.learn(JEREMIAH_TEXTS.slice(0, 2));
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    searcher.learn(JEREMIAH_TEXTS);
+    searcher.learn(JEREMIAH_TEXTS);
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(fetchMock.mock.calls[0][0])).toContain('(bib.anywhere all "jeremiah hermann")');
+  });
+
+  it("starts at most four series requests per scan", async () => {
+    const fetchMock = stubByUrl(() => withTotal(1, bnfXml()));
+    const searcher = createShelfSearcher();
+    const words = ["alphas", "bravos", "charlies", "deltas", "echoes", "foxtrot", "hotels", "indias", "julietts", "kilowatt"];
+    searcher.learn([1, 2, 3].flatMap((n) => [0, 2, 4, 6, 8].map((i) => `${words[i]} ${words[i + 1]} ${n}`)));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("starts no request for a word that comes up alone", async () => {
+    const fetchMock = stubByUrl(() => withTotal(1, bnfXml()));
+    createShelfSearcher().learn(["Lyon Archives", "Histoire de Lyon", "Lyon secret", "Peinture lyonnaise"]);
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("decides alone from a complete pool, without another request", async () => {
+    const fetchMock = stubByUrl((url) => (isSeriesQuery(url) ? withTotal(1, bnfXml(STRIKE)) : bnfXml()));
+    const searcher = createShelfSearcher();
+    searcher.learn(JEREMIAH_TEXTS);
+    const match = await searcher.quick(STRIKE_SPINE);
+    expect(match.confidence).toBe("sure");
+    expect(match.candidates[0].isbn).toBe("9782800115948");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not decide alone from an incomplete pool", async () => {
+    // 500 records in the catalogue, only three pages of them read: other editions may be missing.
+    const fetchMock = stubByUrl((url) => (isSeriesQuery(url) ? withTotal(500, bnfXml(STRIKE)) : bnfXml()));
+    const searcher = createShelfSearcher();
+    searcher.learn(JEREMIAH_TEXTS);
+    const match = await searcher.quick(STRIKE_SPINE);
+    expect(match.confidence).toBe("unsure");
+    expect(match.candidates).toHaveLength(1);
+    // Three pages of the series, then the spine's own request.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(decodeURIComponent(fetchMock.mock.calls[1][0])).toContain("startRecord=2");
+  });
+
+  it("does not let a failed series request stop quick, nor leave an unhandled rejection", async () => {
+    stubByUrl((url) => (isSeriesQuery(url) ? new Error("offline") : bnfXml(STRIKE)));
+    const searcher = createShelfSearcher();
+    searcher.learn(JEREMIAH_TEXTS);
+    const match = await searcher.quick(STRIKE_SPINE);
+    expect(match.candidates).toHaveLength(1);
+
+    stubByUrl(() => new Error("offline"));
+    const offline = createShelfSearcher();
+    offline.learn(JEREMIAH_TEXTS);
+    await flush();
+    await expect(offline.quick(STRIKE_SPINE)).rejects.toThrow("offline");
+  });
+
+  it("gives up on a late BnF answer after 8 s, and thorough gets it from the cache", async () => {
+    vi.useFakeTimers();
+    let reply!: (value: unknown) => void;
+    const fetchMock = vi.fn(() => new Promise((resolve) => (reply = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    const searcher = createShelfSearcher();
+
+    const late = searcher.quick(STRIKE_SPINE);
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(late).resolves.toEqual({ confidence: "none", candidates: [] });
+
+    reply({ ok: true, text: async () => bnfXml(STRIKE) });
+    expect((await searcher.thorough(STRIKE_SPINE)).confidence).toBe("sure");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps at most four BnF requests running at once", async () => {
+    vi.useFakeTimers();
+    const replies: Array<() => void> = [];
+    const fetchMock = vi.fn(() => new Promise((resolve) => replies.push(() => resolve({ ok: true, text: async () => bnfXml() }))));
+    vi.stubGlobal("fetch", fetchMock);
+    const searcher = createShelfSearcher();
+
+    const runs = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"].map((title) => searcher.quick({ title: `${title} Zulu` }));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    replies.shift()?.();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(Promise.all(runs)).resolves.toHaveLength(6);
+    replies.forEach((reply) => reply());
+  });
+
+  it("rejects pending calls with an AbortError when the scan is aborted", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
+      )
+    );
+    const searcher = createShelfSearcher(controller.signal);
+    const running = searcher.thorough(STRIKE_SPINE);
+    controller.abort();
+    await expect(running).rejects.toHaveProperty("name", "AbortError");
+    await expect(searcher.quick(STRIKE_SPINE)).rejects.toHaveProperty("name", "AbortError");
+  });
+});
+
+describe("spineLabel", () => {
+  it("shows the series before the title, and keeps a volume 0", () => {
+    expect(spineLabel({ title: "Strike", series: "Jeremiah", volume: 13 })).toBe("Jeremiah 13 · Strike");
+    expect(spineLabel({ title: "Strike", volume: 0 })).toBe("Strike 0");
+    expect(spineLabel({ title: "Vagabond", series: "vagabond", volume: 3 })).toBe("Vagabond 3");
+    expect(spineLabel({ title: "Vagabond" })).toBe("Vagabond");
   });
 });
 
