@@ -48,13 +48,14 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
         ? t("scan.progress.looking")
         : t(reader === "ai" ? "scan.progress.preparingAi" : "scan.progress.preparingDevice");
 
-  const summary = {
-    found: state.found,
-    choose: state.choose,
-    notFound: state.notFound,
-    duplicate: state.duplicate,
-    ignored: state.ignored,
-  };
+  // Counts of zero say nothing, except when no book was found.
+  const parts = [
+    t("scan.progress.partFound", { n: state.found }),
+    state.choose > 0 && t("scan.progress.partChoose", { n: state.choose }),
+    state.notFound > 0 && t("scan.progress.partNotFound", { n: state.notFound }),
+    state.duplicate > 0 && t("scan.progress.partDuplicate", { n: state.duplicate }),
+    state.ignored > 0 && t("scan.progress.partIgnored", { n: state.ignored }),
+  ].filter(Boolean);
 
   // The list follows the spine being read, in its own scroll box (never the page), unless the user is using it.
   const listRef = useRef<HTMLUListElement>(null);
@@ -165,7 +166,7 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
 
       {/* The only live region of the panel: the rows change too often to be read aloud one by one. */}
       <p role="status" aria-live="polite" className="mt-2 break-words text-xs font-semibold text-slate-700 empty:mt-0">
-        {over && t(state.phase === "done" ? "scan.progress.summaryDone" : "scan.progress.summaryStopped", summary)}
+        {over && t(state.phase === "done" ? "scan.progress.summaryDone" : "scan.progress.summaryStopped", { parts: parts.join(", ") })}
       </p>
 
       {/* Once the scan is over the list is folded: the books to validate come right under this panel. */}

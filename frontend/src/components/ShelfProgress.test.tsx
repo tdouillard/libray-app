@@ -80,7 +80,7 @@ describe("ShelfProgress", () => {
     );
     expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Done: 2 found, 0 to choose, 1 not found, 0 already in the batch, 1 unreadable."
+      "Done: 2 found, 1 not found, 1 without text, skipped."
     );
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(1);

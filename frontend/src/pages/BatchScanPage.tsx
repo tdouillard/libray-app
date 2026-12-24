@@ -207,7 +207,8 @@ export function BatchScanPage() {
         // Stopped before anything was read: nothing is wrong with the photo.
         if (!controller.signal.aborted) setMessage(t("scan.shelf.none"));
       } else {
-        showToast({ message: t("scan.shelf.done", totals) });
+        // One photo: the panel above the list already says it.
+        if (photos.length > 1) showToast({ message: t("scan.shelf.done", totals) });
         beep();
       }
     } catch (error) {

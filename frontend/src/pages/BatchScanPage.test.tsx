@@ -129,7 +129,7 @@ describe("BatchScanPage (shelf photos)", () => {
     choosePhoto("shelf.jpg");
 
     expect(await screen.findByText("Goetz")).toBeInTheDocument();
-    expect(await screen.findByText("Done: 1 found, 0 to choose, 0 not found, 0 already in the batch, 1 unreadable.")).toBeInTheDocument();
+    expect(await screen.findByText("Done: 1 found, 1 without text, skipped.")).toBeInTheDocument();
   });
 
   it("stops the scan, keeps what was read, and does not read the rest", async () => {
@@ -148,7 +148,7 @@ describe("BatchScanPage (shelf photos)", () => {
 
     expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Shelf scan" })).getByRole("status")).toHaveTextContent(
-      /^Stopped: 0 found, 0 to choose, 1 not found/
+      /^Stopped: 0 found, 1 not found/
     );
     expect(screen.getAllByText(/GOETZ FANE/).length).toBeGreaterThan(0);
     expect(screen.getByText("Stopped", { selector: "span" })).toBeInTheDocument();
@@ -263,7 +263,7 @@ describe("BatchScanPage (shelf photos)", () => {
     expect(screen.getByRole("tab", { name: /Rescan/ })).toHaveAttribute("aria-selected", "true");
 
     choosePhoto("shelf.jpg");
-    expect(await screen.findByText("Done: 1 found, 0 to choose, 0 not found, 0 already in the batch, 0 unreadable.")).toBeInTheDocument();
+    expect(await screen.findByText("Done: 1 found.")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /To review/ })).toHaveAttribute("aria-selected", "true");
   });
 });
