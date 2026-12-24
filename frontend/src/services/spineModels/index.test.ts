@@ -165,7 +165,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("starts no extra worker until the detection is under way, then shares the spines between them", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
     const { events } = recorder();
     const job = readShelfWithModels(photo("a"), events);
     const detector = await waitForWorker();
@@ -193,7 +193,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("hands the spine of an extra worker that fails to another one, and the scan goes on", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
     const { log, events } = recorder();
     const job = readShelfWithModels(photo("a"), events);
     const detector = await waitForWorker();
@@ -237,7 +237,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("stops at once on abort: rejects with AbortError, terminates the workers and reports nothing more", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
     const { log, events } = recorder();
     const controller = new AbortController();
     const job = readShelfWithModels(photo("a"), { ...events, signal: controller.signal });
@@ -304,6 +304,10 @@ describe("poolSize", () => {
     expect(poolSize(undefined, 2)).toBe(1);
     expect(poolSize(undefined, 4)).toBe(2);
     expect(poolSize(8, 16)).toBe(3);
+  });
+
+  it("stops at two when the browser hides the memory (Safari)", () => {
+    expect(poolSize(undefined, 8)).toBe(2);
   });
 });
 

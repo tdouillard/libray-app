@@ -18,7 +18,8 @@ export function modelsSupported(): boolean {
 /** Workers that read the spines: one on a phone with little memory, up to three otherwise. */
 export function poolSize(memory: number | undefined, cores: number): number {
   if (memory !== undefined && memory < 4) return 1;
-  return Math.min(3, Math.max(1, Math.floor(cores / 2)));
+  // Safari does not tell the memory, and closes a page that takes too much of it.
+  return Math.min(memory === undefined ? 2 : 3, Math.max(1, Math.floor(cores / 2)));
 }
 
 /** How long the workers wait for the next photo before they are stopped, to free the memory of the phone. */
