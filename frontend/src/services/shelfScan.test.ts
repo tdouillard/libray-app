@@ -135,34 +135,237 @@ describe("scanShelf", () => {
     expect(add).toHaveBeenCalledTimes(2);
   });
 
-  it("runs the thorough search of the uncertain spines only after the reading and the quick pass", async () => {
-    const quickB = deferred<ShelfMatch>();
+  it("starts the thorough search of an uncertain spine while the reader is still going, and adds it at the end", async () => {
     const gate = deferred<void>();
-    const searcher = fakeSearcher({
-      quick: (spine) => (spine.title === "Goetz" ? Promise.resolve(unsure()) : quickB.promise),
-      thorough: async () => sure("THOROUGH"),
-    });
+    const searcher = fakeSearcher({ quick: async () => unsure(), thorough: async () => unsure("THOROUGH") });
     const add = makeAdd();
     const { promise } = run(async (_, e) => {
-      e.onSpines([{ id: "a" }, { id: "b" }]);
+      e.onSpines([{ id: "a" }]);
       e.onRead("a", [{ title: "Goetz" }]);
-      e.onRead("b", [{ title: "Fane" }]);
       await gate.promise;
     }, searcher, add);
 
     await flush();
-    expect(searcher.thorough).not.toHaveBeenCalled();
-
-    quickB.resolve(none);
-    await flush();
-    // Both spines are waiting for the thorough pass: the reader is still going.
-    expect(searcher.thorough).not.toHaveBeenCalled();
+    expect(searcher.thorough).toHaveBeenCalledTimes(1);
+    // Unsure, so it is held: the reader may still correct the spine.
+    expect(add).not.toHaveBeenCalled();
 
     gate.resolve();
     await promise;
-    expect(searcher.thorough.mock.calls.map(([spine]) => spine.title)).toEqual(["Goetz", "Fane"]);
     expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "THOROUGH" })] }));
-    expect(add).toHaveBeenCalledWith({ title: "Fane" }, expect.objectContaining({ confidence: "sure" }));
+  });
+
+  it("adds a spine at once when its thorough search is sure, while the reader is still going", async () => {
+    const gate = deferred<void>();
+    const searcher = fakeSearcher({ quick: async () => unsure(), thorough: async () => sure("THOROUGH") });
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      await gate.promise;
+    }, searcher, add);
+
+    await flush();
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ confidence: "sure" }));
+
+    gate.resolve();
+    await promise;
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a search slot free for the quick pass while reading, and never runs more than four searches", async () => {
+    const gate = deferred<void>();
+    const quickPending: Array<(match: ShelfMatch) => void> = [];
+    const thoroughPending: Array<(match: ShelfMatch) => void> = [];
+    let active = 0;
+    let peak = 0;
+    let thoroughActive = 0;
+    let thoroughPeak = 0;
+    const searcher = fakeSearcher({
+      quick: () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        return new Promise<ShelfMatch>((resolve) =>
+          quickPending.push((match) => {
+            active -= 1;
+            resolve(match);
+          })
+        );
+      },
+      thorough: () => {
+        active += 1;
+        thoroughActive += 1;
+        peak = Math.max(peak, active);
+        thoroughPeak = Math.max(thoroughPeak, thoroughActive);
+        return new Promise<ShelfMatch>((resolve) =>
+          thoroughPending.push((match) => {
+            active -= 1;
+            thoroughActive -= 1;
+            resolve(match);
+          })
+        );
+      },
+    });
+    const spines = ["1", "2", "3", "4", "5", "6", "7", "8"].map((id) => ({ id }));
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines(spines);
+      for (const { id } of spines) e.onRead(id, [{ title: `Book ${id}` }]);
+      await gate.promise;
+    }, searcher, add);
+
+    // Every quick search comes out unsure, so each book waits for a thorough search.
+    await flush();
+    while (quickPending.length > 0) {
+      quickPending.shift()!(unsure());
+      await flush();
+    }
+    expect(searcher.quick).toHaveBeenCalledTimes(8);
+    // While reading, one slot stays free for the quick pass: three thorough searches at most.
+    expect(searcher.thorough).toHaveBeenCalledTimes(3);
+
+    while (thoroughPending.length > 0) {
+      thoroughPending.shift()!(unsure());
+      await flush();
+    }
+    expect(searcher.thorough).toHaveBeenCalledTimes(8);
+    expect(thoroughPeak).toBe(3);
+    expect(add).not.toHaveBeenCalled();
+
+    gate.resolve();
+    await promise;
+    expect(add).toHaveBeenCalledTimes(8);
+    expect(peak).toBeLessThanOrEqual(4);
+  });
+
+  it("gives a free slot to a quick search before a thorough search that waits", async () => {
+    const gate = deferred<void>();
+    const quickPending: Array<(match: ShelfMatch) => void> = [];
+    const searcher = fakeSearcher({
+      quick: () => new Promise<ShelfMatch>((resolve) => quickPending.push(resolve)),
+      thorough: async () => sure("THOROUGH"),
+    });
+    const spines = ["1", "2", "3", "4", "5"].map((id) => ({ id }));
+    const { promise } = run(async (_, e) => {
+      e.onSpines(spines);
+      for (const { id } of spines) e.onRead(id, [{ title: `Book ${id}` }]);
+      await gate.promise;
+    }, searcher, makeAdd());
+
+    await flush();
+    expect(searcher.quick).toHaveBeenCalledTimes(4);
+    // The first book is unsure and waits for a thorough search; the fifth book, already read, takes the slot.
+    quickPending.shift()!(unsure());
+    await flush();
+    expect(searcher.quick).toHaveBeenCalledTimes(5);
+    expect(searcher.thorough).not.toHaveBeenCalled();
+
+    while (quickPending.length > 0) {
+      quickPending.shift()!(sure());
+      await flush();
+    }
+    expect(searcher.thorough.mock.calls.map(([spine]) => spine.title)).toEqual(["Book 1"]);
+
+    gate.resolve();
+    await promise;
+  });
+
+  it("does not search a corrected spine with the early answer it had for the old text", async () => {
+    const correction = deferred<void>();
+    const oldThorough = deferred<ShelfMatch>();
+    const searcher = fakeSearcher({
+      quick: (spine) => (spine.title === "Gotz" ? Promise.resolve(unsure("OLD_QUICK")) : Promise.resolve(sure("NEW"))),
+      thorough: () => oldThorough.promise,
+    });
+    const add = makeAdd();
+    const { promise, last } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Gotz" }]);
+      await correction.promise;
+      e.onRead("a", [{ title: "Goetz" }]);
+    }, searcher, add);
+
+    await flush();
+    oldThorough.resolve(unsure("OLD"));
+    await flush();
+    // Held: the reader has not finished, so the answer for "Gotz" is not added yet.
+    expect(add).not.toHaveBeenCalled();
+    expect(last().items[0].status).toBe("searching");
+
+    correction.resolve();
+    await promise;
+    expect(searcher.quick.mock.calls.map(([spine]) => spine.title)).toEqual(["Gotz", "Goetz"]);
+    expect(searcher.thorough).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "NEW" })] }));
+  });
+
+  it("keeps a spine whose early thorough search failed, and adds it at the end of the reading", async () => {
+    const gate = deferred<void>();
+    const searcher = fakeSearcher({
+      quick: async () => unsure(),
+      thorough: () => Promise.reject(new Error("offline")),
+    });
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      await gate.promise;
+    }, searcher, add);
+
+    await flush();
+    expect(add).not.toHaveBeenCalled();
+
+    gate.resolve();
+    await promise;
+    expect(searcher.thorough).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, null);
+  });
+
+  it("adds a held spine with its best answer when the scan is stopped", async () => {
+    const controller = new AbortController();
+    const searcher = fakeSearcher({ quick: async () => unsure("BEST"), thorough: async () => none });
+    const add = makeAdd();
+    const { promise } = run(
+      async (_, e) => {
+        e.onSpines([{ id: "a" }]);
+        e.onRead("a", [{ title: "Goetz" }]);
+        await untilStopped(e.signal);
+      },
+      searcher,
+      add,
+      controller.signal
+    );
+
+    await flush();
+    expect(add).not.toHaveBeenCalled();
+    controller.abort();
+    await promise;
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "BEST" })] }));
+  });
+
+  it("does not let a failed early thorough search erase the quick answer when the scan is stopped", async () => {
+    const controller = new AbortController();
+    const searcher = fakeSearcher({
+      quick: async () => unsure("BEST"),
+      thorough: () => Promise.reject(new Error("offline")),
+    });
+    const add = makeAdd();
+    const { promise } = run(
+      async (_, e) => {
+        e.onSpines([{ id: "a" }]);
+        e.onRead("a", [{ title: "Goetz" }]);
+        await untilStopped(e.signal);
+      },
+      searcher,
+      add,
+      controller.signal
+    );
+
+    await flush();
+    controller.abort();
+    await promise;
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "BEST" })] }));
   });
 
   it("searches four spines at once", async () => {
