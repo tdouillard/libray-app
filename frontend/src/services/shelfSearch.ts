@@ -534,7 +534,7 @@ export interface ShelfSearcher {
 }
 
 /** Runs at most `max` tasks at once; the others wait in line. */
-type Gate = <T>(task: () => Promise<T>) => Promise<T>;
+export type Gate = <T>(task: () => Promise<T>) => Promise<T>;
 function gate(max: number): Gate {
   let running = 0;
   const waiting: Array<() => void> = [];
@@ -550,6 +550,18 @@ function gate(max: number): Gate {
       else running--;
     }
   };
+}
+
+/**
+ * The catalogue limits, shared by every searcher that should count together: photos read at the same time must
+ * not add up to more requests than one scan makes. A stopped scan gives its slots back like any other task.
+ */
+export interface CatalogueGates {
+  bnf: Gate;
+  openLibrary: Gate;
+}
+export function createCatalogueGates(): CatalogueGates {
+  return { bnf: gate(BNF_PARALLEL), openLibrary: gate(OPEN_LIBRARY_PARALLEL) };
 }
 
 /** Waits for `work` for at most `ms`: undefined when it is late. The work itself is not stopped. */
@@ -593,10 +605,10 @@ const concerns = (request: SeriesRequest, spine: DetectedSpine) => {
  * One scan's catalogue access. Identical requests are asked once, at most four BnF requests run at once, and
  * words that come up on several spines start a series request while the scan is still going.
  */
-export function createShelfSearcher(signal?: AbortSignal): ShelfSearcher {
+export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates = createCatalogueGates()): ShelfSearcher {
   const cache = new Map<string, Promise<unknown>>();
-  const bnfGate = gate(BNF_PARALLEL);
-  const openLibraryGate = gate(OPEN_LIBRARY_PARALLEL);
+  const bnfGate = gates.bnf;
+  const openLibraryGate = gates.openLibrary;
   const texts = new Set<string>();
   const covered = new Set<string>();
   const series: SeriesRequest[] = [];

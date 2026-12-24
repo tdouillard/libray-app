@@ -12,6 +12,10 @@ interface ShelfProgressProps {
   reader: "ai" | "device";
   /** Which photo of several is being read ("Photo 2/3"), when there are several. */
   photo?: string;
+  /** Waiting for its turn to be read: compact, nothing is known about its spines yet. */
+  queued?: boolean;
+  /** The spine list is folded even while running (another photo is being read). */
+  folded?: boolean;
   onStop: () => void;
   onClose: () => void;
 }
@@ -30,10 +34,14 @@ const STATUS_STYLE: Record<ShelfItemStatus, { icon: string; tone: string }> = {
 };
 
 /** Panel of a shelf photo scan: what is read and searched, spine by spine. It stays until the user closes it. */
-export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfProgressProps) {
+export function ShelfProgress({ state, reader, photo, queued = false, folded = false, onStop, onClose }: ShelfProgressProps) {
   const { t } = useI18n();
   const over = state.phase === "done" || state.phase === "stopped";
   const preparing = state.phase === "preparing";
+  // A queued photo has nothing to show yet: no bar, no spine list.
+  const waiting = queued && !over;
+  // With several photos, the name of the panel says which one it is.
+  const named = (label: string) => (photo ? `${label} ${photo}` : undefined);
   // Only the download of the models has a known size: the other stages show an indeterminate bar.
   const download = preparing && state.stage?.step === "download" ? state.stage.percent : undefined;
 
@@ -111,21 +119,27 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
   );
 
   return (
-    <section aria-label={t("scan.progress.panel")} className="min-w-0 overflow-hidden rounded-3xl border border-indigo-200 bg-white p-3">
+    <section
+      aria-label={named(t("scan.progress.panel")) ?? t("scan.progress.panel")}
+      className="min-w-0 overflow-hidden rounded-3xl border border-indigo-200 bg-white p-3"
+    >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           {photo && <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">{photo}</p>}
           {/* One line at 360 px: the counts are short, and anything longer is cut rather than wrapped. */}
           <p className="truncate text-sm font-semibold text-slate-900">
-            {preparing
-              ? t("scan.progress.reading")
-              : t("scan.progress.title", { read: state.read, total: state.total, found: state.found })}
+            {waiting
+              ? t("scan.progress.queued")
+              : preparing
+                ? t("scan.progress.reading")
+                : t("scan.progress.title", { read: state.read, total: state.total, found: state.found })}
           </p>
         </div>
         {over ? (
           <button
             type="button"
             onClick={onClose}
+            aria-label={named(t("scan.progress.close"))}
             className="shrink-0 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             {t("scan.progress.close")}
@@ -134,6 +148,7 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
           <button
             type="button"
             onClick={onStop}
+            aria-label={named(t("scan.progress.stop"))}
             className="shrink-0 rounded-xl bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-700"
           >
             ⏹ {t("scan.progress.stop")}
@@ -141,7 +156,7 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
         )}
       </div>
 
-      {preparing && download === undefined ? (
+      {!waiting && (preparing && download === undefined ? (
         <div
           role="progressbar"
           aria-label={t("scan.progress.label")}
@@ -160,18 +175,19 @@ export function ShelfProgress({ state, reader, photo, onStop, onClose }: ShelfPr
         >
           <div className="h-full rounded-full bg-indigo-600 transition-[width] duration-300" style={{ width: `${download ?? percent}%` }} />
         </div>
-      )}
+      ))}
 
-      {preparing && <p className="mt-2 break-words text-xs text-slate-600">{note}</p>}
+      {preparing && !waiting && <p className="mt-2 break-words text-xs text-slate-600">{note}</p>}
 
       {/* The only live region of the panel: the rows change too often to be read aloud one by one. */}
       <p role="status" aria-live="polite" className="mt-2 break-words text-xs font-semibold text-slate-700 empty:mt-0">
         {over && t(state.phase === "done" ? "scan.progress.summaryDone" : "scan.progress.summaryStopped", { parts: parts.join(", ") })}
       </p>
 
-      {/* Once the scan is over the list is folded: the books to validate come right under this panel. */}
+      {/* Once the scan is over, or while another photo is read, the list is folded: the books to validate come right under this panel. */}
       {!preparing &&
-        (over ? (
+        !waiting &&
+        (over || folded ? (
           <details className="mt-2">
             <summary className="cursor-pointer text-xs font-semibold text-indigo-700">
               {state.total === 1 ? t("scan.progress.showOneSpine") : t("scan.progress.showSpines", { count: state.total })}

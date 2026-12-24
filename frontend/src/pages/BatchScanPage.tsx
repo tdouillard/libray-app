@@ -8,16 +8,12 @@ import { useLibraryData } from "../hooks/useLibraryData";
 import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { normalizeIsbn } from "../services/isbn";
-import { prepareShelfReader, readShelfOnDevice } from "../services/shelfDeviceReader";
-import { readShelfWithAi, AiError } from "../services/shelfAi";
-import { scanShelf, type ShelfScanState } from "../services/shelfScan";
-import type { ShelfReader } from "../services/shelfScanTypes";
-import { createShelfSearcher, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
+import { prepareShelfReader } from "../services/shelfDeviceReader";
+import { useShelfQueue } from "../hooks/useShelfQueue";
 import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
 import { logScanFailure } from "../services/scanLogs";
 import { BOOK_KINDS, type BookKind } from "../types";
-import type { DetectedResult } from "../hooks/useScanBatch";
 
 const kindLabels: Record<BookKind, string> = { Book: "📖 Book", BD: "🎨 BD", Manga: "🈶 Manga" };
 const kindActive: Record<BookKind, string> = {
@@ -26,19 +22,6 @@ const kindActive: Record<BookKind, string> = {
   Manga: "bg-pink-700 text-white",
 };
 const TOAST_MS = 5000;
-
-const NO_SPINES: ShelfScanState = {
-  phase: "preparing",
-  items: [],
-  total: 0,
-  read: 0,
-  searched: 0,
-  found: 0,
-  choose: 0,
-  notFound: 0,
-  duplicate: 0,
-  ignored: 0,
-};
 
 function beep() {
   try {
@@ -87,21 +70,8 @@ export function BatchScanPage() {
   const shelfInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
-  const [shelfBusy, setShelfBusy] = useState(false);
-  const [scan, setScan] = useState<ShelfScanState | null>(null);
-  const [scanReader, setScanReader] = useState<"ai" | "device">("device");
-  const [photoLabel, setPhotoLabel] = useState("");
-  const abortRef = useRef<AbortController | null>(null);
   const ai = useAiSettings();
   const aiOn = AI_READING_AVAILABLE && ai.enabled && ai.consent;
-  // On a phone the camera column is hidden during a scan: bring the progress panel to the top when it opens.
-  const scanning = scan !== null;
-  useEffect(() => {
-    if (scanning) progressRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  }, [scanning]);
-  useWakeLock(shelfBusy);
-  // Leaving the page stops the scan: nothing keeps reading or searching in the background.
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   const showToast = useCallback((next: Toast) => {
     window.clearTimeout(toastTimer.current);
@@ -109,6 +79,25 @@ export function BatchScanPage() {
     toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
   }, []);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  const shelf = useShelfQueue({
+    addDetected: (spine, shelfKind, match) => batch.addDetected(spine, shelfKind, match),
+    onIdle: (totals, count) => {
+      // On a phone the list to validate is the one to look at once the photos are done.
+      setTab("main");
+      if (totals.added + totals.choose + totals.unmatched + totals.duplicate === 0) return;
+      beep();
+      // One photo: the panel above the list already says it.
+      if (count > 1) showToast({ message: t("scan.shelf.done", totals) });
+    },
+  });
+  const busy = shelf.busy;
+  const panelsOpen = shelf.photos.length > 0;
+  // On a phone the camera column is hidden while the panels are shown: bring them to the top when they first open.
+  useEffect(() => {
+    if (panelsOpen) progressRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [panelsOpen]);
+  useWakeLock(busy);
 
   const handleIsbn = useCallback(
     (isbn: string) => {
@@ -126,8 +115,8 @@ export function BatchScanPage() {
     [batch]
   );
 
-  // Paused during a shelf photo: looking for barcodes takes the processor time the reading needs.
-  const scanner = useBarcodeScanner({ videoRef, active: !shelfBusy, continuous: true, onIsbn: handleIsbn });
+  // Paused until the shelf photos are done: looking for barcodes takes the processor time the reading needs.
+  const scanner = useBarcodeScanner({ videoRef, active: !busy, continuous: true, onIsbn: handleIsbn });
 
   const handleManual = (event: React.FormEvent) => {
     event.preventDefault();
@@ -140,82 +129,23 @@ export function BatchScanPage() {
     setManualIsbn("");
   };
 
-  /** Reads one photo and searches its spines. Claude failing before anything was read: the device reads it instead. */
-  const scanPhoto = async (photo: Blob, useAi: boolean, signal: AbortSignal, add: (spine: DetectedSpine, match: ShelfMatch | null) => DetectedResult) => {
-    const searcher = createShelfSearcher(signal);
-    let latest = null as ShelfScanState | null;
-    const run = (read: ShelfReader) =>
-      scanShelf({
-        photo,
-        read,
-        searcher,
-        add,
-        signal,
-        onChange: (state) => {
-          latest = state;
-          setScan(state);
-        },
-      });
-
-    setScan(NO_SPINES);
-    setScanReader(useAi ? "ai" : "device");
-    try {
-      await run(useAi ? readShelfWithAi : readShelfOnDevice);
-    } catch (error) {
-      // A stop is not a failure: the scan has already resolved then.
-      if (!useAi || !(error instanceof AiError) || signal.aborted || (latest?.read ?? 0) > 0) throw error;
-      setScanReader("device");
-      setMessage(`${t(`ai.error.${error.code}`)} ${t("scan.progress.fallback")}`);
-      await run(readShelfOnDevice);
-    }
-  };
-
   /** The reader is downloaded while the user takes the photo: less to wait for afterwards. */
   const pickPhoto = (input: HTMLInputElement | null) => {
     if (!aiOn) prepareShelfReader();
     input?.click();
   };
 
-  const handleShelfPhotos = async (files: FileList | null) => {
-    if (!files || files.length === 0 || shelfBusy) return;
-    const photos = Array.from(files);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const useAi = aiOn;
-    setShelfBusy(true);
+  const takePhotos = (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    // Cleared at once, so that the same file can be picked again.
+    input.value = "";
+    if (files.length === 0) return;
     setMessage("");
-    const totals = { added: 0, choose: 0, unmatched: 0, duplicate: 0, ignored: 0 };
-    const add = (spine: DetectedSpine, match: ShelfMatch | null): DetectedResult => {
-      const result = batch.addDetected(spine, kindRef.current, match);
-      totals[result] += 1;
-      return result;
-    };
-    try {
-      for (const [index, photo] of photos.entries()) {
-        if (controller.signal.aborted) break;
-        setPhotoLabel(photos.length > 1 ? t("scan.progress.photo", { n: index + 1, total: photos.length }) : "");
-        await scanPhoto(photo, useAi, controller.signal, add);
-      }
-      if (totals.added + totals.choose + totals.unmatched + totals.duplicate === 0) {
-        // Stopped before anything was read: nothing is wrong with the photo.
-        if (!controller.signal.aborted) setMessage(t("scan.shelf.none"));
-      } else {
-        // One photo: the panel above the list already says it.
-        if (photos.length > 1) showToast({ message: t("scan.shelf.done", totals) });
-        beep();
-      }
-    } catch (error) {
-      console.error(error);
-      setMessage(t("scan.shelf.failed", { error: error instanceof Error ? error.message : String(error) }));
-    } finally {
-      abortRef.current = null;
-      setShelfBusy(false);
-      setPhotoLabel("");
-      for (const input of [shelfInput.current, galleryInput.current]) if (input) input.value = "";
-      // On a phone the list to validate is the one to look at once the photo is done.
-      setTab("main");
-    }
+    shelf.enqueue(files, { kind: kindRef.current, useAi: aiOn });
   };
+
+  // The shown photo is the one being read, or else the last one that is searching.
+  const focus = shelf.photos.find((photo) => photo.reading) ?? [...shelf.photos].reverse().find((photo) => !photo.over && !photo.queued);
 
   const handleRemove = (id: string) => {
     const undo = batch.remove(id);
@@ -290,10 +220,30 @@ export function BatchScanPage() {
 
   return (
     <div className="w-full max-w-full overflow-x-hidden pb-24">
+      {/* Outside the camera column: on a phone that column is hidden while the panels are shown, and the pickers must stay usable. */}
+      <input
+        ref={shelfInput}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        multiple
+        hidden
+        data-testid="shelf-file-input"
+        onChange={(e) => takePhotos(e.currentTarget)}
+      />
+      <input
+        ref={galleryInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        data-testid="shelf-gallery-input"
+        onChange={(e) => takePhotos(e.currentTarget)}
+      />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
         {/* On a phone the camera would push the progress of a shelf photo off the screen: the column is hidden, the video stays mounted. */}
         <div
-          className={`sticky top-0 z-10 -mx-4 min-w-0 bg-slate-100 px-4 pb-2 pt-1 sm:mx-0 sm:px-0 lg:top-4 ${scan ? "hidden lg:block" : ""}`}
+          className={`sticky top-0 z-10 -mx-4 min-w-0 bg-slate-100 px-4 pb-2 pt-1 sm:mx-0 sm:px-0 lg:top-4 ${panelsOpen ? "hidden lg:block" : ""}`}
         >
           <div className="relative h-56 overflow-hidden rounded-3xl bg-slate-900 sm:h-64">
             <video ref={videoRef} className="h-full w-full object-cover" playsInline muted autoPlay />
@@ -359,40 +309,19 @@ export function BatchScanPage() {
           )}
 
           <div className="mt-2">
-            <input
-              ref={shelfInput}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              multiple
-              hidden
-              data-testid="shelf-file-input"
-              onChange={(e) => void handleShelfPhotos(e.target.files)}
-            />
-            <input
-              ref={galleryInput}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              data-testid="shelf-gallery-input"
-              onChange={(e) => void handleShelfPhotos(e.target.files)}
-            />
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={shelfBusy}
                 title={t("scan.shelf.hint")}
                 onClick={() => pickPhoto(shelfInput.current)}
-                className="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-800 disabled:opacity-60"
+                className="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-800"
               >
                 📷 {t("scan.shelf.button")}
               </button>
               <button
                 type="button"
-                disabled={shelfBusy}
                 onClick={() => pickPhoto(galleryInput.current)}
-                className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 disabled:opacity-60"
+                className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700"
               >
                 🖼 {t("scan.shelf.gallery")}
               </button>
@@ -409,8 +338,8 @@ export function BatchScanPage() {
             )}
           </div>
 
-          {/* During a scan the message is shown above the progress instead (this column is hidden on a phone). */}
-          {!scan && (message_ || scanner.hint) && (
+          {/* While the panels are shown, the message is shown above them instead (this column is hidden on a phone). */}
+          {!panelsOpen && (message_ || scanner.hint) && (
             <p className={`mt-2 text-sm ${message_ ? "text-red-600" : "text-slate-500"}`}>{message_ || scanner.hint}</p>
           )}
 
@@ -444,16 +373,42 @@ export function BatchScanPage() {
         </div>
 
         <div className="min-w-0">
-          {scan && (
+          {panelsOpen && (
             <div ref={progressRef} className="mb-3 scroll-mt-20">
+              {/* On a phone the camera column is hidden now: the same pickers are here, above the panels. */}
+              <div className="mb-2 flex gap-2 lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => pickPhoto(shelfInput.current)}
+                  className="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800"
+                >
+                  📷 {t("scan.progress.addPhoto")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => pickPhoto(galleryInput.current)}
+                  className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700"
+                >
+                  🖼 {t("scan.shelf.gallery")}
+                </button>
+              </div>
               {message_ && <p className="mb-2 break-words text-sm text-red-600">{message_}</p>}
-              <ShelfProgress
-                state={scan}
-                reader={scanReader}
-                photo={photoLabel || undefined}
-                onStop={() => abortRef.current?.abort()}
-                onClose={() => setScan(null)}
-              />
+              {shelf.photos.map((photo) => (
+                <div key={photo.id} className="mb-3 min-w-0">
+                  {/* Said once, with its panel: when the panel is closed, its message goes with it. */}
+                  {photo.notice && <p className="mb-2 break-words text-sm text-red-600">{photo.notice}</p>}
+                  {photo.error && <p className="mb-2 break-words text-sm text-red-600">{photo.error}</p>}
+                  <ShelfProgress
+                    state={photo.state}
+                    reader={photo.reader}
+                    photo={shelf.total > 1 ? t("scan.progress.photo", { n: photo.n, total: shelf.total }) : undefined}
+                    queued={photo.queued}
+                    folded={photo.id !== focus?.id}
+                    onStop={() => shelf.stop(photo.id)}
+                    onClose={() => shelf.close(photo.id)}
+                  />
+                </div>
+              ))}
             </div>
           )}
           <div className="flex rounded-full border border-slate-200 bg-white p-1 lg:hidden" role="tablist">

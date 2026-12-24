@@ -246,7 +246,26 @@ describe("BatchScanPage (shelf photos)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(column).not.toHaveClass("hidden");
-    expect(screen.getAllByText(message)).toHaveLength(1);
+    // The message belonged to the panel: it goes with the panel.
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("keeps the photo buttons enabled during a scan, and queues another photo behind it", async () => {
+    mocks.readDevice.mockImplementation(never);
+    renderPage();
+
+    choosePhoto("one.jpg");
+    expect(await screen.findByRole("region", { name: "Shelf scan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Shelf photo/ })).toBeEnabled();
+    // Twice: the column of the camera and the row above the panels, which the phone shows.
+    for (const button of screen.getAllByRole("button", { name: /From my photos/ })) expect(button).toBeEnabled();
+
+    // The row above the panels takes another photo too.
+    choosePhoto("two.jpg");
+    expect(await screen.findByText("Photo 2/2")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for its turn")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add another photo/ })).toBeEnabled();
+    expect(mocks.readDevice).toHaveBeenCalledTimes(1);
   });
 
   it("shows the To review list once a photo is done, even after the Rescan tab was open", async () => {

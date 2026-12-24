@@ -1,0 +1,247 @@
+import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
+import { AiError, readShelfWithAi } from "../services/shelfAi";
+import { readShelfOnDevice } from "../services/shelfDeviceReader";
+import { scanShelf, type ShelfScanState } from "../services/shelfScan";
+import type { ShelfReader } from "../services/shelfScanTypes";
+import { createCatalogueGates, createShelfSearcher, type CatalogueGates, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
+import type { BookKind } from "../types";
+import type { DetectedResult } from "./useScanBatch";
+
+/**
+ * The shelf photos of the batch page. Every photo is scanned from the moment it is picked, so its searches never
+ * wait for the other photos. Only the reading takes turns, one photo at a time: the reader keeps the processor
+ * for one photo, and the photos come out in the order they were picked.
+ */
+
+export type ShelfTotals = Record<DetectedResult, number>;
+
+export interface ShelfPhoto {
+  id: number;
+  /** Number in the batch, from 1. */
+  n: number;
+  state: ShelfScanState;
+  reader: "ai" | "device";
+  /** Waiting for its turn to be read. */
+  queued: boolean;
+  /** Being read now. */
+  reading: boolean;
+  /** Searches over, or stopped. */
+  over: boolean;
+  /** Said once, with its panel: the reader changed, or nothing was found. */
+  notice?: string;
+  /** The scan failed. */
+  error?: string;
+}
+
+interface Job {
+  id: number;
+  n: number;
+  file: File;
+  kind: BookKind;
+  useAi: boolean;
+  controller: AbortController;
+  /** What this photo added, by answer. */
+  counts: ShelfTotals;
+}
+
+interface ShelfQueueOptions {
+  /** Adds one spine to the batch, as the kind picked when its photo was taken. */
+  addDetected: (spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null) => DetectedResult;
+  /** Called once, when every photo of the batch is over. */
+  onIdle: (totals: ShelfTotals, photos: number) => void;
+}
+
+const NO_SPINES: ShelfScanState = {
+  phase: "preparing",
+  items: [],
+  total: 0,
+  read: 0,
+  searched: 0,
+  found: 0,
+  choose: 0,
+  notFound: 0,
+  duplicate: 0,
+  ignored: 0,
+};
+
+const emptyTotals = (): ShelfTotals => ({ added: 0, duplicate: 0, choose: 0, unmatched: 0, ignored: 0 });
+
+const abortError = () => new DOMException("The scan was stopped.", "AbortError");
+
+/** One reader at a time, in the order the photos asked for it. */
+function createReadingTurn() {
+  let busy = false;
+  const waiting: Array<() => void> = [];
+  return {
+    /** Resolves when it is this photo's turn; rejects when the photo is stopped before that. */
+    acquire(signal: AbortSignal): Promise<void> {
+      if (signal.aborted) return Promise.reject(abortError());
+      if (!busy) {
+        busy = true;
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve, reject) => {
+        const grant = () => {
+          signal.removeEventListener("abort", cancel);
+          resolve();
+        };
+        // A stopped photo leaves the line, so it never holds up the photos behind it.
+        const cancel = () => {
+          waiting.splice(waiting.indexOf(grant), 1);
+          reject(abortError());
+        };
+        waiting.push(grant);
+        signal.addEventListener("abort", cancel, { once: true });
+      });
+    },
+    release() {
+      // The turn goes straight to the next photo in line.
+      const next = waiting.shift();
+      if (next) next();
+      else busy = false;
+    },
+  };
+}
+
+export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
+  const { t } = useI18n();
+  const [photos, setPhotos] = useState<ShelfPhoto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [turns] = useState(createReadingTurn);
+  // One set of catalogue limits for the whole batch: photos read together share them.
+  const [gates] = useState<CatalogueGates>(createCatalogueGates);
+  // The latest callbacks: a photo still going uses the ones of the current page.
+  const addRef = useRef(addDetected);
+  addRef.current = addDetected;
+  const idleRef = useRef(onIdle);
+  idleRef.current = onIdle;
+  const tRef = useRef(t);
+  tRef.current = t;
+  const alive = useRef(false);
+  const jobs = useRef(new Map<number, Job>());
+  const batch = useRef({ photos: 0, totals: emptyTotals() });
+  const lastId = useRef(0);
+
+  // Leaving the page stops every photo, and nothing is set afterwards. StrictMode runs this effect twice in
+  // development: alive is set back on the second run.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      for (const job of jobs.current.values()) job.controller.abort();
+    };
+  }, []);
+
+  const update = (id: number, change: Partial<ShelfPhoto>) => {
+    if (!alive.current) return;
+    setPhotos((list) => list.map((photo) => (photo.id === id ? { ...photo, ...change } : photo)));
+  };
+
+  /** Each run of a reader (Claude, the device, the fallback) waits for its turn. The turn goes back when the reader is done. */
+  const takeTurn =
+    (job: Job, read: ShelfReader): ShelfReader =>
+    async (photo, events) => {
+      update(job.id, { queued: true });
+      await turns.acquire(job.controller.signal);
+      try {
+        // Stopped just as the turn came: the reader is not started.
+        if (job.controller.signal.aborted) throw abortError();
+        update(job.id, { queued: false, reading: true });
+        return await read(photo, events);
+      } finally {
+        turns.release();
+        update(job.id, { queued: false, reading: false });
+      }
+    };
+
+  const scanJob = async (job: Job) => {
+    const { id, controller } = job;
+    const { signal } = controller;
+    const searcher = createShelfSearcher(signal, gates);
+    const add = (spine: DetectedSpine, match: ShelfMatch | null): DetectedResult => {
+      const result = addRef.current(spine, job.kind, match);
+      job.counts[result] += 1;
+      batch.current.totals[result] += 1;
+      return result;
+    };
+    let latest = null as ShelfScanState | null;
+    const scan = (read: ShelfReader) =>
+      scanShelf({
+        photo: job.file,
+        read: takeTurn(job, read),
+        searcher,
+        add,
+        signal,
+        onChange: (state) => {
+          latest = state;
+          update(id, { state });
+        },
+      });
+
+    try {
+      try {
+        await scan(job.useAi ? readShelfWithAi : readShelfOnDevice);
+      } catch (error) {
+        // Claude failed before anything was read: the device reads the photo instead.
+        if (!job.useAi || !(error instanceof AiError) || signal.aborted || (latest?.read ?? 0) > 0) throw error;
+        update(id, { reader: "device", notice: `${tRef.current(`ai.error.${error.code}`)} ${tRef.current("scan.progress.fallback")}` });
+        await scan(readShelfOnDevice);
+      }
+      const found = job.counts.added + job.counts.choose + job.counts.unmatched + job.counts.duplicate;
+      // Stopped before anything was read: nothing is wrong with the photo.
+      if (found === 0 && !signal.aborted) update(id, { notice: tRef.current("scan.shelf.none") });
+    } catch (error) {
+      console.error(error);
+      update(id, { error: tRef.current("scan.shelf.failed", { error: error instanceof Error ? error.message : String(error) }) });
+    } finally {
+      update(id, { over: true, queued: false, reading: false });
+      jobs.current.delete(id);
+      if (jobs.current.size === 0 && alive.current) idleRef.current({ ...batch.current.totals }, batch.current.photos);
+    }
+  };
+
+  /** Takes photos: all of them are scanned at once. When nothing is busy, the finished photos make way and numbering restarts. */
+  const enqueue = (files: File[], { kind, useAi }: { kind: BookKind; useAi: boolean }) => {
+    if (files.length === 0 || !alive.current) return;
+    const idle = jobs.current.size === 0;
+    if (idle) batch.current = { photos: 0, totals: emptyTotals() };
+    const fresh: Job[] = files.map((file) => {
+      batch.current.photos += 1;
+      return {
+        id: ++lastId.current,
+        n: batch.current.photos,
+        file,
+        kind,
+        useAi,
+        controller: new AbortController(),
+        counts: emptyTotals(),
+      };
+    });
+    for (const job of fresh) jobs.current.set(job.id, job);
+    const entries = fresh.map(
+      (job): ShelfPhoto => ({
+        id: job.id,
+        n: job.n,
+        state: NO_SPINES,
+        reader: job.useAi ? "ai" : "device",
+        queued: true,
+        reading: false,
+        over: false,
+      })
+    );
+    setPhotos((list) => [...(idle ? [] : list), ...entries]);
+    setTotal(batch.current.photos);
+    for (const job of fresh) void scanJob(job);
+  };
+
+  const stop = (id: number) => jobs.current.get(id)?.controller.abort();
+
+  /** Removes a finished photo from the list. */
+  const close = (id: number) => {
+    if (!alive.current) return;
+    setPhotos((list) => list.filter((photo) => photo.id !== id || !photo.over));
+  };
+
+  return { photos, total, busy: photos.some((photo) => !photo.over), enqueue, stop, close };
+}

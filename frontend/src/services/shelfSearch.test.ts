@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createCatalogueGates,
   createShelfSearcher,
   findCandidates,
   looksLikeTitle,
@@ -343,6 +344,66 @@ describe("createShelfSearcher", () => {
     controller.abort();
     await expect(running).rejects.toHaveProperty("name", "AbortError");
     await expect(searcher.quick(STRIKE_SPINE)).rejects.toHaveProperty("name", "AbortError");
+  });
+
+  it("shares the BnF limit between searchers given the same gates", async () => {
+    let running = 0;
+    let most = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const bnf = url.includes("bnf.fr");
+        if (bnf) {
+          running += 1;
+          most = Math.max(most, running);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (bnf) running -= 1;
+        return bnf ? { ok: true, text: async () => bnfXml() } : { ok: true, json: async () => ({ docs: [] }) };
+      })
+    );
+    const gates = createCatalogueGates();
+    const first = createShelfSearcher(undefined, gates);
+    const second = createShelfSearcher(undefined, gates);
+    await Promise.all([
+      first.thorough({ title: "Alpha Beta" }),
+      first.thorough({ title: "Gamma Delta" }),
+      first.thorough({ title: "Epsilon Zeta" }),
+      second.thorough({ title: "Eta Theta" }),
+      second.thorough({ title: "Iota Kappa" }),
+      second.thorough({ title: "Lambda Mu" }),
+    ]);
+    // Six searches want a BnF slot at once: two searchers with their own limits would reach six.
+    expect(most).toBe(4);
+  });
+
+  it("gives the shared slots back when a searcher is stopped", async () => {
+    let hang = true;
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((resolve, reject) => {
+          if (!hang) {
+            resolve({ ok: true, text: async () => bnfXml(STRIKE), json: async () => ({ docs: [] }) });
+            return;
+          }
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const gates = createCatalogueGates();
+    const controller = new AbortController();
+    const stopped = createShelfSearcher(controller.signal, gates);
+    const running = ["Alpha Beta", "Gamma Delta", "Epsilon Zeta", "Eta Theta"].map((title) =>
+      stopped.thorough({ title }).catch(() => undefined)
+    );
+    // All four BnF slots are taken by requests that never answer.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    controller.abort();
+    await Promise.all(running);
+
+    hang = false;
+    const other = createShelfSearcher(undefined, gates);
+    expect((await other.thorough(STRIKE_SPINE)).confidence).toBe("sure");
   });
 });
 
