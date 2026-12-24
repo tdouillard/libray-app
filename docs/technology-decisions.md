@@ -53,6 +53,8 @@ This document outlines the major technology choices for the libray-app project a
 - No WebGPU: every spine has another size, which it handles badly, and its engine is twice as big
 - Fallback when the networks cannot run or find nothing: `shelfReader.ts` (edges between books, then Tesseract.js in both directions)
 - The photo never leaves the device: only the text read on each spine is sent to the catalogues
+- Several photos can be queued (`hooks/useShelfQueue.ts`): they are read one at a time, while the catalogue searches of the earlier ones go on
+- Text across a spine is looked for at full resolution: smaller sizes (128, 96, 80 instead of 160) were faster but got more volumes wrong or lost titles on the test shelves
 - The text is matched on the BnF first, then Open Library
 - When several books or editions fit, the user picks one: ties are never decided by the app
 - A spine that cannot be read keeps its photo, so the user can type the title

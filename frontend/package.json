@@ -1,6 +1,6 @@
 {
   "name": "@libray/frontend",
-  "version": "0.39.0",
+  "version": "0.41.0",
   "description": "Frontend app for libray-app",
   "private": true,
   "type": "module",
