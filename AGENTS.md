@@ -18,6 +18,7 @@
 ## Conventions
 - Default branch is `dev`: branch from `dev`, open PRs into `dev` (there is no `main`).
 - Conventional Commits, one topic per PR, PRs against `dev`.
+- Every change merged to `dev` updates the changeset in the same PR: add a version at the top of `CHANGELOG.md` (feature = minor, fix = patch; docs, CI and internal changes need none) and set that version in `package.json`, `frontend/package.json` and `package-lock.json`.
 - No new dependency without a reason in the PR.
 - Browser code only reads browser-safe values (`frontend/supabaseEnv.ts`); never expose the whole env.
 

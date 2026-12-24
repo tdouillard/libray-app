@@ -84,7 +84,7 @@ When modifying the database schema:
 
 ## Release process
 
-1. Update the version in the root `package.json`
+1. Add the version to `CHANGELOG.md` and set it in `package.json`, `frontend/package.json` and `package-lock.json`
 2. Update documentation
 3. Tag the release on GitHub
 4. Merging to `dev` deploys to production (https://library.tdouillard.fr/)
