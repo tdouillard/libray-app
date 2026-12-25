@@ -4,6 +4,7 @@ import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
+import * as shelfQuality from "./parts/shelfQuality";
 
 const de: Dictionary = {
   ...collectionsShared.de,
@@ -11,6 +12,7 @@ const de: Dictionary = {
   ...collectionDetail.de,
   ...shelfProgress.de,
   ...shelfAi.de,
+  ...shelfQuality.de,
 
   "app.tagline": "Persönliche Bibliothek",
 
