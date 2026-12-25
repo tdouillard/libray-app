@@ -214,4 +214,41 @@ describe("ShelfProgress", () => {
       "data:image/jpeg;base64,AA"
     );
   });
+
+describe("ShelfProgress (auto-selected spines)", () => {
+  it("shows a spine the app picked with its own status, and counts it with the found ones", () => {
+    setup(
+      scanState({
+        total: 2,
+        read: 2,
+        found: 1,
+        likely: 1,
+        items: [
+          { id: "a", text: "Goetz", status: "found" },
+          { id: "b", text: "Asterix", status: "likely" },
+        ],
+      })
+    );
+    expect(screen.getByText("2/2 read · 2 found")).toBeInTheDocument();
+    expect(screen.getByText("Asterix").closest("li")).toHaveTextContent("Auto-selected");
+  });
+
+  it("sums up the auto-selected spines after the found ones", () => {
+    setup(
+      scanState({
+        phase: "done",
+        total: 2,
+        read: 2,
+        searched: 2,
+        found: 1,
+        likely: 1,
+        items: [
+          { id: "a", text: "Goetz", status: "found" },
+          { id: "b", text: "Asterix", status: "likely" },
+        ],
+      })
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Done: 1 found, 1 auto-selected.");
+  });
+});
 });

@@ -60,6 +60,7 @@ export function ShelfProgress({ state, reader, photo, queued = false, folded = f
   // Counts of zero say nothing, except when no book was found.
   const parts = [
     t("scan.progress.partFound", { n: state.found }),
+    state.likely > 0 && t("scan.progress.partLikely", { n: state.likely }),
     state.choose > 0 && t("scan.progress.partChoose", { n: state.choose }),
     state.notFound > 0 && t("scan.progress.partNotFound", { n: state.notFound }),
     state.duplicate > 0 && t("scan.progress.partDuplicate", { n: state.duplicate }),
@@ -133,7 +134,7 @@ export function ShelfProgress({ state, reader, photo, queued = false, folded = f
               ? t("scan.progress.queued")
               : preparing
                 ? t("scan.progress.reading")
-                : t("scan.progress.title", { read: state.read, total: state.total, found: state.found })}
+                : t("scan.progress.title", { read: state.read, total: state.total, found: state.found + state.likely })}
           </p>
         </div>
         {over ? (

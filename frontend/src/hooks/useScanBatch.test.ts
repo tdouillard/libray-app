@@ -294,5 +294,168 @@ describe("useScanBatch", () => {
       });
       expect(result.current.rescan).toHaveLength(2);
     });
+
+    describe("auto-selected matches", () => {
+      const likely = (...candidates: Array<ReturnType<typeof candidate>>) => ({ confidence: "likely" as const, candidates, guessedVolume: undefined as boolean | undefined });
+
+      it("adds a likely match with the app's pick marked, keeping the other books to change it", async () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        act(() => {
+          expect(result.current.addDetected(spine, "BD", { ...likely(candidate(ISBN_A), candidate(ISBN_B)), guessedVolume: true })).toBe("likely");
+        });
+        await waitFor(() => expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found", autoSelected: true, guessedVolume: true }));
+        expect(result.current.main[0].candidates).toHaveLength(2);
+        // Savable without a tap: the user decides, the app does not hold it back.
+        expect(isSavable(result.current.main[0])).toBe(true);
+      });
+
+      it("clears the badge when the user picks another book, or confirms the one picked", async () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        act(() => {
+          result.current.addDetected(spine, "BD", likely(candidate(ISBN_A), candidate(ISBN_B)));
+        });
+        await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+        const { id } = result.current.main[0];
+
+        // Confirming the book already picked: no new lookup.
+        lookupMock.mockClear();
+        act(() => expect(result.current.chooseCandidate(id, ISBN_A)).toBe(true));
+        expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found" });
+        expect(result.current.main[0].autoSelected).toBeUndefined();
+        expect(lookupMock).not.toHaveBeenCalled();
+
+        act(() => result.current.toggleConfirmed(id));
+        expect(result.current.main[0]).toMatchObject({ confirmed: true, autoSelected: undefined });
+      });
+
+      it("clears the flags of the book it replaces when another one is picked", async () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        act(() => {
+          result.current.addDetected(spine, "BD", { ...likely(candidate(ISBN_A), candidate(ISBN_B)), guessedVolume: true });
+        });
+        await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+        act(() => void result.current.chooseCandidate(result.current.main[0].id, ISBN_B));
+        expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, status: "loading" });
+        expect(result.current.main[0].autoSelected).toBeUndefined();
+        expect(result.current.main[0].guessedVolume).toBeUndefined();
+        expect(result.current.main[0].askVolume).toBeUndefined();
+      });
+
+      it("picks an edition of a candidate by its ISBN, and keeps the editions of a sure match", async () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        act(() => {
+          result.current.addDetected(spine, "BD", { confidence: "sure", candidates: [{ ...candidate(ISBN_A), editions: [candidate(ISBN_B)] }] });
+        });
+        await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+        expect(result.current.main[0].candidates).toHaveLength(1);
+        act(() => void result.current.chooseCandidate(result.current.main[0].id, ISBN_B));
+        expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, status: "loading" });
+      });
+
+      it("offers another book when the auto-chosen one is already in the batch from another spine", () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        act(() => {
+          result.current.addDetected({ title: "GOETZ FANE" }, "BD", { confidence: "sure", candidates: [candidate(ISBN_A)] });
+        });
+        act(() => {
+          // The same book on another spine: a different candidate is offered instead of hiding the spine.
+          expect(result.current.addDetected({ title: "GOETZ 2" }, "BD", likely(candidate(ISBN_A), candidate(ISBN_B)))).toBe("choose");
+        });
+        expect(result.current.main[0]).toMatchObject({ status: "choose", title: "GOETZ 2" });
+        expect(result.current.main[0].candidates).toHaveLength(2);
+      });
+
+      it("keeps the duplicate answer when the book is already in the batch and no other book fits", async () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        act(() => void result.current.add(ISBN_A, "BD"));
+        act(() => {
+          // A barcode is not another spine: the book is a duplicate, as before.
+          expect(result.current.addDetected(spine, "BD", likely(candidate(ISBN_A), candidate(ISBN_B)))).toBe("duplicate");
+        });
+        await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+        act(() => {
+          // A sure match never gets a second chance: duplicate, as it always was.
+          expect(result.current.addDetected({ title: "GOETZ 2" }, "BD", { confidence: "sure", candidates: [candidate(ISBN_A), candidate(ISBN_B)] })).toBe("duplicate");
+        });
+      });
+
+      it("never picks the volume of a series itself, even when the search is likely", () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        const volumes = [
+          { ...candidate(ISBN_A), series: "Jeremiah", volume: 1 },
+          { ...candidate(ISBN_B), series: "Jeremiah", volume: 2 },
+        ];
+        act(() => {
+          expect(result.current.addDetected({ title: "JEREMIAH" }, "BD", { confidence: "likely", candidates: volumes, askVolume: true })).toBe("choose");
+        });
+        expect(lookupMock).not.toHaveBeenCalled();
+        expect(result.current.main[0]).toMatchObject({ status: "choose", askVolume: true });
+      });
+
+      it("lets the user pick again after a corrected text, even for a likely answer", async () => {
+        const { result } = renderHook(() => useScanBatch([]));
+        const none = { confidence: "none" as const, candidates: [] };
+        act(() => {
+          result.current.addDetected(spine, "BD", none);
+        });
+        findMock.mockResolvedValue(likely(candidate(ISBN_A), candidate(ISBN_B)));
+        await act(() => result.current.searchText(result.current.rescan[0].id, "Goetz Fane"));
+        expect(result.current.rescan[0]).toMatchObject({ status: "choose" });
+        expect(result.current.rescan[0].autoSelected).toBeUndefined();
+      });
+
+      it("loads a session saved before the flags existed", () => {
+        localStorage.setItem(
+          "libray.scanBatch",
+          JSON.stringify({ main: [{ id: "1", isbn: ISBN_A, kind: "BD", status: "found", owned: false, confirmed: false, title: "Goetz" }], rescan: [] })
+        );
+        const { result } = renderHook(() => useScanBatch([]));
+        expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, title: "Goetz" });
+        expect(result.current.main[0].autoSelected).toBeUndefined();
+        expect(isSavable(result.current.main[0])).toBe(true);
+      });
+
+      describe("the same book in another edition of the library", () => {
+        it("warns when the library has the same title and volume under another ISBN, and still allows the save", async () => {
+          lookupMock.mockResolvedValue({ result: { title: "Goetz", volume: "1" }, trace: [] });
+          const { result } = renderHook(() => useScanBatch([{ isbn: ISBN_B, title: "Goetz", volume: "1" }]));
+          act(() => {
+            result.current.addDetected(spine, "BD", { confidence: "sure", candidates: [{ ...candidate(ISBN_A), volume: 1 }] });
+          });
+          await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+          expect(result.current.main[0]).toMatchObject({ ownedEdition: true, owned: false });
+          expect(isSavable(result.current.main[0])).toBe(true);
+        });
+
+        it("does not warn for another volume, a loading or a choice entry, or an empty title", async () => {
+          lookupMock.mockResolvedValue({ result: { title: "Goetz", volume: "1" }, trace: [] });
+          const { result } = renderHook(() => useScanBatch([{ isbn: ISBN_B, title: "Goetz", volume: "2" }]));
+          act(() => {
+            result.current.addDetected(spine, "BD", { confidence: "sure", candidates: [{ ...candidate(ISBN_A), volume: 1 }] });
+          });
+          await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+          expect(result.current.main[0].ownedEdition).toBe(false);
+          act(() => {
+            result.current.addDetected({ title: "GOETZ 2" }, "BD", { confidence: "unsure", candidates: [candidate(ISBN_A)] });
+          });
+          expect(result.current.main[0]).toMatchObject({ status: "choose", ownedEdition: false });
+        });
+
+        it("matches the series form of the title, and ignores a library book without title", async () => {
+          lookupMock.mockResolvedValue({ result: { title: "La rivière des perles", volume: "1" }, trace: [] });
+          const library = [
+            { isbn: "", title: "", volume: "1" },
+            { isbn: ISBN_B, title: "Zheng Shi - La rivière des perles", volume: "1" },
+          ];
+          const { result } = renderHook(() => useScanBatch(library));
+          const zheng = { isbn: ISBN_A, title: "La rivière des perles", series: "Zheng Shi", volume: 1, french: true, score: 1 };
+          act(() => {
+            result.current.addDetected({ title: "ZHENG SHI" }, "BD", { confidence: "sure", candidates: [zheng] });
+          });
+          await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+          expect(result.current.main[0].ownedEdition).toBe(true);
+        });
+      });
+    });
   });
 });
