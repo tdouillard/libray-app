@@ -105,7 +105,8 @@ describe("title and author together", () => {
     const match = await findCandidates({ title: "CHEMINS COMPOSTELLE SERVAIS" });
     expect(asked(fetchMock)[1]).toContain('(bib.title all "compostelle chemins" and bib.author all "servais")');
     expect(match).toMatchObject({ confidence: "sure", candidates: [{ title: "Les chemins de Compostelle", author: "Servais" }] });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Open Library is asked at the same time as the title and the author (one more request): only the BnF's are counted.
+    expect(asked(fetchMock).filter((query) => query.includes("bnf.fr"))).toHaveLength(2);
   });
 
   it("holds the other splits of the words in the same request, the author being the first or the last word", async () => {
