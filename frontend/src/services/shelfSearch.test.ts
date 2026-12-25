@@ -167,11 +167,13 @@ describe("findCandidates", () => {
     expect((await findCandidates({ title: "ZHENG SHI DELITTE" })).confidence).toBe("unsure");
   });
 
-  it("retries with pairs of words when the whole text finds nothing", async () => {
+  it("retries with the title and the author, then with pairs of words, when the whole text finds nothing", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "SIRENES BAGDAD KHADRO" });
-    const second = decodeURIComponent(fetchMock.mock.calls[1][0]);
-    expect(second).toContain('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")');
+    // The fielded question comes before the pairs: its own request, the pairs in the one after.
+    const asked = fetchMock.mock.calls.map(([url]) => decodeURIComponent(url));
+    expect(asked[1]).toContain('(bib.title all "bagdad khadro" and bib.author all "sirenes")');
+    expect(asked[2]).toContain('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")');
   });
 
   it("falls back to the edition picked by Open Library, never to the first ISBN of a work", async () => {
@@ -471,8 +473,8 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
   it("asks at most five extra spellings in all for a spine, its alternatives included", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "Zorglub Pid Glonat Abcdefgh", alternatives: ["Zorglub Pid Glonat Xyzuvwrs", "Zorglub Qux Glonat Hijklmno"] });
-    // Per title: the whole text, the pairs, the Open Library request; then the 5 extra BnF spellings (9 + 5).
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    // Per title: the whole text, the title and author, the pairs, the Open Library request (4 x 3); then the 5 extra BnF spellings.
+    expect(fetchMock).toHaveBeenCalledTimes(17);
   });
 });
 

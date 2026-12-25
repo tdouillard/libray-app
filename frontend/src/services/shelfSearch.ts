@@ -2,7 +2,7 @@ import { editSimilarity } from "./shelfAnalysis";
 import { abortError, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 import { SURE_SCORE, fromPool, rank } from "./shelfRank";
-import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, readText, sameWord, tokensOf } from "./shelfText";
+import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, readText, sameWord, tokensOf, volumesRead } from "./shelfText";
 
 export type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 export { parseBnfRecords } from "./shelfCatalogue";
@@ -33,23 +33,54 @@ const EXTRA_REQUESTS = 5;
 
 const allWords = (words: string[]) => `(bib.anywhere all "${words.join(" ")}")`;
 
+/** "sure" and "likely" both settle a spine: the app selects the first candidate ("likely" says so, the user can change it). */
+const settled = (match: ShelfMatch) => match.confidence === "sure" || match.confidence === "likely";
+const topScore = (match: ShelfMatch) => match.candidates[0]?.score ?? 0;
+/** The better of two matches: an early answer never replaces a better one found before. */
+const better = (a: ShelfMatch, b: ShelfMatch) => (topScore(a) >= topScore(b) ? a : b);
+
 /** Every pair of the longest words: still finds the book when some of the words were misread. */
 function anyPair(words: string[]): string {
   const longest = [...new Set(words)].sort((a, b) => b.length - a.length).slice(0, 5);
   return longest.flatMap((a, i) => longest.slice(i + 1).map((b) => allWords([a, b]))).join(" or ");
 }
 
-/** The words searched for a title: numbers apart, publishers left out when a name is left. Series and author count too. */
-function searchWords(title: string, spine: DetectedSpine): string[] {
+/**
+ * The words searched for a title, publishers left out when a name is left. A number of 3+ digits can be part of
+ * the title ("KM. 357", "1984"): it is kept, unless it is the volume of the spine. Series and author count too.
+ * `numbers` false gives the same words without any number: asked when the numbers find nothing.
+ */
+function searchWords(title: string, spine: DetectedSpine, numbers = true): string[] {
   const read = [...new Set(tokensOf([title, spine.series, spine.author].filter(Boolean).join(" ")))].filter((t) => t.length >= 3 && !STOPWORDS.has(t));
-  const letters = read.filter((t) => !isVolumeNumber(t));
+  const isNumber = (token: string) => /^\d+$/.test(token);
+  const words = read.filter((t) => !isNumber(t) || (numbers && t !== String(spine.volume)));
+  const letters = words.filter((t) => !isNumber(t));
   const named = letters.filter((t) => !PUBLISHERS.has(t));
-  return (named.length > 0 ? named : letters).slice(0, 8);
+  const core = named.length > 0 ? named : letters;
+  return words.filter((t) => isNumber(t) || core.includes(t)).slice(0, 8);
 }
 
 type Search = (cql: string, limit: number) => Promise<CatalogueRecord[]>;
 
 const byLength = (a: string, b: string) => b.length - a.length;
+
+/**
+ * The title and the author asked together. The spine does not say which words are the author, so one request holds
+ * every split, joined with "or": the author is the first or the last word (or two), the title the longest four
+ * other words, or only the longest two, since OCR cuts or mangles some words of a name.
+ */
+function titleAuthorQuery(words: string[]): string | undefined {
+  const clauses = new Set<string>();
+  for (const author of [words.slice(0, 1), words.slice(0, 2), words.slice(-1), words.slice(-2)]) {
+    const rest = words.filter((word) => !author.includes(word));
+    if (author.length === 0 || rest.length === 0) continue;
+    const longest = [...rest].sort(byLength);
+    for (const title of [longest.slice(0, 4), longest.slice(0, 2)]) {
+      clauses.add(`(bib.title all "${title.join(" ")}" and bib.author all "${author.join(" ")}")`);
+    }
+  }
+  return clauses.size > 0 ? [...clauses].join(" or ") : undefined;
+}
 
 /** A word of 6+ letters cut in two words of 3+ letters: the catalogue indexes "Hoka Hey", not "hokahey". */
 const splitsOf = (word: string): string[][] =>
@@ -89,20 +120,50 @@ function variantQueries(words: string[]): string[] {
   return queries;
 }
 
-/** Runs the steps of findCandidates: whole text, pairs of words, spelling variants, Open Library, then the other titles. */
-async function thoroughSearch(spine: DetectedSpine, bnf: Search, openLibrary: (query: string) => Promise<CatalogueRecord[]>, signal?: AbortSignal): Promise<ShelfMatch> {
+interface ThoroughInput {
+  bnf: Search;
+  openLibrary: (query: string) => Promise<CatalogueRecord[]>;
+  /** Records of the series requests that concern the spine, and whether they are every edition of their series. */
+  pool: CatalogueRecord[];
+  complete: boolean;
+  /** A settled match names its series: the series joins the requests of the scan, for the other spines. */
+  confirmSeries: (series: string) => void;
+}
+
+/**
+ * Runs the steps of findCandidates: the series pool, whole text, title and author together, pairs of words,
+ * spelling variants, the whole series, Open Library, then the other titles. A match that is settled ("sure" or
+ * "likely") ends the search, and the best match found so far is never lost.
+ */
+async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, complete, confirmSeries }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
+  const known = fromPool(spine, pool, complete);
+  if (settled(known)) return known;
+
   let best: ShelfMatch = { confidence: "none", candidates: [] };
   let failure: unknown;
   let extra = 0;
+  let asked = 0;
+  let widened = false;
+  /**
+   * A match that the first request of the spine settles costs one request: only the ones found later confirm
+   * their series for the other spines.
+   */
+  const settle = (match: ShelfMatch) => {
+    const series = match.candidates[0]?.series;
+    if (settled(match) && asked > 1 && series) confirmSeries(series);
+    return better(match, best);
+  };
 
   for (const title of [spine.title, ...(spine.alternatives ?? [])]) {
     const attempt = { ...spine, title };
-    const words = searchWords(title, spine);
-    if (words.length === 0) continue;
+    const numbered = searchWords(title, spine);
+    if (numbered.length === 0) continue;
+    let words = numbered;
 
-    const records: CatalogueRecord[] = [];
-    let match = best;
+    const records: CatalogueRecord[] = [...pool];
+    let match = rank(attempt, records);
     const search = async (run: () => Promise<CatalogueRecord[]>) => {
+      asked += 1;
       try {
         records.push(...(await run()));
         match = rank(attempt, records);
@@ -110,31 +171,60 @@ async function thoroughSearch(spine: DetectedSpine, bnf: Search, openLibrary: (q
         if (signal?.aborted) throw error;
         failure = error;
       }
-      return match.confidence === "sure";
+      return settled(match);
     };
+    const convincing = () => topScore(match) >= SURE_SCORE;
 
     const volume = spine.volume === undefined ? [] : [String(spine.volume)];
     // "Dragon Ball 12" also appears in hundreds of notes and summaries: look in the titles first.
-    if (volume.length > 0 && (await search(() => bnf(`bib.title all "${[...words, ...volume].join(" ")}"`, 50)))) return match;
-    if (match.confidence === "none" && (await search(() => bnf(allWords([...words, ...volume]), 20)))) return match;
+    const titled = `bib.title all "${[...words, ...volume].join(" ")}"`;
+    if (volume.length > 0 && (await search(() => bnf(titled, 50)))) return settle(match);
+    const whole = allWords([...words, ...volume]);
+    if (!convincing() && (await search(() => bnf(whole, 20)))) return settle(match);
+
+    // The number may not be part of the title ("POINTS P4883", "folio 939"): the next steps are asked without it.
+    const bare = searchWords(title, spine, false);
+    if (!convincing() && bare.join(" ") !== words.join(" ")) {
+      words = bare;
+      const unnumbered = allWords([...words, ...volume]);
+      if (words.length > 0 && (await search(() => bnf(unnumbered, 20)))) return settle(match);
+    }
+
+    // Two or more words: the author may be one of them, so the title and the author are asked in one request.
+    const byTitleAndAuthor = words.length >= 2 ? titleAuthorQuery(words) : undefined;
+    if (byTitleAndAuthor && !convincing() && (await search(() => bnf(byTitleAndAuthor, 50)))) return settle(match);
+
     if (words.length >= 2 && match.confidence === "none") {
       // Two words leave no pair to spare: either one, but in the title.
-      const cql = words.length >= 3 ? anyPair(words) : words.map((word) => `(bib.title all "${word}")`).join(" or ");
-      if (await search(() => bnf(cql, 50))) return match;
+      const pairs = words.length >= 3 ? anyPair(words) : words.map((word) => `(bib.title all "${word}")`).join(" or ");
+      if (await search(() => bnf(pairs, 50))) return settle(match);
     }
+
     // Nothing convincing yet: the spellings the catalogue may not know, within the extra requests of the spine.
     for (const query of variantQueries(words)) {
-      if ((match.candidates[0]?.score ?? 0) >= SURE_SCORE || extra >= EXTRA_REQUESTS) break;
+      if (convincing() || extra >= EXTRA_REQUESTS) break;
       extra += 1;
-      if (await search(() => bnf(query, 50))) return match;
+      if (await search(() => bnf(query, 50))) return settle(match);
     }
-    // Several good French editions: asking another catalogue would only add noise to the choice.
-    if ((match.candidates[0]?.score ?? 0) < SURE_SCORE) {
+
+    // The series is known but not its number: the whole series is asked once, so that no volume is missing.
+    const first = match.candidates[0];
+    const sameSeries = match.candidates.length >= 2 && match.candidates.slice(0, 2).every((candidate) => candidate.series === first?.series);
+    const seriesWords = tokensOf(first?.series).filter((t) => !STOPWORDS.has(t));
+    if (!widened && seriesWords.length > 0 && (match.askVolume || (volumesRead(spine).length === 0 && sameSeries))) {
+      widened = true;
+      const surname = keywords(first?.author).at(-1);
+      const wholeSeries = `bib.title all "${seriesWords.join(" ")}"` + (surname ? ` and bib.author all "${surname}"` : "");
+      if (await search(() => bnf(wholeSeries, 100))) return settle(match);
+    }
+
+    if (!convincing() && words.length > 0) {
+      // Several good French editions: asking another catalogue would only add noise to the choice.
       const articles = tokensOf(title).filter((t) => ENGLISH_WORDS.has(t));
       const query = [...articles, ...words, spine.hint, ...volume].filter(Boolean).join(" ");
-      if (await search(() => openLibrary(query))) return match;
+      if (await search(() => openLibrary(query))) return settle(match);
     }
-    if ((match.candidates[0]?.score ?? 0) > (best.candidates[0]?.score ?? 0)) best = match;
+    if (topScore(match) > topScore(best)) best = match;
     if (best.candidates.length > 0) break;
   }
 
@@ -301,16 +391,29 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
     for (const word of words) covered.add(word);
   };
 
-  async function quickSearch(spine: DetectedSpine): Promise<ShelfMatch> {
+  /** A series a settled match names: asked once, within the series limit, unless one of its words is already covered. */
+  const confirmSeries = (name: string) => {
+    const words = tokensOf(name).filter((t) => t.length >= 3 && !STOPWORDS.has(t)).slice(0, 3);
+    if (words.length === 0 || series.length >= SERIES_REQUESTS || words.some((word) => covered.has(word))) return;
+    startSeries(words);
+  };
+
+  /** The series answers that concern a spine, as far as they are in after QUICK_WAIT_MS, and whether they are all of the series. */
+  async function poolOf(spine: DetectedSpine) {
     const relevant = series.filter((request) => concerns(request, spine));
     const waited = await within(Promise.all(relevant.map((request) => request.ready)), QUICK_WAIT_MS);
     const pool = relevant.flatMap((request) => request.answer?.records ?? []);
+    const complete = waited !== undefined && relevant.length > 0 && relevant.every((request) => request.answer?.complete === true);
+    return { pool, complete, waited: waited !== undefined };
+  }
+
+  async function quickSearch(spine: DetectedSpine): Promise<ShelfMatch> {
+    const { pool, complete, waited } = await poolOf(spine);
     if (!waited) return fromPool(spine, pool, false);
-    const complete = relevant.length > 0 && relevant.every((request) => request.answer?.complete === true);
-    // A complete pool holds every edition of the series, so a sure match there needs no other request.
+    // A complete pool holds every edition of the series, so a settled match there needs no other request.
     if (complete) {
       const alone = rank(spine, pool);
-      if (alone.confidence === "sure") return alone;
+      if (settled(alone)) return alone;
     }
 
     const words = searchWords(spine.title, spine);
@@ -335,6 +438,12 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
     return rank(spine, [...pool, ...answer.records]);
   }
 
+  async function thoroughFor(spine: DetectedSpine): Promise<ShelfMatch> {
+    const { pool, complete } = await poolOf(spine);
+    const bnf: Search = (cql, limit) => bnfPage(cql, limit).then((page) => page.records);
+    return thoroughSearch(spine, { bnf, openLibrary, pool, complete, confirmSeries }, signal);
+  }
+
   return {
     learn(read) {
       for (const text of read) texts.add(text);
@@ -356,8 +465,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
       }
     },
     quick: (spine) => interruptible(quickSearch(spine)),
-    thorough: (spine) =>
-      interruptible(thoroughSearch(spine, (cql, limit) => bnfPage(cql, limit).then((page) => page.records), openLibrary, signal)),
+    thorough: (spine) => interruptible(thoroughFor(spine)),
   };
 }
 
