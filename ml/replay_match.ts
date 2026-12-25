@@ -1,0 +1,118 @@
+/**
+ * Replays the matching of shelf photos: the text already read on the spines goes through the app's own scan and search,
+ * and the books it selects are compared with the ones on the photo. Counts right, wrong and undecided books, so that
+ * finding more books cannot hide finding more wrong ones.
+ *
+ *   npx vite-node ml/replay_match.ts <folder> [--details]
+ *
+ * <folder>/*.json: {"spines": [{"title": "...", "volume": 3}], "truth": ["TITLE", "TITLE @ AUTHOR", ...]}, spines in photo
+ * order; the author is only needed when other books have the same title.
+ * Catalogue answers are kept in <folder>/cache: a second run asks nothing and gives the same result.
+ * APP=<frontend folder> replays another checkout of the app.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const app = path.resolve(process.env.APP ?? "frontend");
+const folder = path.resolve(process.argv.filter((a) => !a.startsWith("--")).at(-1)!);
+const details = process.argv.includes("--details");
+const cache = path.join(folder, "cache");
+mkdirSync(cache, { recursive: true });
+
+const { JSDOM } = createRequire(path.join(app, "package.json"))("jsdom");
+const dom = new JSDOM("", { url: "http://localhost" });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, DOMParser: dom.window.DOMParser, localStorage: dom.window.localStorage });
+
+const realFetch = globalThis.fetch;
+let requests = 0;
+let missed = 0;
+globalThis.fetch = (async (input: string) => {
+  const url = String(input);
+  requests += 1;
+  const file = path.join(cache, createHash("sha1").update(url).digest("hex"));
+  if (!existsSync(file)) {
+    missed += 1;
+    // Not aborted with the scan: a late answer is still worth keeping for the next run.
+    const response = await realFetch(url, { signal: AbortSignal.timeout(60000) });
+    if (!response.ok) return response;
+    writeFileSync(file, await response.text());
+  }
+  return new Response(readFileSync(file, "utf8"));
+}) as typeof fetch;
+
+const { scanShelf } = await import(path.join(app, "src/services/shelfScan.ts"));
+const { createShelfSearcher } = await import(path.join(app, "src/services/shelfSearch.ts"));
+
+const plain = (text: string) =>
+  text.replace(/œ/gi, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\bsept\b/g, "7").replace(/\btome\b/g, "").replace(/[^a-z0-9]+/g, "");
+
+/** Share of `title` found in `text`, letters misread or missing included (best alignment). */
+function fit(title: string, text: string): number {
+  const [a, b] = [plain(title), plain(text)];
+  if (!a || !b) return 0;
+  let previous = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j += 1) row.push(Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    previous = row;
+  }
+  return 1 - Math.min(...previous) / a.length;
+}
+
+type Book = { title: string; author?: string; authors?: string[]; series?: string; volume?: number; publisher?: string; editions?: unknown[] };
+const name = (book: Book) => [book.series, book.volume, book.title, book.author, book.publisher && `(${book.publisher})`].filter((p) => p !== undefined && p !== "").join(" · ");
+const total: Record<string, number> = {};
+
+for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()) {
+  const { spines, truth } = JSON.parse(readFileSync(path.join(folder, file), "utf8")) as { spines: { title: string; volume?: number }[]; truth: string[] };
+  const results: { spine: { title: string }; match: any }[] = [];
+  const before = requests;
+  const controller = new AbortController();
+  await scanShelf({
+    photo: new Blob(),
+    read: async (_: Blob, events: any) => {
+      events.onSpines(spines.map((_, i) => ({ id: String(i) })));
+      for (const [i, spine] of spines.entries()) {
+        events.onRead(String(i), [{ ...spine, reliable: true, image: String(i) }]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    },
+    searcher: createShelfSearcher(controller.signal),
+    add: (spine: { title: string }, match: any) => {
+      results.push({ spine, match });
+      const confidence = match?.confidence ?? "none";
+      return confidence === "sure" ? "added" : confidence === "likely" ? "likely" : match?.candidates.length ? "choose" : "unmatched";
+    },
+    signal: controller.signal,
+    onChange: () => undefined,
+  });
+
+  const count = { right: 0, wrong: 0, "choose, right first": 0, "choose, right listed": 0, "choose, not listed": 0, "not found": 0 };
+  results.sort((a, b) => Number((a.spine as any).image) - Number((b.spine as any).image));
+  for (const { spine, match } of results) {
+    // The book of this spine, when enough of its title was read; otherwise any book of the photo counts.
+    const own = truth.map((title) => ({ title, fit: fit(title.split(" @ ")[0], spine.title) + Math.min(title.length, 40) / 1000 })).sort((a, b) => b.fit - a.fit)[0];
+    const wanted = own && own.fit >= 0.75 ? [own.title] : truth;
+    const right = (book: Book) =>
+      wanted.some((line) => {
+        const [title, author] = line.split(" @ ");
+        const people = [book.author, ...(book.authors ?? [])].join(" ");
+        return fit(title, `${book.series ?? ""} ${book.title} ${book.volume ?? ""}`) >= 0.8 && (!author || fit(author, people) >= 0.8);
+      });
+    const list: Book[] = match?.candidates ?? [];
+    const selected = match?.confidence === "sure" || match?.confidence === "likely";
+    const verdict: keyof typeof count = selected
+      ? right(list[0]) ? "right" : "wrong"
+      : list.length === 0 ? "not found" : right(list[0]) ? "choose, right first" : list.some(right) ? "choose, right listed" : "choose, not listed";
+    count[verdict] += 1;
+    if (details) {
+      console.log(`${verdict.padEnd(20)} ${(match?.confidence ?? "none").padEnd(6)} ${match?.askVolume ? "[volume?] " : ""}${match?.guessedVolume ? "[guessed] " : ""}${JSON.stringify(spine.title)} ${(spine as any).volume ?? ""} -> ${list.slice(0, selected ? 1 : 3).map(name).join(" | ")}`);
+    }
+  }
+  console.log(file, `${truth.length} books on the photo, ${results.length} read,`, `${requests - before} requests;`, JSON.stringify(count));
+  for (const [key, value] of Object.entries(count)) total[key] = (total[key] ?? 0) + value;
+}
+console.log("TOTAL", JSON.stringify(total), `${requests} requests, ${missed} not cached`);
+process.exit(0);

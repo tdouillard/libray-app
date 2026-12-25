@@ -18,6 +18,7 @@ Needs `onnxruntime`, `opencv-python-headless` and `numpy`; training also needs `
 - `python eval_detection.py`: the detector against the val split.
 - `python read_shelf.py [photos]`, then `python score.py [--details]`: text read against `truth.csv`.
 - `node run_phone.mjs <photo>`: the built app on a simulated phone, with a made-up account: time, screenshots, list to validate. Never contacts the real library.
+- `npx vite-node ml/replay_match.ts <folder> [--details]` (from the root): the matching alone, on texts already read. Counts the books selected right, selected wrong, left to choose and not found. Catalogue answers are cached in the folder, so two versions of the matching are compared on the same answers. Run it before and after a change of the search or the ranking.
 
 `DETECTOR=stairscutter` compares with [StairsCutter](https://huggingface.co/amih/stairscutter), whose weights are AGPL-3.0: never ship them.
 
