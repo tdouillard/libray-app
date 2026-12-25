@@ -6,6 +6,17 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.43.0 - 2026-12-25
+
+### Minor Changes
+
+- Shelf photos: books are found about twice as fast, with the same matches: more catalogue searches run at once, and the next tries for a hard spine start together.
+- Shelf photos: catalogue answers are kept for everybody, so a book or series searched before comes back almost at once.
+
+### Patch Changes
+
+- Shelf photos: a catalogue that does not answer is given up sooner, and gets fewer searches at once while it is overloaded.
+
 ## 0.42.1 - 2026-12-25
 
 ### Patch Changes
