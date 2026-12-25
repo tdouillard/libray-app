@@ -169,7 +169,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("starts no extra worker until the detection is under way, then shares the spines between them", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const { events } = recorder();
     const job = readShelfWithModels(photo("a"), events);
     const detector = await waitForWorker();
@@ -197,7 +197,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("hands the spine of an extra worker that fails to another one, and the scan goes on", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const { log, events } = recorder();
     const job = readShelfWithModels(photo("a"), events);
     const detector = await waitForWorker();
@@ -241,7 +241,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("stops at once on abort: rejects with AbortError, terminates the workers and reports nothing more", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const { log, events } = recorder();
     const controller = new AbortController();
     const job = readShelfWithModels(photo("a"), { ...events, signal: controller.signal });
@@ -299,6 +299,19 @@ describe("readShelfWithModels", () => {
   });
 });
 
+describe("pool of four", () => {
+  it("starts four workers for a scan on a big device", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => jobs(detector).length === 1);
+    expect(FakeWorker.created).toHaveLength(4);
+    detector.reply({ type: "spines", boxes: [], previews: [] });
+    await job;
+  });
+});
+
 describe("warmReaders", () => {
   beforeEach(() => {
     vi.stubGlobal("OffscreenCanvas", class {});
@@ -314,7 +327,7 @@ describe("warmReaders", () => {
   }
 
   it("starts the pool and builds the networks once the models are downloaded, and not before", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const open = gate();
     warmReaders();
     await Promise.resolve();
@@ -326,7 +339,7 @@ describe("warmReaders", () => {
   });
 
   it("leaves the warmed pool to the scan: no worker is started twice", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     warmReaders();
     await until(() => FakeWorker.created.length === 3);
 
@@ -364,7 +377,7 @@ describe("warmReaders", () => {
   });
 
   it("starts no worker when the scan is stopped while the models download", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const open = gate();
     warmReaders();
     const controller = new AbortController();
@@ -380,7 +393,7 @@ describe("warmReaders", () => {
   });
 
   it("terminates the warmed workers when a scan is stopped, and starts no more", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     warmReaders();
     await until(() => FakeWorker.created.length === 3);
 
@@ -398,12 +411,19 @@ describe("warmReaders", () => {
 describe("poolSize", () => {
   it("keeps one worker with little memory", () => {
     expect(poolSize(2, 8)).toBe(1);
+    expect(poolSize(2, 16)).toBe(1);
   });
 
   it("uses half the cores, between one and three", () => {
     expect(poolSize(undefined, 2)).toBe(1);
     expect(poolSize(undefined, 4)).toBe(2);
-    expect(poolSize(8, 16)).toBe(3);
+    expect(poolSize(6, 16)).toBe(3);
+  });
+
+  it("uses four workers on a device with 8 GB and at least 8 cores", () => {
+    expect(poolSize(8, 8)).toBe(4);
+    expect(poolSize(8, 16)).toBe(4);
+    expect(poolSize(8, 6)).toBe(3);
   });
 
   it("stops at two when the browser hides the memory (Safari)", () => {

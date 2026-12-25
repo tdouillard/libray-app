@@ -15,9 +15,10 @@ export function modelsSupported(): boolean {
   );
 }
 
-/** Workers that read the spines: one on a phone with little memory, up to three otherwise. */
+/** Workers that read the spines: one on a phone with little memory, up to four on a big one. */
 export function poolSize(memory: number | undefined, cores: number): number {
   if (memory !== undefined && memory < 4) return 1;
+  if (memory !== undefined && memory >= 8 && cores >= 8) return 4;
   // Safari does not tell the memory, and closes a page that takes too much of it.
   return Math.min(memory === undefined ? 2 : 3, Math.max(1, Math.floor(cores / 2)));
 }
