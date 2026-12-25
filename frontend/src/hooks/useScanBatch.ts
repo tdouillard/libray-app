@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { lookupBookReport } from "../services/bookLookup";
 import type { ProviderTrace } from "../services/bookLookup";
 import { failureReason, logScanFailure, type ScanFailureReason } from "../services/scanLogs";
 import { normalizeIsbn } from "../services/isbn";
+import { seriesKey } from "../services/seriesKey";
 import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
 import type { Book, BookKind } from "../types";
 
@@ -48,6 +49,14 @@ export interface ScannedBook {
   candidates?: Candidate[];
   /** The title and author already come from the catalogue: kept as they are when the ISBN lookup fails. */
   fromCatalogue?: boolean;
+  /** The search picked this book itself: the user is told so, and can change it or confirm it. Cleared by the user's choice or confirmation. */
+  autoSelected?: boolean;
+  /** The number was not read but guessed from the neighbouring spines: shown, so the user can check it. */
+  guessedVolume?: boolean;
+  /** The series is known but not the number: the candidates are its volumes, and the user picks one. */
+  askVolume?: boolean;
+  /** Derived at render time, like owned: the library has this book in another edition. Only a warning, it can still be saved. */
+  ownedEdition?: boolean;
 }
 
 interface BatchState {
@@ -56,7 +65,10 @@ interface BatchState {
 }
 
 export type AddResult = "added" | "duplicate" | "invalid";
-export type DetectedResult = "added" | "duplicate" | "choose" | "unmatched" | "ignored";
+export type DetectedResult = "added" | "likely" | "duplicate" | "choose" | "unmatched" | "ignored";
+
+/** A library book, as far as the scans need it: a book in the library is matched by ISBN, or else by its title and volume. */
+export type LibraryEntry = Pick<Book, "isbn" | "title" | "volume">;
 
 /** Spine photos are the bulk of the session: when the storage is full, the list is kept without them. */
 function save(state: BatchState) {
@@ -91,6 +103,10 @@ const NO_BOOK: Partial<ScannedBook> = {
   reason: undefined,
   trace: undefined,
   fromCatalogue: undefined,
+  // The user's choice (or the search's guess) is about the old book: none of its flags are true for the new one.
+  autoSelected: undefined,
+  guessedVolume: undefined,
+  askVolume: undefined,
 };
 
 /** What the catalogue search of a shelf photo already knows about the book. */
@@ -102,6 +118,72 @@ const known = (c: Candidate): Partial<ScannedBook> => ({
   series: c.series,
   fromCatalogue: true,
 });
+
+/** Same volume: "01" is "1", and a volume is never the same as no volume. */
+const sameVolume = (a: string, b: string) => {
+  const key = (volume: string) => {
+    const text = volume.trim();
+    const n = Number(text);
+    return text !== "" && Number.isFinite(n) ? String(n) : text;
+  };
+  return key(a) === key(b);
+};
+
+/** The library by ISBN, and by normalised title: the same book in another edition has another ISBN and the same title. */
+function indexLibrary(library: Array<LibraryEntry | string>) {
+  const isbns = new Set<string>();
+  const byTitle = new Map<string, Array<{ isbn: string; volume: string }>>();
+  for (const entry of library) {
+    const book: LibraryEntry = typeof entry === "string" ? { isbn: entry, title: "", volume: "" } : entry;
+    const isbn = normalizeIsbn(book.isbn);
+    if (!isbn) continue;
+    isbns.add(isbn);
+    const key = seriesKey(book.title);
+    if (key) byTitle.set(key, [...(byTitle.get(key) ?? []), { isbn, volume: book.volume }]);
+  }
+  return { isbns, byTitle };
+}
+
+/** The titles a scanned book can have in the library: its own, and the forms that also name its series. */
+function titleKeys(book: ScannedBook): string[] {
+  const title = book.title?.trim() ?? "";
+  if (!title) return [];
+  const series = book.series?.trim();
+  const forms = series ? [title, `${series} - ${title}`, `${series} ${title}`, ...(book.volume ? [`${series} ${book.volume}`] : [])] : [title];
+  return forms.map(seriesKey).filter(Boolean);
+}
+
+/** A spine read from a shelf photo that waits for the user: its possible books, or none, to correct its text. */
+function choiceEntry(spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null, detected: string, spineImage?: string): ScannedBook {
+  const candidates = match?.candidates ?? [];
+  return {
+    id: crypto.randomUUID(),
+    isbn: "",
+    kind,
+    status: candidates.length > 0 ? "choose" : "notFound",
+    // A failed search is an error; a spine without title was never searched, so it is simply not found.
+    reason: candidates.length > 0 ? undefined : match === null && spine.title.trim() !== "" ? "error" : "not-found",
+    owned: false,
+    confirmed: false,
+    title: detected,
+    author: spine.author,
+    source: "shelf",
+    detected,
+    spineImage,
+    candidates,
+    askVolume: match?.askVolume,
+    guessedVolume: match?.guessedVolume,
+  };
+}
+
+/** Warns when the library has this book in another edition. Never for a lookup not done yet, nor for a choice to make. */
+function hasOtherEdition(book: ScannedBook, library: ReturnType<typeof indexLibrary>): boolean {
+  if (book.status === "loading" || book.status === "choose") return false;
+  const volume = book.volume ?? "";
+  return titleKeys(book).some((key) =>
+    (library.byTitle.get(key) ?? []).some((other) => other.isbn !== book.isbn && sameVolume(other.volume, volume))
+  );
+}
 
 function loadState(): BatchState {
   try {
@@ -146,13 +228,12 @@ export function toBooks(items: ScannedBook[]): Book[] {
  * Entries appear instantly (ISBN only) and are filled in by a throttled background lookup.
  * The session is kept in localStorage so a locked phone or closed tab loses nothing.
  */
-export function useScanBatch(libraryIsbns: string[]) {
+export function useScanBatch(library: LibraryEntry[] | string[]) {
   const stateRef = useRef<BatchState>(null as unknown as BatchState);
   stateRef.current ??= loadState();
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
-  const ownedRef = useRef(new Set<string>());
-  ownedRef.current = new Set(libraryIsbns.map((i) => normalizeIsbn(i)).filter((i): i is string => Boolean(i)));
+  const libraryIndex = useMemo(() => indexLibrary(library), [library]);
 
   const queueRef = useRef<string[]>([]);
   const inFlightRef = useRef(0);
@@ -262,8 +343,9 @@ export function useScanBatch(libraryIsbns: string[]) {
 
   /**
    * Adds a spine read from a shelf photo, with the answer of the search (null: the search failed, or there is no
-   * title to search). A sure match goes through the normal ISBN lookup; otherwise the entry waits for the user,
-   * with the possible books or with the text to correct. Text that is not words is dropped.
+   * title to search). A sure or likely match goes through the normal ISBN lookup; a likely one is marked as picked
+   * by the app. Otherwise the entry waits for the user, with the possible books or with the text to correct.
+   * Text that is not words is dropped.
    */
   const addDetected = useCallback(
     (spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null): DetectedResult => {
@@ -274,35 +356,42 @@ export function useScanBatch(libraryIsbns: string[]) {
         [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.source === "shelf" && b.detected === detected);
       if (isKnown()) return "duplicate";
 
-      if (match?.confidence === "sure") {
-        const best = match.candidates[0];
-        return add(best.isbn, kind, { source: "shelf", detected, spineImage, ...known(best) }) === "added" ? "added" : "duplicate";
-      }
       const candidates = match?.candidates ?? [];
+      const best = candidates[0];
+      // A volume question is always the user's to answer, whatever the confidence: the app never picks the volume.
+      if (match && best && !match.askVolume && (match.confidence === "sure" || match.confidence === "likely")) {
+        const likely = match.confidence === "likely";
+        const { main, rescan } = stateRef.current;
+        const all = [...main, ...rescan];
+        // A shelf photo can hold the same book twice, and an auto-choice can be wrong: when the book is already in the
+        // batch from another spine, a different candidate is offered to pick instead of hiding this spine.
+        const present = all.find((b) => b.isbn === normalizeIsbn(best.isbn));
+        if (present) {
+          const otherBook = (c: Candidate) => !all.some((b) => b.isbn === normalizeIsbn(c.isbn));
+          const other = likely && present.source === "shelf" ? candidates.slice(1).find(otherBook) : undefined;
+          if (!other) return "duplicate";
+          commit({ main: [choiceEntry(spine, kind, match, detected, spineImage), ...main], rescan });
+          return "choose";
+        }
+        // The other editions stay to be changed (and, for a likely match, the other books too).
+        const extra: Partial<ScannedBook> = {
+          source: "shelf",
+          detected,
+          spineImage,
+          ...known(best),
+          ...(likely || best.editions?.length ? { candidates } : {}),
+          ...(likely ? { autoSelected: true, guessedVolume: match.guessedVolume } : {}),
+        };
+        return add(best.isbn, kind, extra) === "added" ? (likely ? "likely" : "added") : "duplicate";
+      }
       if (candidates.length === 0 && !spine.reliable && !looksLikeTitle(detected)) return "ignored";
 
-      const entry: ScannedBook = {
-        id: crypto.randomUUID(),
-        isbn: "",
-        kind,
-        status: candidates.length > 0 ? "choose" : "notFound",
-        // A failed search is an error; a spine without title was never searched, so it is simply not found.
-        reason: candidates.length > 0 ? undefined : match === null && spine.title.trim() !== "" ? "error" : "not-found",
-        owned: false,
-        confirmed: false,
-        title: detected,
-        author: spine.author,
-        source: "shelf",
-        detected,
-        spineImage,
-        candidates,
-      };
       const { main, rescan } = stateRef.current;
       if (candidates.length > 0) {
-        commit({ main: [entry, ...main], rescan });
+        commit({ main: [choiceEntry(spine, kind, match, detected, spineImage), ...main], rescan });
         return "choose";
       }
-      commit({ main, rescan: [entry, ...rescan] });
+      commit({ main, rescan: [choiceEntry(spine, kind, match, detected, spineImage), ...rescan] });
       return "unmatched";
     },
     [add, commit]
@@ -311,8 +400,16 @@ export function useScanBatch(libraryIsbns: string[]) {
   /** Gives a shelf entry its ISBN, the first time or instead of a wrong choice. Returns false (and changes nothing) when that book is already in the batch. */
   const chooseCandidate = useCallback(
     (id: string, isbn: string): boolean => {
-      if ([...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id !== id && b.isbn === isbn)) return false;
-      const chosen = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id)?.candidates?.find((c) => c.isbn === isbn);
+      const all = [...stateRef.current.main, ...stateRef.current.rescan];
+      if (all.some((b) => b.id !== id && b.isbn === isbn)) return false;
+      const entry = all.find((b) => b.id === id);
+      // The book already selected: the user confirms it, and nothing is looked up again.
+      if (entry?.isbn === isbn && entry.status !== "notFound") {
+        patch(id, { autoSelected: undefined, guessedVolume: undefined, askVolume: undefined });
+        return true;
+      }
+      // The ISBN can be one of a book's other editions.
+      const chosen = entry?.candidates?.flatMap((c) => [c, ...(c.editions ?? [])]).find((c) => c.isbn === isbn);
       patch(id, { ...NO_BOOK, isbn, status: "loading", ...(chosen ? known(chosen) : {}) });
       enqueue(id);
       return true;
@@ -330,6 +427,8 @@ export function useScanBatch(libraryIsbns: string[]) {
         status: candidates.length > 0 ? "choose" : "notFound",
         reason: candidates.length > 0 ? undefined : match ? "not-found" : "error",
         candidates,
+        askVolume: match?.askVolume,
+        guessedVolume: match?.guessedVolume,
       });
     },
     [patch]
@@ -348,7 +447,8 @@ export function useScanBatch(libraryIsbns: string[]) {
   const toggleConfirmed = useCallback(
     (id: string) => {
       const entry = stateRef.current.main.find((b) => b.id === id);
-      if (entry) patch(id, { confirmed: !entry.confirmed });
+      // Confirming is the user checking an auto-selected book: its badge goes.
+      if (entry) patch(id, { confirmed: !entry.confirmed, ...(entry.confirmed ? {} : { autoSelected: undefined }) });
     },
     [patch]
   );
@@ -418,8 +518,9 @@ export function useScanBatch(libraryIsbns: string[]) {
     [commit]
   );
 
-  // "Owned" is derived at render time so it stays right when the library finishes loading after the first scans.
-  const withOwned = (list: ScannedBook[]) => list.map((b) => ({ ...b, owned: ownedRef.current.has(b.isbn) }));
+  // "Owned" and "other edition owned" are derived at render time so they stay right when the library finishes loading after the first scans.
+  const withOwned = (list: ScannedBook[]) =>
+    list.map((b) => ({ ...b, owned: libraryIndex.isbns.has(b.isbn), ownedEdition: hasOtherEdition(b, libraryIndex) }));
 
   return {
     main: withOwned(stateRef.current.main),

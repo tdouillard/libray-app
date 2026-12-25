@@ -120,7 +120,8 @@ describe("scoreRecord", () => {
     );
   });
   it("does not replace an English book by its translation, but accepts a French edition with an English title", () => {
-    expect(scoreRecord({ title: "Rory Stewart The Marches" }, record({ title: "Les Marches", author: "Rory Stewart" }))).toBeLessThan(0.8);
+    // The author read on the spine adds 0.08: the translation is not sure, see shelfRank.test.ts.
+    expect(scoreRecord({ title: "Rory Stewart The Marches" }, record({ title: "Les Marches", author: "Rory Stewart" }))).toBeLessThan(0.85);
     expect(scoreRecord({ title: "The Promised Neverland", volume: 2 }, record({ title: "The Promised Neverland", volume: 2 }))).toBeGreaterThan(1);
   });
   it("prefers the edition named on the spine", () => {
@@ -140,17 +141,19 @@ describe("findCandidates", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the choice between two editions to the user", async () => {
+  it("groups two editions of one book, and is only likely of the first: the spine does not tell which", async () => {
     stubCatalogues({ bnf: bnfXml(STRIKE, album("9782010094279", "Strike", "13", "Hachette")) });
     const match = await findCandidates({ title: "HERMANN JEREMIAH 13 STRIKE" });
-    expect(match.confidence).toBe("unsure");
-    expect(match.candidates).toHaveLength(2);
+    expect(match.confidence).toBe("likely");
+    expect(match.candidates).toHaveLength(1);
+    expect(match.candidates[0].editions).toHaveLength(1);
   });
 
   it("is not sure of a title without its author, series, volume or publisher", async () => {
     const fields = (author: string): Fields => [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Histoire naturelle" }], ["700", { a: author }]];
     stubCatalogues({ bnf: bnfXml(fields("Buffon")) });
-    expect((await findCandidates({ title: "HISTOIRE NATURELLE" })).confidence).toBe("unsure");
+    // Two distinctive words of the title, all read, are evidence enough to be likely (never sure without the author).
+    expect((await findCandidates({ title: "HISTOIRE NATURELLE" })).confidence).toBe("likely");
     expect((await findCandidates({ title: "BUFFON HISTOIRE NATURELLE" })).confidence).toBe("sure");
   });
 
@@ -164,11 +167,13 @@ describe("findCandidates", () => {
     expect((await findCandidates({ title: "ZHENG SHI DELITTE" })).confidence).toBe("unsure");
   });
 
-  it("retries with pairs of words when the whole text finds nothing", async () => {
+  it("retries with the title and the author, then with pairs of words, when the whole text finds nothing", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "SIRENES BAGDAD KHADRO" });
-    const second = decodeURIComponent(fetchMock.mock.calls[1][0]);
-    expect(second).toContain('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")');
+    // The fielded question comes before the pairs: its own request, the pairs in the one after.
+    const asked = fetchMock.mock.calls.map(([url]) => decodeURIComponent(url));
+    expect(asked[1]).toContain('(bib.title all "bagdad khadro" and bib.author all "sirenes")');
+    expect(asked[2]).toContain('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")');
   });
 
   it("falls back to the edition picked by Open Library, never to the first ISBN of a work", async () => {
@@ -267,13 +272,13 @@ describe("createShelfSearcher", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("does not decide alone from an incomplete pool", async () => {
+  it("does not decide sure alone from an incomplete pool", async () => {
     // 500 records in the catalogue, only three pages of them read: other editions may be missing.
     const fetchMock = stubByUrl((url) => (isSeriesQuery(url) ? withTotal(500, bnfXml(STRIKE)) : bnfXml()));
     const searcher = createShelfSearcher();
     searcher.learn(JEREMIAH_TEXTS);
     const match = await searcher.quick(STRIKE_SPINE);
-    expect(match.confidence).toBe("unsure");
+    expect(match.confidence).toBe("likely");
     expect(match.candidates).toHaveLength(1);
     // Three pages of the series, then the spine's own request.
     expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -414,31 +419,31 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     ["010", { a: "9782344073025" }], ["101", { a: "fre" }], ["200", { a: "Tananarive" }], ["700", { a: "Vallée", b: "Sylvain" }], ["701", { a: "Eacersall", b: "Mark" }],
   ];
 
-  it("finds the book with a misspelt word of its title, when the author is read: unsure", async () => {
+  it("finds the book with a misspelt word of its title, when the author is read: likely, never sure", async () => {
     stubCatalogues({ bnf: bnfXml(MALGRE) });
     const match = await findCandidates({ title: "Mahogre tout JORDI LAFEBRE" });
     expect(match.candidates[0]).toMatchObject({ title: "Malgré tout", author: "Jordi Lafebre" });
-    expect(match.confidence).toBe("unsure");
+    expect(match.confidence).toBe("likely");
   });
 
   it("splits a glued word the way the catalogue indexes it: 'HOKAHEY' is 'Hoka hey', with or without the author", async () => {
     stubByUrl((url) => (decodeURIComponent(url).includes("hoka hey") ? bnfXml(HOKA) : bnfXml()));
     const withAuthor = await findCandidates({ title: "HOKAHEY!× NEYEF" });
     expect(withAuthor.candidates[0]).toMatchObject({ title: "Hoka hey !" });
-    expect(withAuthor.confidence).toBe("unsure");
+    expect(withAuthor.confidence).toBe("likely");
     expect((await findCandidates({ title: "HOKAHEY!×" })).candidates[0]).toMatchObject({ title: "Hoka hey !" });
   });
 
-  it("proposes the books of two authors read when the title is not, and never as sure", async () => {
+  it("proposes the only book of two authors read when the title is not, and never as sure", async () => {
     const both: Fields = [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Leave them alone" }], ["700", { a: "Seiter", b: "Roger" }], ["701", { a: "Regnault", b: "Vincent" }]];
     const one: Fields = [["010", { a: "9782010094279" }], ["101", { a: "fre" }], ["200", { a: "Autre histoire" }], ["700", { a: "Seiter", b: "Roger" }]];
     stubCatalogues({ bnf: bnfXml(both, one) });
     const match = await findCandidates({ title: "SEITER REGNAULT" });
     expect(match.candidates.map((c) => c.title)).toEqual(["Leave them alone"]);
-    expect(match.confidence).toBe("unsure");
+    expect(match.confidence).toBe("likely");
 
     stubCatalogues({ bnf: bnfXml(TANANARIVE) });
-    expect(await findCandidates({ title: "VALLEE EACERSALL" })).toMatchObject({ confidence: "unsure", candidates: [{ title: "Tananarive" }] });
+    expect(await findCandidates({ title: "VALLEE EACERSALL" })).toMatchObject({ confidence: "likely", candidates: [{ title: "Tananarive" }] });
   });
 
   it("reads a word cut short by the OCR ('JER' for Jeremiah) as a prefix, in a query with the other words", async () => {
@@ -446,7 +451,7 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     stubByUrl((url) => (decodeURIComponent(url).includes("secte jer*") ? bnfXml(secte) : bnfXml()));
     const match = await findCandidates({ title: "ANN LA SECTE JER" });
     expect(match.candidates[0]).toMatchObject({ title: "La secte", series: "Jeremiah", volume: 6 });
-    expect(match.confidence).toBe("unsure");
+    expect(match.confidence).toBe("likely");
   });
 
   it("searches a publisher misspelt by the OCR ('Glonat' for Glénat) with each other word", async () => {
@@ -454,7 +459,7 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     stubByUrl((url) => (decodeURIComponent(url).includes("glenat") ? bnfXml(flic) : bnfXml()));
     const match = await findCandidates({ title: "Glonat un flic sus'ocupation tone t" });
     expect(match.candidates[0]).toMatchObject({ title: "Un flic sous l'Occupation" });
-    expect(match.confidence).toBe("unsure");
+    expect(match.confidence).toBe("likely");
   });
 
   it("splits words joined by a capital: 'FillesNues' is 'filles nues', and the publisher confirms", async () => {
@@ -468,8 +473,8 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
   it("asks at most five extra spellings in all for a spine, its alternatives included", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "Zorglub Pid Glonat Abcdefgh", alternatives: ["Zorglub Pid Glonat Xyzuvwrs", "Zorglub Qux Glonat Hijklmno"] });
-    // Per title: the whole text, the pairs, the Open Library request; then the 5 extra BnF spellings (9 + 5).
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    // Per title: the whole text, the title and author, the pairs, the Open Library request (4 x 3); then the 5 extra BnF spellings.
+    expect(fetchMock).toHaveBeenCalledTimes(17);
   });
 });
 

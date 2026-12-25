@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ScannedBookRow } from "../components/ScannedBookRow";
 import { isSavable, toBooks, useScanBatch } from "../hooks/useScanBatch";
@@ -9,7 +9,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { normalizeIsbn } from "../services/isbn";
 import { prepareShelfReader } from "../services/shelfDeviceReader";
-import { useShelfQueue } from "../hooks/useShelfQueue";
+import { titledCount, useShelfQueue } from "../hooks/useShelfQueue";
 import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
 import { logScanFailure } from "../services/scanLogs";
@@ -48,8 +48,8 @@ interface Toast {
 
 export function BatchScanPage() {
   const { books, addBooks } = useLibraryData();
-  const libraryIsbns = useMemo(() => books.map((b) => b.isbn), [books]);
-  const batch = useScanBatch(libraryIsbns);
+  // The library books: a book in another edition of one already owned is flagged.
+  const batch = useScanBatch(books);
   const { isAdmin } = useAuth();
   const { t } = useI18n();
 
@@ -85,7 +85,7 @@ export function BatchScanPage() {
     onIdle: (totals, count) => {
       // On a phone the list to validate is the one to look at once the photos are done.
       setTab("main");
-      if (totals.added + totals.choose + totals.unmatched + totals.duplicate === 0) return;
+      if (totals.added + totals.likely + totals.choose + totals.unmatched + totals.duplicate === 0) return;
       beep();
       // One photo: the panel above the list already says it.
       if (count > 1) showToast({ message: t("scan.shelf.done", totals) });
@@ -154,6 +154,9 @@ export function BatchScanPage() {
 
   const savableMain = batch.main.filter(isSavable);
   const savableRescan = batch.rescan.filter(isSavable);
+  // The books the app picked for the user, among those to save: they are checked before saving.
+  const autoMain = savableMain.filter((b) => b.autoSelected);
+  const mainRef = useRef<HTMLElement>(null);
   const pendingLookups = [...batch.main, ...batch.rescan].filter((b) => b.status === "loading").length;
 
   const save = async (items: typeof savableMain) => {
@@ -177,6 +180,15 @@ export function BatchScanPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Shows the list to review, and goes to the first book the app picked for the user. */
+  const showAuto = () => {
+    setTab("main");
+    // On a phone the list is hidden while the rescan tab is open: it is shown first, then scrolled to.
+    window.setTimeout(() => {
+      mainRef.current?.querySelector<HTMLElement>('[data-auto-selected="true"]')?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }, 0);
   };
 
   const message_ = message || scanner.error;
@@ -397,6 +409,12 @@ export function BatchScanPage() {
                 <div key={photo.id} className="mb-3 min-w-0">
                   {/* Said once, with its panel: when the panel is closed, its message goes with it. */}
                   {photo.notice && <p className="mb-2 break-words text-sm text-red-600">{photo.notice}</p>}
+                  {/* A hint, not an error: amber. Under the notice, so both can be said. */}
+                  {photo.advice && (
+                    <p className="mb-2 break-words text-sm text-amber-700">
+                      {t(photo.advice === "blurry" ? "scan.quality.blurry" : "scan.quality.tooMany", { read: titledCount(photo.state), total: photo.state.total })}
+                    </p>
+                  )}
                   {photo.error && <p className="mb-2 break-words text-sm text-red-600">{photo.error}</p>}
                   <ShelfProgress
                     state={photo.state}
@@ -421,7 +439,7 @@ export function BatchScanPage() {
           </div>
 
           <div className="mt-3 grid grid-cols-1 gap-3 lg:mt-0 lg:grid-cols-2">
-            <section className={`rounded-3xl border border-slate-200 bg-white p-3 ${tab === "main" ? "" : "hidden lg:block"}`}>
+            <section ref={mainRef} className={`rounded-3xl border border-slate-200 bg-white p-3 ${tab === "main" ? "" : "hidden lg:block"}`}>
               <h2 className="mb-2 px-2 text-xs font-bold uppercase tracking-widest text-slate-500">
                 To review ({batch.main.length})
               </h2>
@@ -454,6 +472,11 @@ export function BatchScanPage() {
             <p className="text-sm text-red-600" role="alert">
               {saveError}
             </p>
+          )}
+          {autoMain.length > 0 && (
+            <button type="button" onClick={showAuto} className="text-xs font-semibold text-teal-800 underline">
+              {t("scan.shelf.autoNotice", { n: autoMain.length })}
+            </button>
           )}
           <button
             type="button"

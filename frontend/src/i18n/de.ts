@@ -4,6 +4,7 @@ import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
+import * as shelfQuality from "./parts/shelfQuality";
 
 const de: Dictionary = {
   ...collectionsShared.de,
@@ -11,6 +12,7 @@ const de: Dictionary = {
   ...collectionDetail.de,
   ...shelfProgress.de,
   ...shelfAi.de,
+  ...shelfQuality.de,
 
   "app.tagline": "Persönliche Bibliothek",
 
@@ -116,10 +118,16 @@ const de: Dictionary = {
   "scan.shelf.tip": "Ein Regalbrett pro Foto, nah genug, um die Titel selbst zu lesen.",
   "scan.shelf.detected": "Auf dem Buchrücken gelesen",
   "scan.shelf.unmatched": "Auf dem Buchrücken gelesen, aber in keinem Katalog gefunden. Text korrigieren oder Barcode scannen.",
-  "scan.shelf.done": "{added} erkannt, {choose} zur Auswahl, {unmatched} nicht gefunden, {duplicate} bereits im Stapel, {ignored} unlesbar.",
+  "scan.shelf.done": "{added} erkannt, {likely} automatisch gewählt, {choose} zur Auswahl, {unmatched} nicht gefunden, {duplicate} bereits im Stapel, {ignored} unlesbar.",
   "scan.shelf.unread": "Der Titel konnte nicht gelesen werden. Geben Sie ihn ein oder scannen Sie den Barcode.",
   "scan.shelf.choose": "Mehrere Bücher oder Ausgaben passen. Wählen Sie Ihres:",
-  "scan.shelf.change": "Ändern",
+  "scan.shelf.suggestions": "Vorschläge ({n})",
+  "scan.shelf.autoSelected": "Automatisch gewählt",
+  "scan.shelf.guessedVolume": "Nummer aus den Nachbarbüchern abgeleitet",
+  "scan.shelf.ownedEdition": "Andere Ausgabe im Bestand",
+  "scan.shelf.editions": "Andere Ausgaben",
+  "scan.shelf.askVolume": "Welcher Band?",
+  "scan.shelf.autoNotice": "{n} automatisch gewählt: vor dem Speichern prüfen",
   "scan.shelf.chooseAgain": "Nicht das richtige? Wähle ein anderes:",
   "scan.shelf.searchText": "Suchtext",
   "scan.shelf.search": "Suchen",

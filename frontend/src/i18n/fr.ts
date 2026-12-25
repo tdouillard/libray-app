@@ -4,6 +4,7 @@ import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
+import * as shelfQuality from "./parts/shelfQuality";
 
 const fr: Dictionary = {
   ...collectionsShared.fr,
@@ -11,6 +12,7 @@ const fr: Dictionary = {
   ...collectionDetail.fr,
   ...shelfProgress.fr,
   ...shelfAi.fr,
+  ...shelfQuality.fr,
 
   "app.tagline": "Bibliothèque personnelle",
 
@@ -116,10 +118,16 @@ const fr: Dictionary = {
   "scan.shelf.tip": "Une étagère par photo, d’assez près pour lire les titres vous-même.",
   "scan.shelf.detected": "Lu sur la tranche",
   "scan.shelf.unmatched": "Lu sur la tranche mais introuvable dans les catalogues. Corrigez le texte ou scannez le code-barres.",
-  "scan.shelf.done": "{added} identifié(s), {choose} à choisir, {unmatched} introuvable(s), {duplicate} déjà dans le lot, {ignored} illisible(s).",
+  "scan.shelf.done": "{added} identifié(s), {likely} en sélection auto, {choose} à choisir, {unmatched} introuvable(s), {duplicate} déjà dans le lot, {ignored} illisible(s).",
   "scan.shelf.unread": "Le titre n’a pas pu être lu. Saisissez-le ou scannez le code-barres.",
   "scan.shelf.choose": "Plusieurs livres ou éditions correspondent. Choisissez le vôtre :",
-  "scan.shelf.change": "Changer",
+  "scan.shelf.suggestions": "Suggestions ({n})",
+  "scan.shelf.autoSelected": "Sélection auto",
+  "scan.shelf.guessedVolume": "Numéro déduit des livres voisins",
+  "scan.shelf.ownedEdition": "Autre édition possédée",
+  "scan.shelf.editions": "Autres éditions",
+  "scan.shelf.askVolume": "Quel tome ?",
+  "scan.shelf.autoNotice": "{n} en sélection auto : vérifiez-les avant d’enregistrer",
   "scan.shelf.chooseAgain": "Pas le bon ? Choisissez-en un autre :",
   "scan.shelf.searchText": "Texte à chercher",
   "scan.shelf.search": "Chercher",

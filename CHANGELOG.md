@@ -6,6 +6,19 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.42.0 - 2026-12-25
+
+### Minor Changes
+
+- Shelf photos: the best matching book is selected automatically, with an "Auto-selected" badge and its other suggestions behind a button.
+- Shelf photos: the editions of a book are one suggestion, and every volume of a series is listed when its number was not read.
+- Shelf photos: many more books and BD found, by searching title and author together and using the other books of the shelf.
+- Shelf photos: a note when you already own another edition, and advice when a photo is blurry or holds too many books.
+
+### Patch Changes
+
+- Shelf photos: the suggestions of the first search are kept when the longer one finds nothing.
+
 ## 0.41.0 - 2026-12-24
 
 ### Minor Changes

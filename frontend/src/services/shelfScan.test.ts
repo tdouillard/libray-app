@@ -1,11 +1,29 @@
 import type { DetectedResult } from "../hooks/useScanBatch";
 import { scanShelf, type ShelfScanState } from "./shelfScan";
 import type { ShelfReader } from "./shelfScanTypes";
-import type { DetectedSpine, ShelfMatch, ShelfSearcher } from "./shelfSearch";
+import type { Candidate, DetectedSpine, ShelfMatch, ShelfSearcher } from "./shelfSearch";
 
 const sure = (isbn = "SURE"): ShelfMatch => ({ confidence: "sure", candidates: [{ isbn, title: "T", french: true, score: 1 }] });
 const unsure = (isbn = "UNSURE"): ShelfMatch => ({ confidence: "unsure", candidates: [{ isbn, title: "T", french: true, score: 0.6 }] });
 const none: ShelfMatch = { confidence: "none", candidates: [] };
+/** Good enough to be picked by the app, but not sure: "unsure" with a high score. */
+const good = (isbn = "GOOD"): ShelfMatch => ({ confidence: "unsure", candidates: [{ isbn, title: "T", french: true, score: 0.9 }] });
+const likely = (isbn = "LIKELY"): ShelfMatch => ({ confidence: "likely", candidates: [{ isbn, title: "T", french: true, score: 0.9 }] });
+/** A book of the Jeremiah series, from one publisher. */
+const book = (isbn: string, publisher: string, extra: Partial<Candidate> = {}): Candidate => ({
+  isbn,
+  title: "Strike",
+  series: "Jeremiah",
+  publisher,
+  french: true,
+  score: 0.9,
+  ...extra,
+});
+/** The first edition is picked by the app, the other ones are the same book from other publishers. */
+const withEditions = (first: Candidate, editions: Candidate[]): ShelfMatch => ({ confidence: "likely", candidates: [{ ...first, editions }] });
+const sureBy = (publisher: string): ShelfMatch => ({ confidence: "sure", candidates: [book(`${publisher}_SURE`, publisher)] });
+/** A sure answer by Hermann: the author the misread spines are about, so "Hermann" is a known word of the shelf. */
+const authored = (title: string): ShelfMatch => ({ confidence: "sure", candidates: [{ isbn: title, title, author: "Hermann", french: true, score: 1 }] });
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -31,7 +49,7 @@ function fakeSearcher(impl: { quick?: (spine: DetectedSpine) => Promise<ShelfMat
   };
 }
 
-const makeAdd = () => vi.fn((): DetectedResult => "added");
+const makeAdd = (outcome: DetectedResult | "likely" = "added") => vi.fn((): DetectedResult | "likely" => outcome);
 
 function run(read: ShelfReader, searcher: ShelfSearcher | ReturnType<typeof fakeSearcher>, add: ReturnType<typeof makeAdd>, signal = new AbortController().signal) {
   const states: ShelfScanState[] = [];
@@ -300,7 +318,7 @@ describe("scanShelf", () => {
     expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "NEW" })] }));
   });
 
-  it("keeps a spine whose early thorough search failed, and adds it at the end of the reading", async () => {
+  it("keeps the candidates of the quick pass when the thorough search fails, and adds the spine at the end of the reading", async () => {
     const gate = deferred<void>();
     const searcher = fakeSearcher({
       quick: async () => unsure(),
@@ -319,7 +337,226 @@ describe("scanShelf", () => {
     gate.resolve();
     await promise;
     expect(searcher.thorough).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, null);
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "UNSURE" })] }));
+  });
+
+  it("keeps the candidates of the quick pass when the thorough search has none", async () => {
+    const gate = deferred<void>();
+    const searcher = fakeSearcher({ quick: async () => unsure("BEST"), thorough: async () => none });
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      await gate.promise;
+    }, searcher, add);
+
+    await flush();
+    gate.resolve();
+    await promise;
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "BEST" })] }));
+  });
+
+  it("searches a good but unsure answer with the thorough search before it is added", async () => {
+    const gate = deferred<void>();
+    const searcher = fakeSearcher({ quick: async () => good(), thorough: async () => sure("THOROUGH") });
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      await gate.promise;
+    }, searcher, add);
+
+    await flush();
+    expect(searcher.thorough).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ confidence: "sure" }));
+
+    gate.resolve();
+    await promise;
+  });
+
+  it("adds a likely answer at once, and counts it apart from the found books", async () => {
+    const searcher = fakeSearcher({ quick: async () => likely() });
+    const add = makeAdd("likely");
+    const { promise, last } = run((_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      return Promise.resolve();
+    }, searcher, add);
+
+    const state = await promise;
+    expect(searcher.thorough).not.toHaveBeenCalled();
+    expect(state).toMatchObject({ searched: 1, found: 0, likely: 1 });
+    expect(state.items[0].status).toBe("likely");
+    expect(last()).toMatchObject({ likely: 1, found: 0 });
+  });
+
+  it("holds a likely book with editions until the end of the scan, and shows it as searching", async () => {
+    const gate = deferred<void>();
+    const searcher = fakeSearcher({ quick: async () => withEditions(book("GLENAT_1", "Glenat"), [book("DARGAUD_1", "Dargaud")]) });
+    const add = makeAdd();
+    const { promise, last } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Strike", series: "Jeremiah" }]);
+      await gate.promise;
+    }, searcher, add);
+
+    await flush();
+    expect(add).not.toHaveBeenCalled();
+    expect(last().items[0].status).toBe("searching");
+    expect(searcher.thorough).not.toHaveBeenCalled();
+
+    gate.resolve();
+    await promise;
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Strike" }), expect.objectContaining({ confidence: "likely" }));
+  });
+
+  it("gives a likely book the edition of the publisher the shelf uses for its series", async () => {
+    const searcher = fakeSearcher({
+      quick: async (spine) => (spine.title === "Likely" ? withEditions(book("GLENAT_1", "Glenat"), [book("DARGAUD_1", "Dargaud")]) : sureBy("Dargaud")),
+    });
+    const add = makeAdd();
+    const { promise } = run((_, e) => {
+      e.onSpines([{ id: "a" }, { id: "b" }, { id: "c" }]);
+      e.onRead("a", [{ title: "Sure A", series: "Jeremiah" }]);
+      e.onRead("b", [{ title: "Sure B", series: "Jeremiah" }]);
+      e.onRead("c", [{ title: "Likely", series: "Jeremiah" }]);
+      return Promise.resolve();
+    }, searcher, add);
+    await promise;
+    expect(add).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Likely" }),
+      expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "DARGAUD_1", editions: [expect.objectContaining({ isbn: "GLENAT_1" })] })] })
+    );
+  });
+
+  it("picks the volume of a book read without its number from the spines around it, at the end", async () => {
+    const asks: ShelfMatch = {
+      confidence: "unsure",
+      askVolume: true,
+      candidates: [1, 3, 5].map((volume) => book(`V${volume}`, "Glenat", { volume, score: 0.8 })),
+    };
+    const found = (volume: number): ShelfMatch => ({ confidence: "sure", candidates: [book(`V${volume}`, "Glenat", { volume })] });
+    const searcher = fakeSearcher({ quick: async (spine) => (spine.volume === undefined ? asks : found(spine.volume)) });
+    const add = makeAdd();
+    // The reader gives no series: it comes from the books found.
+    const { promise } = run((_, e) => {
+      e.onSpines([{ id: "a" }, { id: "b" }, { id: "c" }]);
+      e.onRead("a", [{ title: "Jeremiah", volume: 2 }]);
+      e.onRead("b", [{ title: "Jeremiah" }]);
+      e.onRead("c", [{ title: "Jeremiah", volume: 4 }]);
+      return Promise.resolve();
+    }, searcher, add);
+    await promise;
+    expect(add).toHaveBeenLastCalledWith(
+      { title: "Jeremiah" },
+      expect.objectContaining({
+        confidence: "likely",
+        guessedVolume: true,
+        candidates: [expect.objectContaining({ isbn: "V3" }), expect.objectContaining({ isbn: "V1" }), expect.objectContaining({ isbn: "V5" })],
+      })
+    );
+  });
+
+  it("completes once the last search is over, and settles the books held for it", async () => {
+    const thorough = deferred<ShelfMatch>();
+    const searcher = fakeSearcher({ quick: async () => unsure("U"), thorough: () => thorough.promise });
+    const add = makeAdd();
+    const { promise } = run((_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      return Promise.resolve();
+    }, searcher, add);
+
+    await flush();
+    expect(add).not.toHaveBeenCalled();
+    thorough.resolve(unsure("LAST"));
+    const state = await promise;
+    expect(state.phase).toBe("done");
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "LAST" })] }));
+  });
+
+  it("settles a held book with a likely edition, and rejects a reader error, once the scan is over", async () => {
+    const searcher = fakeSearcher({ quick: async () => withEditions(book("GLENAT_1", "Glenat"), [book("DARGAUD_1", "Dargaud")]) });
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Strike", series: "Jeremiah" }]);
+      await flush();
+      throw new Error("decoder");
+    }, searcher, add);
+
+    await expect(promise).rejects.toThrow("decoder");
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Strike" }), expect.objectContaining({ confidence: "likely" }));
+  });
+
+  it("settles the held books at once when the scan is stopped, with what is known", async () => {
+    const controller = new AbortController();
+    const searcher = fakeSearcher({ quick: async () => withEditions(book("GLENAT_1", "Glenat"), [book("DARGAUD_1", "Dargaud")]) });
+    const add = makeAdd();
+    const { promise } = run(
+      async (_, e) => {
+        e.onSpines([{ id: "a" }, { id: "b" }]);
+        e.onRead("a", [{ title: "Strike", series: "Jeremiah" }]);
+        await untilStopped(e.signal);
+      },
+      searcher,
+      add,
+      controller.signal
+    );
+
+    await flush();
+    expect(add).not.toHaveBeenCalled();
+    controller.abort();
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Strike" }), expect.objectContaining({ confidence: "likely" }));
+    await expect(promise).resolves.toMatchObject({ phase: "stopped", found: 1 });
+  });
+
+  it("searches a misread spine again with its corrected words: quick first, then thorough", async () => {
+    const searcher = fakeSearcher({
+      quick: async (spine) => (spine.title === "HERMANN" ? unsure("FIXED_QUICK") : spine.title === "NERMANN" ? unsure("MISREAD") : authored(spine.title)),
+      thorough: async () => sure("FIXED"),
+    });
+    const add = makeAdd();
+    const { promise } = run((_, e) => {
+      e.onSpines([{ id: "a" }, { id: "b" }, { id: "c" }]);
+      e.onRead("a", [{ title: "Hermann", author: "Hermann" }]);
+      e.onRead("c", [{ title: "Hermann", author: "Hermann" }]);
+      return flush().then(() => {
+        e.onRead("b", [{ title: "NERMANN", author: "Hermann" }]);
+      });
+    }, searcher, add);
+    await promise;
+    expect(searcher.quick.mock.calls.map(([spine]) => spine.title)).toEqual(["Hermann", "Hermann", "NERMANN", "HERMANN"]);
+    expect(searcher.thorough.mock.calls.map(([spine]) => spine.title)).toEqual(["HERMANN"]);
+    // The book is added as it was read on the spine, the corrected text is only what was searched.
+    expect(add).toHaveBeenLastCalledWith({ title: "NERMANN", author: "Hermann" }, expect.objectContaining({ confidence: "sure" }));
+  });
+
+  it("gives a book a last try with the words known at the end, when they correct its spine", async () => {
+    const gate = deferred<void>();
+    const searcher = fakeSearcher({
+      quick: async (spine) => (spine.title === "HERMANN" ? sure("FIXED") : spine.title === "NERMANN" ? unsure("MISREAD") : authored(spine.title)),
+      thorough: async () => unsure("STILL"),
+    });
+    const add = makeAdd();
+    const { promise } = run(async (_, e) => {
+      e.onSpines([{ id: "a" }, { id: "b" }, { id: "c" }]);
+      e.onRead("b", [{ title: "NERMANN", author: "Hermann" }]);
+      await flush();
+      e.onRead("a", [{ title: "Hermann", author: "Hermann" }]);
+      e.onRead("c", [{ title: "Hermann", author: "Hermann" }]);
+      await gate.promise;
+    }, searcher, add);
+
+    await flush();
+    // Unsure and held: the words known so far did not correct it.
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add).not.toHaveBeenCalledWith({ title: "NERMANN", author: "Hermann" }, expect.anything());
+
+    gate.resolve();
+    await promise;
+    expect(searcher.quick.mock.calls.map(([spine]) => spine.title)).toEqual(["NERMANN", "Hermann", "Hermann", "HERMANN"]);
+    expect(add).toHaveBeenLastCalledWith({ title: "NERMANN", author: "Hermann" }, expect.objectContaining({ confidence: "sure" }));
   });
 
   it("adds a held spine with its best answer when the scan is stopped", async () => {

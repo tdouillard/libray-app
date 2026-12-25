@@ -3,6 +3,7 @@ import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
+import * as shelfQuality from "./parts/shelfQuality";
 /* English dictionary: the source of truth for message keys (fr.ts and de.ts must define every key).
    `{name}` placeholders are filled by t(key, { name }). */
 const en = {
@@ -11,6 +12,7 @@ const en = {
   ...collectionDetail.en,
   ...shelfProgress.en,
   ...shelfAi.en,
+  ...shelfQuality.en,
 
   "app.tagline": "Personal library",
 
@@ -116,10 +118,16 @@ const en = {
   "scan.shelf.tip": "One shelf per photo, close enough to read the titles yourself.",
   "scan.shelf.detected": "Read on the spine",
   "scan.shelf.unmatched": "Read on the spine but not found in any catalogue. Correct the text or scan the barcode.",
-  "scan.shelf.done": "{added} identified, {choose} to choose, {unmatched} not found, {duplicate} already in the batch, {ignored} unreadable.",
+  "scan.shelf.done": "{added} identified, {likely} auto-selected, {choose} to choose, {unmatched} not found, {duplicate} already in the batch, {ignored} unreadable.",
   "scan.shelf.unread": "The title could not be read. Type it, or scan the barcode.",
   "scan.shelf.choose": "Several books or editions fit. Pick yours:",
-  "scan.shelf.change": "Change",
+  "scan.shelf.suggestions": "Suggestions ({n})",
+  "scan.shelf.autoSelected": "Auto-selected",
+  "scan.shelf.guessedVolume": "Number guessed from the neighbouring books",
+  "scan.shelf.ownedEdition": "Other edition owned",
+  "scan.shelf.editions": "Other editions",
+  "scan.shelf.askVolume": "Which volume?",
+  "scan.shelf.autoNotice": "{n} auto-selected: check them before saving",
   "scan.shelf.chooseAgain": "Not the right one? Pick another:",
   "scan.shelf.searchText": "Text to search",
   "scan.shelf.search": "Search",
