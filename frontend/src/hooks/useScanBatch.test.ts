@@ -1,8 +1,11 @@
+import { createElement, StrictMode, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { isSavable, toBooks, useScanBatch } from "./useScanBatch";
 
 const lookupMock = vi.fn();
 vi.mock("../services/bookLookup", () => ({ lookupBookReport: (isbn: string) => lookupMock(isbn) }));
+const logTiming = vi.fn();
+vi.mock("../services/scanTimings", () => ({ logScanTiming: (entry: unknown) => logTiming(entry) }));
 vi.mock("../services/scanLogs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/scanLogs")>()),
   logScanFailure: vi.fn(),
@@ -16,6 +19,104 @@ vi.mock("../services/shelfSearch", async (importOriginal) => ({
 
 const ISBN_A = "9782344059487";
 const ISBN_B = "9780306406157";
+
+describe("useScanBatch: timing of the shelf lookups", () => {
+  const strict = ({ children }: { children: ReactNode }) => createElement(StrictMode, null, children);
+  /** Lets the answers of the lookups come in. */
+  const settle = () => act(async () => {});
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    logTiming.mockReset();
+    lookupMock.mockReset();
+    lookupMock.mockResolvedValue({ result: { title: "Goetz", author: "Fane" }, trace: [] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("logs ONE lookup row for the shelf lookups, once none has been asked for during 3 seconds", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book", { source: "shelf", detected: "ONE" });
+    });
+    await settle();
+    expect(result.current.main[0].status).toBe("found");
+
+    act(() => vi.advanceTimersByTime(2999));
+    expect(logTiming).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(logTiming).toHaveBeenCalledTimes(1);
+    expect(logTiming.mock.calls[0][0]).toMatchObject({
+      kind: "lookup",
+      outcome: "done",
+      engine: null,
+      photos: 0,
+      spines: 0,
+      books: 1,
+      queued_ms: null,
+      prepare_ms: null,
+      read_ms: null,
+      search_ms: null,
+      details: { spans: { lookup: { n: 1, hits: 1 }, "lookup.wait": { n: 1 } } },
+    });
+    expect(logTiming.mock.calls[0][0].total_ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it("waits 3 more seconds when a lookup is asked for within them, and counts both in one row", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book", { source: "shelf" });
+    });
+    await settle();
+    act(() => vi.advanceTimersByTime(2000));
+    act(() => {
+      result.current.add(ISBN_B, "Book", { source: "shelf" });
+    });
+    await settle();
+
+    act(() => vi.advanceTimersByTime(2999));
+    expect(logTiming).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(logTiming).toHaveBeenCalledTimes(1);
+    expect(logTiming.mock.calls[0][0]).toMatchObject({ books: 2, details: { spans: { lookup: { n: 2 } } } });
+  });
+
+  it("logs nothing for barcode scans", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    await settle();
+    act(() => vi.advanceTimersByTime(10000));
+    expect(logTiming).not.toHaveBeenCalled();
+  });
+
+  it("logs what was collected when the page is left, and cancels the wait", async () => {
+    const { result, unmount } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book", { source: "shelf" });
+    });
+    await settle();
+    unmount();
+    expect(logTiming).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(10000));
+    expect(logTiming).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs once under StrictMode, which runs the effects twice", async () => {
+    const { result } = renderHook(() => useScanBatch([]), { wrapper: strict });
+    act(() => {
+      result.current.add(ISBN_A, "Book", { source: "shelf" });
+    });
+    await settle();
+    act(() => vi.advanceTimersByTime(3000));
+    expect(logTiming).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("useScanBatch", () => {
   beforeEach(() => {

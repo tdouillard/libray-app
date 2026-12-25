@@ -78,6 +78,30 @@ create table if not exists library.scan_logs (
 );
 create index if not exists scan_logs_created_idx on library.scan_logs (created_at desc);
 
+-- How long each step of a shelf photo scan takes, so that the slow steps show on live use. Durations, counts and fixed
+-- labels only (details.spans and details.marks): no title, no text read on a spine, no picture, no query, no ISBN.
+create table if not exists library.scan_timings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind text not null check (kind in ('photo', 'lookup')),
+  outcome text not null check (outcome in ('done', 'stopped', 'failed')),
+  engine text check (engine in ('ai', 'models', 'tesseract')),
+  photos integer not null default 0 check (photos >= 0),
+  spines integer not null default 0 check (spines >= 0),
+  books integer not null default 0 check (books >= 0),
+  queued_ms integer check (queued_ms >= 0),
+  prepare_ms integer check (prepare_ms >= 0),
+  read_ms integer check (read_ms >= 0),
+  search_ms integer check (search_ms >= 0),
+  total_ms integer not null check (total_ms >= 0),
+  details jsonb not null default '{}'::jsonb check (pg_column_size(details) < 16384),
+  app_version text not null default '',
+  user_agent text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists scan_timings_created_idx on library.scan_timings (created_at desc);
+comment on table library.scan_timings is 'How long each step of a shelf photo takes. Durations, counts and fixed labels only: never a title, a text read on a spine or a picture.';
+
 -- Shared library: a read-only link anyone can open with an unguessable token (244 random bits).
 -- One link per user. The owner manages it with the functions below; anonymous visitors can only call shared_library().
 create table if not exists library.library_shares (
@@ -90,6 +114,7 @@ alter table library.books enable row level security;
 alter table library.collections enable row level security;
 alter table library.collection_books enable row level security;
 alter table library.scan_logs enable row level security;
+alter table library.scan_timings enable row level security;
 alter table library.library_shares enable row level security;
 
 drop policy if exists "books: owner" on library.books;
@@ -98,6 +123,9 @@ drop policy if exists "collection_books: owner" on library.collection_books;
 drop policy if exists "scan_logs: insert own" on library.scan_logs;
 drop policy if exists "scan_logs: admin read" on library.scan_logs;
 drop policy if exists "scan_logs: admin delete" on library.scan_logs;
+drop policy if exists "scan_timings: insert own" on library.scan_timings;
+drop policy if exists "scan_timings: admin read" on library.scan_timings;
+drop policy if exists "scan_timings: admin delete" on library.scan_timings;
 drop policy if exists "library_shares: owner" on library.library_shares;
 
 create policy "books: owner" on library.books for all to authenticated
@@ -120,6 +148,12 @@ create policy "scan_logs: insert own" on library.scan_logs for insert to authent
 create policy "scan_logs: admin read" on library.scan_logs for select to authenticated
   using (public.has_app('library') and (select library.is_admin()));
 create policy "scan_logs: admin delete" on library.scan_logs for delete to authenticated
+  using (public.has_app('library') and (select library.is_admin()));
+create policy "scan_timings: insert own" on library.scan_timings for insert to authenticated
+  with check (public.has_app('library') and user_id = (select auth.uid()));
+create policy "scan_timings: admin read" on library.scan_timings for select to authenticated
+  using (public.has_app('library') and (select library.is_admin()));
+create policy "scan_timings: admin delete" on library.scan_timings for delete to authenticated
   using (public.has_app('library') and (select library.is_admin()));
 create policy "library_shares: owner" on library.library_shares for all to authenticated
   using (public.has_app('library') and user_id = (select auth.uid()))
@@ -261,9 +295,10 @@ end $$;
 revoke all on schema library from public;
 grant usage on schema library to anon, authenticated;
 
-revoke all on library.books, library.collections, library.collection_books, library.scan_logs, library.library_shares from anon;
+revoke all on library.books, library.collections, library.collection_books, library.scan_logs, library.scan_timings, library.library_shares from anon;
 grant select, insert, update, delete on library.books, library.collections, library.collection_books to authenticated;
 grant select, insert, delete on library.scan_logs to authenticated;
+grant select, insert, delete on library.scan_timings to authenticated;
 grant select, delete on library.library_shares to authenticated;
 
 revoke all on function library.is_admin() from public, anon;

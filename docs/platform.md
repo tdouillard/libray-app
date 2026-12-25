@@ -6,7 +6,7 @@ Libray lives in the same Supabase project as the other apps (see [Hub](https://g
 
 | Where | What |
 | --- | --- |
-| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `library_shares`, `ai_usage`. The client sends `Accept-Profile` / `Content-Profile: library`. |
+| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `library_shares`, `ai_usage`. The client sends `Accept-Profile` / `Content-Profile: library`. |
 | schema `ciam` (not exposed) | apps, groups, user rules, domains: who may use which app |
 | `public` | shared `profiles`, `delete_my_account()`, the `avatars` bucket, `has_app()` / `app_role()` |
 
@@ -76,6 +76,51 @@ The function does not check the caller's token itself. It passes the caller's to
 **Until it is set up** the shared key option says that it is not configured. Shelf photos are read on the device as before.
 
 `supabase/schema.sql` is idempotent; `npm run db:setup` applies it (the `db` workflow does the same on merges to `dev`).
+
+## Scan timings
+
+`library.scan_timings` has one row per shelf photo once it is over (`kind = 'photo'`), and one row per burst of ISBN lookups of shelf entries (`kind = 'lookup'`, `photos` and `spines` are 0). Written by `services/scanTimings.ts` from `services/scanTimer.ts`; the steps are timed in `shelfSearch.ts`, `shelfDeviceReader.ts`, `useShelfQueue.ts` and `useScanBatch.ts`.
+
+- `outcome`: `done`, `stopped` (the user or leaving the page stopped it) or `failed`. A photo stopped before its reading started has no row.
+- `engine`: `ai` (Claude read it), `models` (the device networks) or `tesseract` (the fallback). `null` for lookups.
+- `queued_ms`: waiting for its turn to be read. `prepare_ms`: download, detection and cut of the photo. `read_ms`: reading the spines. `search_ms`: what is still waited for once every spine is read. `total_ms`: from the moment the photo was picked to its end. A stage whose marks are missing is `null`.
+- `photos`, `spines`, `books`: counts of the batch so far, of the spines of the photo, and of the books added (added, likely and to choose).
+- `app_version`, `user_agent` (300 characters), and `details.device` (`cores`, `memory`, `connection`, when the browser gives them).
+- `details.marks`: `download`, `detect`, `firstRead`, `firstAdded` (ms from the start). `details.spans`: each step, with `n` (times), `ms` (total), `max`, and `hits` (how many gave the wanted result: a step settled the match, a catalogue answered, a spine was read to a book). `details.statuses`: the spines per result. `details.hidden`: the page was hidden at some point (phones slow a hidden page down).
+- Spans (`bnf.fetch`, `bnf.parse`, `bnf.wait`, `bnf.cached`, `openLibrary.*`, `pool.wait`, `series`, `rank`, `quick`, `thorough`, `step.titled`, `step.whole`, `step.unnumbered`, `step.titleAuthor`, `step.pairs`, `step.variant`, `step.series`, `step.openLibrary`, `spine.read`, `lookup`, `lookup.wait`) are fixed labels of the code.
+- Never stored: a title, a text read on a spine, a query, a URL, an ISBN, a file name, an error message, a picture. Nor the user's email: the row has the `user_id` only.
+
+Admin queries, over the last 30 days:
+
+```sql
+-- (a) Photos by app version and engine: count, median and 90th percentile of each stage, in ms.
+select app_version, engine,
+  count(*) as photos,
+  percentile_cont(0.5) within group (order by prepare_ms) as prepare_median,
+  percentile_cont(0.9) within group (order by prepare_ms) as prepare_p90,
+  percentile_cont(0.5) within group (order by read_ms) as read_median,
+  percentile_cont(0.9) within group (order by read_ms) as read_p90,
+  percentile_cont(0.5) within group (order by search_ms) as search_median,
+  percentile_cont(0.9) within group (order by search_ms) as search_p90,
+  percentile_cont(0.5) within group (order by total_ms) as total_median,
+  percentile_cont(0.9) within group (order by total_ms) as total_p90
+from library.scan_timings
+where kind = 'photo' and outcome = 'done' and created_at > now() - interval '30 days'
+group by app_version, engine
+order by app_version desc, engine;
+
+-- (b) Each span of the photos: how many times, the average duration (sum ms / sum n), the longest, and the hits.
+select s.key as span,
+  sum((s.value ->> 'n')::int) as times,
+  round(sum((s.value ->> 'ms')::numeric) / nullif(sum((s.value ->> 'n')::int), 0)) as average_ms,
+  max((s.value ->> 'max')::int) as max_ms,
+  sum(coalesce((s.value ->> 'hits')::int, 0)) as hits
+from library.scan_timings t,
+  jsonb_each(t.details -> 'spans') as s(key, value)
+where t.kind = 'photo' and t.created_at > now() - interval '30 days'
+group by s.key
+order by s.key;
+```
 
 ## Deployment
 

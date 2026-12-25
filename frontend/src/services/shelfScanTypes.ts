@@ -26,6 +26,8 @@ export interface ShelfReadEvents {
    * Can be called again for the same spine at the end, with a text corrected thanks to its neighbours.
    */
   onRead: (id: string, books: DetectedSpine[]) => void;
+  /** The device reader starts one of its readers: the networks, or Tesseract (the fallback). */
+  onEngine?: (engine: "models" | "tesseract") => void;
 }
 
 /**

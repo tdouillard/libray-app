@@ -73,6 +73,30 @@ describe("readShelfOnDevice", () => {
     expect(mocks.tesseract).not.toHaveBeenCalled();
   });
 
+  it("says which reader it starts: the models, then Tesseract when they fall back", async () => {
+    mocks.models.mockImplementation(async (_photo: Blob, streamed: ShelfReadEvents) => {
+      streamed.onSpines([{ id: "a" }]);
+      streamed.onRead("a", [{ title: "Asterix le Gaulois" }]);
+    });
+    const reader = { ...events(), onEngine: vi.fn() };
+    await readShelfOnDevice(photo, reader);
+    expect(reader.onEngine.mock.calls).toEqual([["models"]]);
+
+    mocks.models.mockImplementation(async (_photo: Blob, streamed: ShelfReadEvents) => {
+      streamed.onSpines([]);
+    });
+    const fallback = { ...events(), onEngine: vi.fn() };
+    await readShelfOnDevice(photo, fallback);
+    expect(fallback.onEngine.mock.calls).toEqual([["models"], ["tesseract"]]);
+  });
+
+  it("says Tesseract when the models cannot run here", async () => {
+    mocks.supported.mockReturnValue(false);
+    const reader = { ...events(), onEngine: vi.fn() };
+    await readShelfOnDevice(photo, reader);
+    expect(reader.onEngine.mock.calls).toEqual([["tesseract"]]);
+  });
+
   it("passes on the abort without reading again", async () => {
     const controller = new AbortController();
     mocks.models.mockImplementation(async () => {

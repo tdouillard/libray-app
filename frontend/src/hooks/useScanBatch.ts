@@ -4,11 +4,31 @@ import type { ProviderTrace } from "../services/bookLookup";
 import { failureReason, logScanFailure, type ScanFailureReason } from "../services/scanLogs";
 import { normalizeIsbn } from "../services/isbn";
 import { seriesKey } from "../services/seriesKey";
+import { createScanTimer, type ScanTimer } from "../services/scanTimer";
+import { logScanTiming } from "../services/scanTimings";
 import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
 import type { Book, BookKind } from "../types";
 
 const STORAGE_KEY = "libray.scanBatch";
 const MAX_LOOKUPS_IN_FLIGHT = 3;
+/** The lookups of shelf entries are logged as one row once none has been asked for during this long. */
+const LOOKUP_IDLE_MS = 3000;
+
+/** The ISBN lookups of shelf entries, timed from the first one asked for: one row once they are all answered. */
+interface LookupTiming {
+  timer: ScanTimer;
+  /** Lookups answered so far. */
+  count: number;
+  /** When the last one was answered, in ms since the timer was made. */
+  last: number;
+}
+
+/** A lookup waiting for its turn. Only the lookups of shelf entries carry a timing, and the time they were asked for. */
+interface QueuedLookup {
+  id: string;
+  timing?: LookupTiming;
+  since?: number;
+}
 
 /** "choose": a shelf photo entry with several possible books, waiting for the user to pick one. */
 export type ScanStatus = "loading" | "found" | "notFound" | "choose";
@@ -235,9 +255,11 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
 
   const libraryIndex = useMemo(() => indexLibrary(library), [library]);
 
-  const queueRef = useRef<string[]>([]);
+  const queueRef = useRef<QueuedLookup[]>([]);
   const inFlightRef = useRef(0);
   const aliveRef = useRef(true);
+  const lookupsRef = useRef<LookupTiming | null>(null);
+  const lookupIdleRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const commit = useCallback((next: BatchState) => {
     stateRef.current = next;
@@ -253,16 +275,53 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
     [commit]
   );
 
+  /** Logs the shelf lookups collected so far as ONE row, and starts afresh. Nothing when none was collected. */
+  const flushLookups = useCallback(() => {
+    clearTimeout(lookupIdleRef.current);
+    lookupIdleRef.current = undefined;
+    const timing = lookupsRef.current;
+    lookupsRef.current = null;
+    if (!timing || timing.count === 0) return;
+    logScanTiming({
+      kind: "lookup",
+      outcome: "done",
+      engine: null,
+      photos: 0,
+      spines: 0,
+      books: timing.count,
+      queued_ms: null,
+      prepare_ms: null,
+      read_ms: null,
+      search_ms: null,
+      total_ms: timing.last,
+      details: { spans: timing.timer.spans() },
+    });
+  }, []);
+
+  /** Starts the wait after which the lookups are logged. Only while the page is alive. */
+  const armIdle = useCallback(() => {
+    if (!aliveRef.current) return;
+    clearTimeout(lookupIdleRef.current);
+    lookupIdleRef.current = setTimeout(flushLookups, LOOKUP_IDLE_MS);
+  }, [flushLookups]);
+
   const pump = useCallback(() => {
     while (inFlightRef.current < MAX_LOOKUPS_IN_FLIGHT && queueRef.current.length > 0) {
-      const id = queueRef.current.shift()!;
+      const { id, timing, since } = queueRef.current.shift()!;
       const entry = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id);
       if (!entry) continue; // removed while waiting
 
+      if (timing && since !== undefined) timing.timer.add("lookup.wait", timing.timer.now() - since);
+      const started = timing?.timer.now();
       inFlightRef.current += 1;
       lookupBookReport(entry.isbn, { kind: entry.kind })
         .catch(() => null)
         .then((report) => {
+          if (timing && started !== undefined) {
+            timing.timer.add("lookup", timing.timer.now() - started, !!report?.result);
+            timing.count += 1;
+            timing.last = timing.timer.now();
+          }
           // Removed, or the user picked another book meanwhile: this answer is not for it.
           const still = [...stateRef.current.main, ...stateRef.current.rescan].some((b) => b.id === id && b.isbn === entry.isbn);
           if (!still) return;
@@ -299,13 +358,19 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
         .finally(() => {
           inFlightRef.current -= 1;
           pump();
+          if (queueRef.current.length === 0 && inFlightRef.current === 0 && lookupsRef.current) armIdle();
         });
     }
-  }, [patch]);
+  }, [patch, armIdle]);
 
   const enqueue = useCallback(
     (id: string) => {
-      queueRef.current.push(id);
+      // A lookup asked for now cancels the wait: the row is logged once the lookups are idle again.
+      clearTimeout(lookupIdleRef.current);
+      lookupIdleRef.current = undefined;
+      const entry = [...stateRef.current.main, ...stateRef.current.rescan].find((b) => b.id === id);
+      const timing = entry?.source === "shelf" ? (lookupsRef.current ??= { timer: createScanTimer(), count: 0, last: 0 }) : undefined;
+      queueRef.current.push({ id, timing, since: timing?.timer.now() });
       pump();
     },
     [pump]
@@ -315,8 +380,10 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      // Leaving the page: the wait is cancelled, and what was collected is logged.
+      flushLookups();
     };
-  }, []);
+  }, [flushLookups]);
 
   const add = useCallback(
     (rawIsbn: string, kind: BookKind, extra: Partial<ScannedBook> = {}): AddResult => {

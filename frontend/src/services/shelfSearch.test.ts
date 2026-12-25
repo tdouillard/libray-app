@@ -10,6 +10,7 @@ import {
   type CatalogueRecord,
   type DetectedSpine,
 } from "./shelfSearch";
+import { createScanTimer } from "./scanTimer";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -230,6 +231,26 @@ describe("createShelfSearcher", () => {
     await expect(retrying.quick(STRIKE_SPINE)).rejects.toThrow("offline");
     expect((await retrying.quick(STRIKE_SPINE)).confidence).toBe("sure");
     expect(flaky).toHaveBeenCalledTimes(2);
+  });
+
+  it("records the time of its requests, its ranking and its steps when given a timer", async () => {
+    stubCatalogues({ bnf: bnfXml(STRIKE) });
+    const timer = createScanTimer();
+    const searcher = createShelfSearcher(undefined, undefined, timer);
+    expect((await searcher.quick(STRIKE_SPINE)).confidence).toBe("sure");
+    expect((await searcher.thorough(STRIKE_SPINE)).confidence).toBe("sure");
+    const spans = timer.spans();
+    expect(spans["bnf.fetch"]).toMatchObject({ n: 1 });
+    expect(spans["bnf.parse"]).toMatchObject({ n: 1 });
+    expect(spans["bnf.wait"]).toMatchObject({ n: 1 });
+    expect(spans["bnf.cached"]).toMatchObject({ n: 1 });
+    expect(spans["pool.wait"]).toMatchObject({ n: 2 });
+    expect(spans.rank.n).toBeGreaterThan(0);
+
+    stubCatalogues({ bnf: bnfXml() });
+    const quiet = createScanTimer();
+    await createShelfSearcher(undefined, undefined, quiet).thorough({ title: "Alpha Beta" });
+    expect(quiet.spans()["step.whole"]).toEqual({ n: 1, ms: expect.any(Number), max: expect.any(Number), hits: 0 });
   });
 
   it("starts one series request once three texts read the same word", async () => {

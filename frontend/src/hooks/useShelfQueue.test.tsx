@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     readDevice: vi.fn(),
     readAi: vi.fn(),
     isBlurry: vi.fn<(photo: unknown) => Promise<boolean>>(),
+    logTiming: vi.fn(),
   };
 });
 
@@ -30,6 +31,10 @@ vi.mock("../services/shelfAi", async (importOriginal) => ({
 vi.mock("../services/shelfSearch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/shelfSearch")>()),
   createShelfSearcher: mocks.createSearcher,
+}));
+vi.mock("../services/scanTimings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/scanTimings")>()),
+  logScanTiming: mocks.logTiming,
 }));
 
 const none: ShelfMatch = { confidence: "none", candidates: [] };
@@ -267,6 +272,102 @@ describe("useShelfQueue", () => {
 
     await waitFor(() => expect(result.current.photos[0].advice).toBe("tooMany"));
     expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs one timing row per finished photo, with its reader and its counts", async () => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onEngine?.("models");
+      events.onSpines([{ id: "a" }, { id: "b" }]);
+      events.onRead("a", [{ title: "ONE" }]);
+      events.onRead("b", [{ title: "TWO" }]);
+    });
+    mocks.quick.mockResolvedValue(sure);
+    const { result, onIdle } = setup();
+
+    act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
+    await waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1));
+
+    expect(mocks.logTiming).toHaveBeenCalledTimes(1);
+    expect(mocks.logTiming.mock.calls[0][0]).toMatchObject({
+      kind: "photo",
+      outcome: "done",
+      engine: "models",
+      photos: 1,
+      spines: 2,
+      books: 2,
+      details: { statuses: { found: 2 } },
+    });
+    expect(mocks.logTiming.mock.calls[0][0].total_ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it("names Claude as the reader when Claude read the photo", async () => {
+    mocks.readAi.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      events.onRead("a", [{ title: "ONE" }]);
+    });
+    const { result, onIdle } = setup();
+
+    act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: true }));
+    await waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1));
+
+    expect(mocks.logTiming.mock.calls[0][0]).toMatchObject({ engine: "ai" });
+  });
+
+  it("logs a photo stopped during its reading as stopped, and a failed one as failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.readDevice.mockImplementationOnce(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      await never();
+    });
+    const { result } = setup();
+    act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
+    await waitFor(() => expect(mocks.readDevice).toHaveBeenCalledTimes(1));
+    act(() => result.current.stop(result.current.photos[0].id));
+    await waitFor(() => expect(mocks.logTiming).toHaveBeenCalledTimes(1));
+    expect(mocks.logTiming.mock.calls[0][0]).toMatchObject({ outcome: "stopped" });
+
+    mocks.readDevice.mockRejectedValueOnce(new Error("boom"));
+    const failing = setup();
+    act(() => failing.result.current.enqueue([file("two.jpg")], { kind: "Book", useAi: false }));
+    await waitFor(() => expect(failing.onIdle).toHaveBeenCalledTimes(1));
+    expect(mocks.logTiming.mock.calls[1][0]).toMatchObject({ outcome: "failed" });
+  });
+
+  it("logs nothing for a photo stopped while it waits for its turn", async () => {
+    const first = deferred();
+    mocks.readDevice.mockImplementationOnce(() => first.promise);
+    const { result } = setup();
+
+    act(() => result.current.enqueue([file("one.jpg"), file("two.jpg")], { kind: "Book", useAi: false }));
+    await waitFor(() => expect(mocks.readDevice).toHaveBeenCalledTimes(1));
+    act(() => result.current.stop(result.current.photos[1].id));
+    await waitFor(() => expect(result.current.photos[1].over).toBe(true));
+    await act(async () => first.resolve());
+    await waitFor(() => expect(result.current.photos[0].over).toBe(true));
+    await act(async () => {});
+
+    expect(mocks.logTiming).toHaveBeenCalledTimes(1);
+    expect(mocks.logTiming.mock.calls[0][0]).toMatchObject({ outcome: "done" });
+  });
+
+  it("listens to the page visibility while a photo is scanned, notes a hidden page, and then stops listening", async () => {
+    const added = vi.spyOn(document, "addEventListener");
+    const removed = vi.spyOn(document, "removeEventListener");
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    try {
+      const { result, onIdle } = setup();
+      act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
+      await waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1));
+
+      const handler = added.mock.calls.find(([type]) => type === "visibilitychange")?.[1];
+      expect(handler).toBeDefined();
+      expect(removed).toHaveBeenCalledWith("visibilitychange", handler);
+      expect(mocks.logTiming.mock.calls[0][0].details).toMatchObject({ hidden: true });
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+      added.mockRestore();
+      removed.mockRestore();
+    }
   });
 
   it("gives no advice to a photo that was stopped", async () => {

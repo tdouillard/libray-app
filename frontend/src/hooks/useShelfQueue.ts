@@ -6,6 +6,8 @@ import { readShelfOnDevice } from "../services/shelfDeviceReader";
 import { scanShelf, type ShelfItemStatus, type ShelfScanState } from "../services/shelfScan";
 import type { ShelfReader } from "../services/shelfScanTypes";
 import { createCatalogueGates, createShelfSearcher, type CatalogueGates, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
+import { createScanTimer } from "../services/scanTimer";
+import { logScanTiming, photoTiming, timeReader, timeSearcher, type ScanEngine } from "../services/scanTimings";
 import type { BookKind } from "../types";
 import type { DetectedResult } from "./useScanBatch";
 
@@ -177,20 +179,65 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
   const scanJob = async (job: Job) => {
     const { id, controller } = job;
     const { signal } = controller;
-    const searcher = createShelfSearcher(signal, gates);
+    // Timed from the moment the photo is picked, and logged once it is over (see scanTimings.ts).
+    const timer = createScanTimer();
+    const searcher = timeSearcher(createShelfSearcher(signal, gates, timer), timer);
     // Measured alongside the scan, never awaited before it: the advice waits for it at the end.
     const blurry = isBlurry(job.file);
+    // Whether the page was hidden at some point: phones slow a hidden page down.
+    let hidden = document.visibilityState === "hidden";
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") hidden = true;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     const add = (spine: DetectedSpine, match: ShelfMatch | null): DetectedResult => {
       const result = addRef.current(spine, job.kind, match);
       job.counts[result] += 1;
       batch.current.totals[result] += 1;
+      if (result === "added" || result === "likely" || result === "choose") timer.mark("firstAdded", true);
       return result;
     };
     let latest = null as ShelfScanState | null;
-    const scan = (read: ShelfReader) =>
+    let failed = false;
+    // Claude answers with its spines; the device says which of its readers it starts.
+    let engine = null as ScanEngine | null;
+    const reading = (read: ShelfReader, claude: boolean): ShelfReader => (photo, events) =>
+      read(photo, {
+        ...events,
+        onSpines: (list) => {
+          if (claude) engine = "ai";
+          events.onSpines(list);
+        },
+        onEngine: (name) => {
+          engine = name;
+          events.onEngine?.(name);
+        },
+      });
+    /** One row for the photo, once it is over. Nothing for a photo stopped before its reading started. */
+    const logTiming = () => {
+      try {
+        if (timer.at("turn") === undefined) return;
+        const state = latest ?? NO_SPINES;
+        logScanTiming(
+          photoTiming(timer, {
+            outcome: signal.aborted ? "stopped" : failed ? "failed" : "done",
+            engine,
+            photos: batch.current.photos,
+            spines: state.total + state.ignored,
+            books: job.counts.added + job.counts.likely + job.counts.choose,
+            statuses: state,
+            hidden,
+          })
+        );
+      } catch (error) {
+        console.info("scan timing not saved", error);
+      }
+    };
+    const scan = (read: ShelfReader, claude: boolean) =>
       scanShelf({
         photo: job.file,
-        read: takeTurn(job, read),
+        // The reader is timed inside the turn: its timings start when its reading really does.
+        read: takeTurn(job, timeReader(reading(read, claude), timer)),
         searcher,
         add,
         signal,
@@ -202,23 +249,26 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
 
     try {
       try {
-        await scan(job.useAi ? readShelfWithAi : readShelfOnDevice);
+        await scan(job.useAi ? readShelfWithAi : readShelfOnDevice, job.useAi);
       } catch (error) {
         // Claude failed before anything was read: the device reads the photo instead.
         if (!job.useAi || !(error instanceof AiError) || signal.aborted || (latest?.read ?? 0) > 0) throw error;
         update(id, { reader: "device", notice: `${tRef.current(`ai.error.${error.code}`)} ${tRef.current("scan.progress.fallback")}` });
-        await scan(readShelfOnDevice);
+        await scan(readShelfOnDevice, false);
       }
       const found = job.counts.added + job.counts.likely + job.counts.choose + job.counts.unmatched + job.counts.duplicate;
       // Stopped before anything was read: nothing is wrong with the photo.
       if (found === 0 && !signal.aborted) update(id, { notice: tRef.current("scan.shelf.none") });
       if (!signal.aborted && latest) void adviseOn(id, blurry, latest, update);
     } catch (error) {
+      failed = true;
       console.error(error);
       update(id, { error: tRef.current("scan.shelf.failed", { error: error instanceof Error ? error.message : String(error) }) });
     } finally {
+      document.removeEventListener("visibilitychange", onVisibility);
       update(id, { over: true, queued: false, reading: false });
       jobs.current.delete(id);
+      logTiming();
       if (jobs.current.size === 0 && alive.current) idleRef.current({ ...batch.current.totals }, batch.current.photos);
     }
   };

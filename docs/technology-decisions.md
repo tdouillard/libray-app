@@ -52,7 +52,7 @@ This document outlines the major technology choices for the libray-app project a
 - The detector was trained for this app because the good public one (StairsCutter) is AGPL-3.0
 - No WebGPU: every spine has another size, which it handles badly, and its engine is twice as big
 - Fallback when the networks cannot run or find nothing: `shelfReader.ts` (edges between books, then Tesseract.js in both directions)
-- The photo never leaves the device: only the text read on each spine is sent to the catalogues
+- The photo never leaves the device: only the text read on each spine is sent to the catalogues. Durations and counts of each scan (never the text or the picture) are recorded in `scan_timings`
 - Several photos can be queued (`hooks/useShelfQueue.ts`): they are read one at a time, while the catalogue searches of the earlier ones go on
 - Text across a spine is looked for at full resolution: smaller sizes (128, 96, 80 instead of 160) were faster but got more volumes wrong or lost titles on the test shelves
 - The text is matched on the BnF first, then Open Library

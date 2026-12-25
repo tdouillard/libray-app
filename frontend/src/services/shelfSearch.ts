@@ -2,6 +2,7 @@ import { editSimilarity } from "./shelfAnalysis";
 import { abortError, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 import { SURE_SCORE, fromPool, rank } from "./shelfRank";
+import { createScanTimer, type ScanTimer } from "./scanTimer";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
 
 export type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
@@ -130,6 +131,7 @@ interface ThoroughInput {
   complete: boolean;
   /** A settled match names its series: the series joins the requests of the scan, for the other spines. */
   confirmSeries: (series: string) => void;
+  timer: ScanTimer;
 }
 
 /**
@@ -137,8 +139,8 @@ interface ThoroughInput {
  * spelling variants, the whole series, Open Library, then the other titles. A match that is settled ("sure" or
  * "likely") ends the search, and the best match found so far is never lost.
  */
-async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, complete, confirmSeries }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
-  const known = fromPool(spine, pool, complete);
+async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, complete, confirmSeries, timer }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
+  const known = timer.timeSync("rank", () => fromPool(spine, pool, complete));
   if (settled(known)) return known;
 
   let best: ShelfMatch = { confidence: "none", candidates: [] };
@@ -163,50 +165,54 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
     let words = numbered;
 
     const records: CatalogueRecord[] = [...pool];
-    let match = rank(attempt, records);
-    const search = async (run: () => Promise<CatalogueRecord[]>) => {
+    let match = timer.timeSync("rank", () => rank(attempt, records));
+    /** One step: its request and the ranking of what it found. `step` names the step in the timings. */
+    const search = async (step: string, run: () => Promise<CatalogueRecord[]>) => {
       asked += 1;
+      const started = timer.now();
       try {
         records.push(...(await run()));
-        match = rank(attempt, records);
+        match = timer.timeSync("rank", () => rank(attempt, records));
       } catch (error) {
         if (signal?.aborted) throw error;
         failure = error;
       }
-      return settled(match);
+      const hit = settled(match);
+      timer.add(`step.${step}`, timer.now() - started, hit);
+      return hit;
     };
     const convincing = () => topScore(match) >= SURE_SCORE;
 
     const volume = spine.volume === undefined ? [] : [String(spine.volume)];
     // "Dragon Ball 12" also appears in hundreds of notes and summaries: look in the titles first.
     const titled = `bib.title all "${[...words, ...volume].join(" ")}"`;
-    if (volume.length > 0 && (await search(() => bnf(titled, 50)))) return settle(match);
+    if (volume.length > 0 && (await search("titled", () => bnf(titled, 50)))) return settle(match);
     const whole = allWords([...words, ...volume]);
-    if (!convincing() && (await search(() => bnf(whole, 20)))) return settle(match);
+    if (!convincing() && (await search("whole", () => bnf(whole, 20)))) return settle(match);
 
     // The number may not be part of the title ("POINTS P4883", "folio 939"): the next steps are asked without it.
     const bare = searchWords(title, spine, false);
     if (!convincing() && bare.join(" ") !== words.join(" ")) {
       words = bare;
       const unnumbered = allWords([...words, ...volume]);
-      if (words.length > 0 && (await search(() => bnf(unnumbered, 20)))) return settle(match);
+      if (words.length > 0 && (await search("unnumbered", () => bnf(unnumbered, 20)))) return settle(match);
     }
 
     // Two or more words: the author may be one of them, so the title and the author are asked in one request.
     const byTitleAndAuthor = words.length >= 2 ? titleAuthorQuery(words) : undefined;
-    if (byTitleAndAuthor && !convincing() && (await search(() => bnf(byTitleAndAuthor, 50)))) return settle(match);
+    if (byTitleAndAuthor && !convincing() && (await search("titleAuthor", () => bnf(byTitleAndAuthor, 50)))) return settle(match);
 
     if (words.length >= 2 && match.confidence === "none") {
       // Two words leave no pair to spare: either one, but in the title.
       const pairs = words.length >= 3 ? anyPair(words) : words.map((word) => `(bib.title all "${word}")`).join(" or ");
-      if (await search(() => bnf(pairs, 50))) return settle(match);
+      if (await search("pairs", () => bnf(pairs, 50))) return settle(match);
     }
 
     // Nothing convincing yet: the spellings the catalogue may not know, within the extra requests of the spine.
     for (const query of variantQueries(words)) {
       if (convincing() || extra >= EXTRA_REQUESTS) break;
       extra += 1;
-      if (await search(() => bnf(query, 50))) return settle(match);
+      if (await search("variant", () => bnf(query, 50))) return settle(match);
     }
 
     // The series is known but not its number: the whole series is asked once, so that no volume is missing.
@@ -217,14 +223,14 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
       widened = true;
       const surname = keywords(first?.author).at(-1);
       const wholeSeries = `bib.title all "${seriesWords.join(" ")}"` + (surname ? ` and bib.author all "${surname}"` : "");
-      if (await search(() => bnf(wholeSeries, 100))) return settle(match);
+      if (await search("series", () => bnf(wholeSeries, 100))) return settle(match);
     }
 
     if (!convincing() && words.length > 0) {
       // Several good French editions: asking another catalogue would only add noise to the choice.
       const articles = tokensOf(title).filter((t) => ENGLISH_WORDS.has(t));
       const query = [...articles, ...words, spine.hint, ...volume].filter(Boolean).join(" ");
-      if (await search(() => openLibrary(query))) return settle(match);
+      if (await search("openLibrary", () => openLibrary(query))) return settle(match);
     }
     if (topScore(match) > topScore(best)) best = match;
     if (best.candidates.length > 0) break;
@@ -315,7 +321,7 @@ const concerns = (request: SeriesRequest, spine: DetectedSpine) => {
  * One scan's catalogue access. Identical requests are asked once, at most four BnF requests run at once, and
  * words that come up on several spines start a series request while the scan is still going.
  */
-export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates = createCatalogueGates()): ShelfSearcher {
+export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates = createCatalogueGates(), timer: ScanTimer = createScanTimer()): ShelfSearcher {
   const cache = new Map<string, Promise<unknown>>();
   const bnfGate = gates.bnf;
   const openLibraryGate = gates.openLibrary;
@@ -333,10 +339,15 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   const interruptible = <T>(work: Promise<T>): Promise<T> => Promise.race([work, stopped]);
 
   /** One request per URL for this scan. A failed one is dropped, so that it can be asked again. */
-  function once<T>(url: string, run: Gate, load: () => Promise<T>): Promise<T> {
+  function once<T>(catalogue: "bnf" | "openLibrary", url: string, run: Gate, load: () => Promise<T>): Promise<T> {
     const known = cache.get(url);
-    if (known) return known as Promise<T>;
+    if (known) {
+      timer.add(`${catalogue}.cached`, 0);
+      return known as Promise<T>;
+    }
+    const asked = timer.now();
     const pending = run(async () => {
+      timer.add(`${catalogue}.wait`, timer.now() - asked);
       if (signal?.aborted) throw abortError();
       return load();
     });
@@ -353,13 +364,17 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
       `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}` +
       `&recordSchema=unimarcxchange&maximumRecords=${limit}` +
       (start > 1 ? `&startRecord=${start}` : "");
-    return once(url, bnfGate, async () => parseBnfPage(await (await get(url, signal)).text()));
+    return once("bnf", url, bnfGate, async () => {
+      const body = await timer.time("bnf.fetch", async () => (await get(url, signal)).text());
+      return timer.timeSync("bnf.parse", () => parseBnfPage(body));
+    });
   };
 
   const openLibrary = (query: string) => {
     const url = openLibraryUrl(query);
-    return once(url, openLibraryGate, async () => {
-      const { docs = [] } = (await (await get(url, signal)).json()) as { docs?: OpenLibraryDoc[] };
+    return once("openLibrary", url, openLibraryGate, async () => {
+      const body = await timer.time("openLibrary.fetch", async () => (await get(url, signal)).json());
+      const { docs = [] } = body as { docs?: OpenLibraryDoc[] };
       return openLibraryRecords(docs, query);
     });
   };
@@ -382,7 +397,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   const startSeries = (words: string[]) => {
     const cql = allWords(words);
     const request: SeriesRequest = { words, ready: Promise.resolve() };
-    request.ready = loadSeries(cql).then(
+    request.ready = timer.time("series", () => loadSeries(cql)).then(
       (answer) => {
         request.answer = answer;
       },
@@ -403,7 +418,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   /** The series answers that concern a spine, as far as they are in after QUICK_WAIT_MS, and whether they are all of the series. */
   async function poolOf(spine: DetectedSpine) {
     const relevant = series.filter((request) => concerns(request, spine));
-    const waited = await within(Promise.all(relevant.map((request) => request.ready)), QUICK_WAIT_MS);
+    const waited = await timer.time("pool.wait", () => within(Promise.all(relevant.map((request) => request.ready)), QUICK_WAIT_MS));
     const pool = relevant.flatMap((request) => request.answer?.records ?? []);
     const complete = waited !== undefined && relevant.length > 0 && relevant.every((request) => request.answer?.complete === true);
     return { pool, complete, waited: waited !== undefined };
@@ -411,15 +426,15 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
 
   async function quickSearch(spine: DetectedSpine): Promise<ShelfMatch> {
     const { pool, complete, waited } = await poolOf(spine);
-    if (!waited) return fromPool(spine, pool, false);
+    if (!waited) return timer.timeSync("rank", () => fromPool(spine, pool, false));
     // A complete pool holds every edition of the series, so a settled match there needs no other request.
     if (complete) {
-      const alone = rank(spine, pool);
+      const alone = timer.timeSync("rank", () => rank(spine, pool));
       if (settled(alone)) return alone;
     }
 
     const words = searchWords(spine.title, spine);
-    if (words.length === 0) return fromPool(spine, pool, complete);
+    if (words.length === 0) return timer.timeSync("rank", () => fromPool(spine, pool, complete));
     // The same queries as the first steps of thoroughSearch, so thorough() reuses this answer.
     const hasVolume = spine.volume !== undefined;
     const cql = hasVolume ? `bib.title all "${[...words, String(spine.volume)].join(" ")}"` : allWords(words);
@@ -427,23 +442,23 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
     let answer: BnfPage;
     try {
       const reply = await within(bnfPage(cql, hasVolume ? 50 : 20), QUICK_WAIT_MS);
-      if (!reply) return fromPool(spine, pool, complete);
+      if (!reply) return timer.timeSync("rank", () => fromPool(spine, pool, complete));
       answer = reply.value;
     } catch (error) {
       if (signal?.aborted) throw error;
       // A failed catalogue only matters when nothing else is known.
-      const known = fromPool(spine, pool, complete);
+      const known = timer.timeSync("rank", () => fromPool(spine, pool, complete));
       if (known.candidates.length > 0) return known;
       throw error;
     }
-    if (answer.records.length === 0) return fromPool(spine, pool, complete);
-    return rank(spine, [...pool, ...answer.records]);
+    if (answer.records.length === 0) return timer.timeSync("rank", () => fromPool(spine, pool, complete));
+    return timer.timeSync("rank", () => rank(spine, [...pool, ...answer.records]));
   }
 
   async function thoroughFor(spine: DetectedSpine): Promise<ShelfMatch> {
     const { pool, complete } = await poolOf(spine);
     const bnf: Search = (cql, limit) => bnfPage(cql, limit).then((page) => page.records);
-    return thoroughSearch(spine, { bnf, openLibrary, pool, complete, confirmSeries }, signal);
+    return thoroughSearch(spine, { bnf, openLibrary, pool, complete, confirmSeries, timer }, signal);
   }
 
   return {

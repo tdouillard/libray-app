@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.42.1 - 2026-12-25
+
+### Patch Changes
+
+- Shelf photos: the time each step takes is recorded (durations and counts only, never a title or a picture), to make scans faster.
+
 ## 0.42.0 - 2026-12-25
 
 ### Minor Changes
