@@ -9,6 +9,8 @@
  * order; the author is only needed when other books have the same title.
  * Catalogue answers are kept in <folder>/cache: a second run asks nothing and gives the same result.
  * APP=<frontend folder> replays another checkout of the app.
+ * LATENCY=<ms> makes each catalogue request take that long and READ=<ms> each spine (20 by default), to compare the
+ * time of two versions: the BnF takes about 5000 ms, a phone about 1000 ms per spine. SPANS=1 prints the time per step.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -25,6 +27,9 @@ const { JSDOM } = createRequire(path.join(app, "package.json"))("jsdom");
 const dom = new JSDOM("", { url: "http://localhost" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, DOMParser: dom.window.DOMParser, localStorage: dom.window.localStorage });
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const latency = Number(process.env.LATENCY ?? 0);
+const readTime = Number(process.env.READ ?? 20);
 const realFetch = globalThis.fetch;
 let requests = 0;
 let missed = 0;
@@ -39,11 +44,13 @@ globalThis.fetch = (async (input: string) => {
     if (!response.ok) return response;
     writeFileSync(file, await response.text());
   }
+  if (latency > 0) await wait(latency);
   return new Response(readFileSync(file, "utf8"));
 }) as typeof fetch;
 
 const { scanShelf } = await import(path.join(app, "src/services/shelfScan.ts"));
-const { createShelfSearcher } = await import(path.join(app, "src/services/shelfSearch.ts"));
+const { createShelfSearcher, createCatalogueGates } = await import(path.join(app, "src/services/shelfSearch.ts"));
+const { createScanTimer } = await import(path.join(app, "src/services/scanTimer.ts"));
 
 const plain = (text: string) =>
   text.replace(/œ/gi, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\bsept\b/g, "7").replace(/\btome\b/g, "").replace(/[^a-z0-9]+/g, "");
@@ -70,16 +77,19 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()
   const results: { spine: { title: string }; match: any }[] = [];
   const before = requests;
   const controller = new AbortController();
+  const timer = createScanTimer();
+  let readDone = 0;
   await scanShelf({
     photo: new Blob(),
     read: async (_: Blob, events: any) => {
       events.onSpines(spines.map((_, i) => ({ id: String(i) })));
       for (const [i, spine] of spines.entries()) {
         events.onRead(String(i), [{ ...spine, reliable: true, image: String(i) }]);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await wait(readTime);
       }
+      readDone = timer.now();
     },
-    searcher: createShelfSearcher(controller.signal),
+    searcher: createShelfSearcher(controller.signal, createCatalogueGates(), timer),
     add: (spine: { title: string }, match: any) => {
       results.push({ spine, match });
       const confidence = match?.confidence ?? "none";
@@ -89,6 +99,8 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()
     onChange: () => undefined,
   });
 
+  const [seconds, after] = [timer.now() / 1000, (timer.now() - readDone) / 1000];
+  if (process.env.SPANS) console.table(timer.spans());
   const count = { right: 0, wrong: 0, "choose, right first": 0, "choose, right listed": 0, "choose, not listed": 0, "not found": 0 };
   results.sort((a, b) => Number((a.spine as any).image) - Number((b.spine as any).image));
   for (const { spine, match } of results) {
@@ -111,7 +123,7 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()
       console.log(`${verdict.padEnd(20)} ${(match?.confidence ?? "none").padEnd(6)} ${match?.askVolume ? "[volume?] " : ""}${match?.guessedVolume ? "[guessed] " : ""}${JSON.stringify(spine.title)} ${(spine as any).volume ?? ""} -> ${list.slice(0, selected ? 1 : 3).map(name).join(" | ")}`);
     }
   }
-  console.log(file, `${truth.length} books on the photo, ${results.length} read,`, `${requests - before} requests;`, JSON.stringify(count));
+  console.log(file, `${truth.length} books on the photo, ${results.length} read,`, `${requests - before} requests, ${seconds.toFixed(1)} s (${after.toFixed(1)} s after the reading);`, JSON.stringify(count));
   for (const [key, value] of Object.entries(count)) total[key] = (total[key] ?? 0) + value;
 }
 console.log("TOTAL", JSON.stringify(total), `${requests} requests, ${missed} not cached`);
