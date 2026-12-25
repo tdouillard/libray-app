@@ -87,7 +87,7 @@ The function does not check the caller's token itself. It passes the caller's to
 - `photos`, `spines`, `books`: counts of the batch so far, of the spines of the photo, and of the books added (added, likely and to choose).
 - `app_version`, `user_agent` (300 characters), and `details.device` (`cores`, `memory`, `connection`, when the browser gives them).
 - `details.marks`: `download`, `detect`, `firstRead`, `firstAdded` (ms from the start). `details.spans`: each step, with `n` (times), `ms` (total), `max`, and `hits` (how many gave the wanted result: a step settled the match, a catalogue answered, a spine was read to a book). `details.statuses`: the spines per result. `details.hidden`: the page was hidden at some point (phones slow a hidden page down).
-- Spans (`bnf.fetch`, `bnf.parse`, `bnf.wait`, `bnf.cached`, `openLibrary.*`, `pool.wait`, `series`, `rank`, `quick`, `thorough`, `step.titled`, `step.whole`, `step.unnumbered`, `step.titleAuthor`, `step.pairs`, `step.variant`, `step.series`, `step.openLibrary`, `spine.read`, `lookup`, `lookup.wait`) are fixed labels of the code.
+- Spans (`bnf.fetch`, `bnf.parse`, `bnf.wait`, `bnf.cached` (asked twice in one scan), `bnf.kept` (looked up in the catalogue cache, `hits`: found there), `openLibrary.*`, `pool.wait`, `series`, `rank`, `quick`, `thorough`, `step.titled`, `step.whole`, `step.unnumbered`, `step.titleAuthor`, `step.pairs`, `step.variant`, `step.series`, `step.openLibrary`, `spine.read`, `lookup`, `lookup.wait`) are fixed labels of the code.
 - Never stored: a title, a text read on a spine, a query, a URL, an ISBN, a file name, an error message, a picture. Nor the user's email: the row has the `user_id` only.
 
 Admin queries, over the last 30 days:

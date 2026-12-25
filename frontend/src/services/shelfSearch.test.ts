@@ -14,7 +14,12 @@ import {
 } from "./shelfSearch";
 import { createScanTimer } from "./scanTimer";
 
+const kept = vi.hoisted(() => ({ cachedPage: vi.fn(async (): Promise<string | null> => null), keepPage: vi.fn() }));
+vi.mock("./catalogueCache", () => kept);
+
 afterEach(() => {
+  kept.cachedPage.mockReset().mockResolvedValue(null);
+  kept.keepPage.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -176,7 +181,7 @@ describe("findCandidates", () => {
     // The fielded question comes right after the whole text; the pairs are asked later, with the spellings, and
     // Open Library is asked together with the fielded question, so its request may come in between.
     const asked = fetchMock.mock.calls.map(([url]) => decodeURIComponent(url));
-    expect(asked[1]).toContain('(bib.title all "bagdad khadro" and bib.author all "sirenes")');
+    expect(asked.filter((url) => url.includes("bnf.fr"))[1]).toContain('(bib.title all "bagdad khadro" and bib.author all "sirenes")');
     expect(asked.some((url) => url.includes('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")'))).toBe(true);
   });
 
@@ -720,5 +725,32 @@ describe("looksLikeTitle", () => {
   it("tells words from OCR noise", () => {
     expect(looksLikeTitle("QUI EST RENARD BLEU")).toBe(true);
     expect(looksLikeTitle("ew a wean")).toBe(false);
+  });
+});
+
+describe("the shared catalogue cache", () => {
+  const answer = bnfXml(STRIKE);
+  const spine = { title: "Jeremiah Strike", volume: 13 };
+
+  it("uses a kept answer without asking the BnF", async () => {
+    const fetchMock = stubCatalogues({ bnf: answer });
+    kept.cachedPage.mockResolvedValue(answer);
+    const match = await createShelfSearcher().quick(spine);
+    expect(match.candidates[0]).toMatchObject({ title: "Strike", volume: 13 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(kept.keepPage).not.toHaveBeenCalled();
+  });
+
+  it("asks the BnF when nothing is kept, and has the answer kept for next time", async () => {
+    const fetchMock = stubCatalogues({ bnf: answer });
+    await createShelfSearcher().quick(spine);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(kept.keepPage).toHaveBeenCalledWith(expect.stringContaining("jeremiah"), 50);
+  });
+
+  it("does not have a failed answer kept", async () => {
+    stubCatalogues({ bnf: new Error("down") });
+    await expect(createShelfSearcher().quick(spine)).rejects.toThrow();
+    expect(kept.keepPage).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import { editSimilarity } from "./shelfAnalysis";
+import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
@@ -428,8 +429,15 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
       (start > 1 ? `&startRecord=${start}` : "");
     const timeout = limit >= LONG_REQUEST ? LONG_TIMEOUT_MS : TIMEOUT_MS;
     return once("bnf", url, bnfGate, priority, async () => {
-      const body = await timer.time("bnf.fetch", async () => (await get(url, signal, timeout)).text());
-      return timer.timeSync("bnf.parse", () => parseBnfPage(body));
+      // The shared database may hold the answer already. It keeps first pages only.
+      const asked = timer.now();
+      const kept = start === 1 ? await cachedPage(cql, limit, signal) : null;
+      if (start === 1) timer.add("bnf.kept", timer.now() - asked, kept !== null);
+      if (signal?.aborted) throw abortError();
+      const body = kept ?? (await timer.time("bnf.fetch", async () => (await get(url, signal, timeout)).text()));
+      const page = timer.timeSync("bnf.parse", () => parseBnfPage(body));
+      if (start === 1 && kept === null) keepPage(cql, limit);
+      return page;
     });
   };
 

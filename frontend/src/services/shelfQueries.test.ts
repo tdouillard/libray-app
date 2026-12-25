@@ -103,7 +103,7 @@ describe("title and author together", () => {
     const servais: Fields = [["010", { a: "9782800167145" }], ["101", { a: "fre" }], ["200", { a: "Les chemins de Compostelle" }], ["700", { a: "Servais" }]];
     const fetchMock = stubByQuery((query) => (query.includes('bib.author all "servais"') ? bnfXml(servais) : bnfXml()));
     const match = await findCandidates({ title: "CHEMINS COMPOSTELLE SERVAIS" });
-    expect(asked(fetchMock)[1]).toContain('(bib.title all "compostelle chemins" and bib.author all "servais")');
+    expect(asked(fetchMock).filter((url) => url.includes("bnf.fr"))[1]).toContain('(bib.title all "compostelle chemins" and bib.author all "servais")');
     expect(match).toMatchObject({ confidence: "sure", candidates: [{ title: "Les chemins de Compostelle", author: "Servais" }] });
     // Open Library is asked at the same time as the title and the author (one more request): only the BnF's are counted.
     expect(asked(fetchMock).filter((query) => query.includes("bnf.fr"))).toHaveLength(2);
