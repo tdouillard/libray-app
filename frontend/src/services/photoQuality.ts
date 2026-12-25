@@ -109,19 +109,17 @@ export async function isBlurry(photo: Blob): Promise<boolean> {
   }
 }
 
-/** Books on one photo above which the spines are not read well, and below which a spine is too thin to read. */
+/** From this many books on one photo, the spines are often too small to be read well. */
 const MANY_SPINES = 45;
-const THIN_SPINE = 16;
 
 /**
  * What to tell the user about a photo, or nothing. Nothing when most spines were read: a warning on a good scan is
  * noise. Blur comes first when both apply: holding still is the fix that helps every book on the photo.
  */
-export function adviceFor(facts: { blurry: boolean; spines: number; titled: number; medianThickness?: number }): "blurry" | "tooMany" | undefined {
-  const { blurry, spines, titled, medianThickness } = facts;
+export function adviceFor(facts: { blurry: boolean; spines: number; titled: number }): "blurry" | "tooMany" | undefined {
+  const { blurry, spines, titled } = facts;
   // Half of the spines or more read (or no spine at all): nothing to say.
   if (titled * 2 >= spines) return undefined;
   if (blurry) return "blurry";
-  const tooMany = spines >= MANY_SPINES || (medianThickness !== undefined && medianThickness < THIN_SPINE);
-  return tooMany ? "tooMany" : undefined;
+  return spines >= MANY_SPINES ? "tooMany" : undefined;
 }

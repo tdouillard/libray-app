@@ -95,7 +95,7 @@ describe("isBlurry", () => {
 describe("adviceFor", () => {
   it("says nothing when most spines are read, whatever the photo", () => {
     expect(adviceFor({ blurry: true, spines: 40, titled: 20 })).toBeUndefined();
-    expect(adviceFor({ blurry: false, spines: 120, titled: 60, medianThickness: 8 })).toBeUndefined();
+    expect(adviceFor({ blurry: false, spines: 120, titled: 60 })).toBeUndefined();
     expect(adviceFor({ blurry: true, spines: 0, titled: 0 })).toBeUndefined();
   });
 
@@ -113,12 +113,7 @@ describe("adviceFor", () => {
     expect(adviceFor({ blurry: false, spines: 44, titled: 20 })).toBeUndefined();
   });
 
-  it("says there are too many books when the spines are too thin to read", () => {
-    expect(adviceFor({ blurry: false, spines: 20, titled: 4, medianThickness: 12 })).toBe("tooMany");
-    expect(adviceFor({ blurry: false, spines: 20, titled: 4, medianThickness: 20 })).toBeUndefined();
-  });
-
   it("gives the blur first when both apply", () => {
-    expect(adviceFor({ blurry: true, spines: 120, titled: 20, medianThickness: 10 })).toBe("blurry");
+    expect(adviceFor({ blurry: true, spines: 120, titled: 20 })).toBe("blurry");
   });
 });

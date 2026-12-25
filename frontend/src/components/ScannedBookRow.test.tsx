@@ -142,6 +142,11 @@ describe("ScannedBookRow (shelf photo)", () => {
     expect(onChoose).toHaveBeenCalledWith("1", "9782800115950");
   });
 
+  it("shows the number of a volume that is only named after its series", () => {
+    setup({ ...entry, status: "found", isbn: "9782253087663", title: "Vernon Subutex", series: "Vernon Subutex", volume: "1", candidates: undefined });
+    expect(screen.getByText("Vernon Subutex 1")).toBeInTheDocument();
+  });
+
   it("says the book was picked by the app, and that its number was guessed", () => {
     setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, autoSelected: true, guessedVolume: true });
     expect(screen.getByText("Auto-selected")).toBeInTheDocument();

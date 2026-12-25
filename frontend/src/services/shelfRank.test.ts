@@ -139,9 +139,48 @@ describe("3. sure, likely or unsure", () => {
     expect(rank({ title: "Grasser" }, [record({ title: "Grasser", author: "Someone" })]).confidence).toBe("unsure");
   });
 
-  it("is never likely for two authors read without any word of the title, even alone", () => {
+  it("is likely for two authors read without any word of the title, only when it is their only book", () => {
     const tananarive = record({ title: "Tananarive", authors: ["Sylvain Vallée", "Mark Eacersall"], author: "Sylvain Vallée" });
-    expect(rank({ title: "VALLEE EACERSALL" }, [tananarive]).confidence).toBe("unsure");
+    expect(rank({ title: "VALLEE EACERSALL" }, [tananarive]).confidence).toBe("likely");
+    const second = { ...tananarive, isbn: "9782800118543", title: "Katanga" };
+    expect(rank({ title: "VALLEE EACERSALL" }, [tananarive, second]).confidence).toBe("unsure");
+  });
+
+  it("never takes the first part of a book marked 2/2", () => {
+    const part = (volume: number, title: string) => record({ isbn: `978280011594${volume}`, title, series: "Rue de la Grande Truanderie", volume, author: "Jean-David Morvan" });
+    const spine = { title: "Rue de la Grande Truanderie - Une enfance au Familistère - 2/2 Morvan" };
+    const first = part(1, "Une enfance au Familistère");
+    expect(rank(spine, [first]).confidence).toBe("unsure");
+    expect(rank(spine, [first, part(2, "Rue de la grande truanderie")]).candidates[0].volume).toBe(2);
+  });
+
+  it("takes the volume that is read over the record that only names its series", () => {
+    const series = record({ isbn: "9782800118543", title: "Les aventures de Tintin" });
+    const album = record({ title: "Tintin et les Picaros", series: "Les aventures de Tintin", volume: 23, author: "Hergé" });
+    const match = rank({ title: "NERRE LES AVENTURES DE TINTIN TINTIN ET LES PICAROS" }, [series, album]);
+    expect(match).toMatchObject({ confidence: "likely", candidates: [{ title: "Tintin et les Picaros" }, { title: "Les aventures de Tintin" }] });
+  });
+
+  it("is not likely when the spine names someone else and the title alone speaks for the book", () => {
+    const guide = record({ title: "Chemins de Compostelle", author: "Patrick Huchet" });
+    expect(rank({ title: "Compostelle ERVAIS LES CHEMINS DE" }, [guide]).confidence).toBe("unsure");
+  });
+
+  it("does not take a word of the title for the publisher", () => {
+    const other = record({ title: "Atlas", author: "Glen Baxter", publisher: "le Dernier terrain vague" });
+    expect(rank({ title: "LE DERNIER ATLAS" }, [other]).confidence).toBe("unsure");
+  });
+
+  it("groups two editions of a numbered book when one record leaves the series out", () => {
+    const named = record({ isbn: "9782253087663", title: "Vernon Subutex", series: "Vernon Subutex", volume: 1, author: "Virginie Despentes" });
+    const bare = record({ isbn: "9782367620992", title: "Vernon Subutex", volume: 1, author: "Virginie Despentes" });
+    expect(rank({ title: "VERNON SUBUTEX DESPENTES", volume: 1 }, [named, bare]).candidates).toHaveLength(1);
+  });
+
+  it("represents a novel and its comic by the one whose main author is read", () => {
+    const comic = record({ isbn: "9782369814740", title: "Mon traître", author: "Pierre Alary", authors: ["Pierre Alary", "Sorj Chalandon"], year: 2018 });
+    const novel = record({ isbn: "9782253126393", title: "Mon traître", author: "Sorj Chalandon", authors: ["Sorj Chalandon"], year: 2009 });
+    expect(rank({ title: "MON TRAITRE SORJ CHALANDON" }, [comic, novel]).candidates[0].isbn).toBe(novel.isbn);
   });
 
   it("is never likely for a collected edition, unless the spine says so", () => {

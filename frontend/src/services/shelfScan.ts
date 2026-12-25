@@ -1,5 +1,5 @@
 import type { DetectedResult } from "../hooks/useScanBatch";
-import { knownWords, pickVolume, preferShelfEdition, repairSpine, seriesPublishers, volumeFromNeighbours, type NumberedSpine } from "./shelfContext";
+import { knownWords, pickVolume, preferKnownBook, preferShelfEdition, repairSpine, seriesPublishers, volumeFromNeighbours, type NumberedSpine } from "./shelfContext";
 import type { ShelfReadStage, ShelfReader } from "./shelfScanTypes";
 import { spineLabel, type DetectedSpine, type ShelfMatch, type ShelfSearcher } from "./shelfSearch";
 
@@ -43,14 +43,11 @@ export interface ShelfScanState {
   ignored: number;
 }
 
-/** What the batch says of a book: "likely" when the app selected the candidate itself. */
-type AddOutcome = DetectedResult | "likely";
-
 export interface ScanShelfOptions {
   photo: Blob;
   read: ShelfReader;
   searcher: ShelfSearcher;
-  add: (spine: DetectedSpine, match: ShelfMatch | null) => AddOutcome;
+  add: (spine: DetectedSpine, match: ShelfMatch | null) => DetectedResult;
   signal: AbortSignal;
   onChange: (state: ShelfScanState) => void;
 }
@@ -73,7 +70,7 @@ const waitsForShelf = (match: ShelfMatch | null | undefined) => {
   return match.confidence === "likely" && !!first?.series && (first.editions?.length ?? 0) > 0;
 };
 
-const OUTCOME: Record<Exclude<AddOutcome, "ignored">, ShelfItemStatus> = {
+const OUTCOME: Record<Exclude<DetectedResult, "ignored">, ShelfItemStatus> = {
   added: "found",
   likely: "likely",
   duplicate: "duplicate",
@@ -164,8 +161,24 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     });
     const emit = () => onChange(snapshot());
 
-    /** The answers given to the batch so far: the words the shelf knows, and its publishers, come from them. */
-    const answered = () => entries.flatMap((e) => (e.done && e.final ? [e.final] : []));
+    /**
+     * The good answers so far: the words the shelf knows, and its publishers, come from them. The books held for their
+     * edition count too: the book itself is known.
+     */
+    const answered = () =>
+      entries.flatMap((e) => {
+        const answer = e.done ? e.final : e.best;
+        return answer && conclusive(answer) ? [answer] : [];
+      });
+
+    /** The series and number of each spine, from the book found for it: the reader does not tell a series from a title. */
+    const numbering = (): NumberedSpine[] =>
+      entries.map((e) => {
+        const answer = e.done ? e.final : e.best;
+        const book = answer?.candidates[0];
+        if (!answer || !book || !(conclusive(answer) || answer.askVolume)) return {};
+        return { series: book.series ?? book.title, volume: answer.askVolume ? undefined : book.volume };
+      });
 
     /** Adds the book to the batch with the answer it is given (null: none). The entry leaves the list when ignored. */
     const settle = (entry: Entry, match: ShelfMatch | null) => {
@@ -189,9 +202,10 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     const shelfAnswer = (entry: Entry, publishers: Map<string, string>): ShelfMatch | null => {
       let match = entry.best ?? null;
       if (match?.askVolume) {
-        const numbers: NumberedSpine[] = entries.map((e) => ({ series: e.spine?.series, volume: e.spine?.volume }));
-        const volume = volumeFromNeighbours(numbers, entries.indexOf(entry));
+        const volume = volumeFromNeighbours(numbering(), entries.indexOf(entry));
         if (volume !== undefined) match = pickVolume(match, volume);
+      } else if (match) {
+        match = preferKnownBook(match, knownWords(answered()));
       }
       return match && match.confidence === "likely" ? preferShelfEdition(match, publishers) : match;
     };

@@ -1,6 +1,6 @@
 {
   "name": "libray-app",
-  "version": "0.41.0",
+  "version": "0.42.0",
   "description": "Keep track of book and BD collection",
   "private": true,
   "workspaces": [

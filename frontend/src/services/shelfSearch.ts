@@ -2,7 +2,7 @@ import { editSimilarity } from "./shelfAnalysis";
 import { abortError, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 import { SURE_SCORE, fromPool, rank } from "./shelfRank";
-import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, readText, sameWord, tokensOf, volumesRead } from "./shelfText";
+import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
 
 export type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 export { parseBnfRecords } from "./shelfCatalogue";
@@ -64,14 +64,16 @@ type Search = (cql: string, limit: number) => Promise<CatalogueRecord[]>;
 
 const byLength = (a: string, b: string) => b.length - a.length;
 
+/** Up to this many words, each one is tried as the author. */
+const SHORT_TEXT = 6;
 /**
  * The title and the author asked together. The spine does not say which words are the author, so one request holds
- * every split, joined with "or": the author is the first or the last word (or two), the title the longest four
- * other words, or only the longest two, since OCR cuts or mangles some words of a name.
+ * every split, joined with "or": the author is the first or the last word (or two), or any one word of a short text,
+ * the title the longest four other words, or only the longest two, since OCR cuts or mangles some words of a name.
  */
 function titleAuthorQuery(words: string[]): string | undefined {
   const clauses = new Set<string>();
-  for (const author of [words.slice(0, 1), words.slice(0, 2), words.slice(-1), words.slice(-2)]) {
+  for (const author of [words.slice(0, 1), words.slice(0, 2), words.slice(-1), words.slice(-2), ...(words.length <= SHORT_TEXT ? words.map((word) => [word]) : [])]) {
     const rest = words.filter((word) => !author.includes(word));
     if (author.length === 0 || rest.length === 0) continue;
     const longest = [...rest].sort(byLength);
@@ -211,7 +213,7 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
     const first = match.candidates[0];
     const sameSeries = match.candidates.length >= 2 && match.candidates.slice(0, 2).every((candidate) => candidate.series === first?.series);
     const seriesWords = tokensOf(first?.series).filter((t) => !STOPWORDS.has(t));
-    if (!widened && seriesWords.length > 0 && (match.askVolume || (volumesRead(spine).length === 0 && sameSeries))) {
+    if (!widened && seriesWords.length > 0 && (match.askVolume || ((volumesRead(spine).length === 0 || partRead(spine) !== undefined) && sameSeries) || (partRead(spine) !== undefined && first?.volume !== partRead(spine)))) {
       widened = true;
       const surname = keywords(first?.author).at(-1);
       const wholeSeries = `bib.title all "${seriesWords.join(" ")}"` + (surname ? ` and bib.author all "${surname}"` : "");
@@ -464,8 +466,8 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
         }
       }
     },
-    quick: (spine) => interruptible(quickSearch(spine)),
-    thorough: (spine) => interruptible(thoroughFor(spine)),
+    quick: (spine) => interruptible(quickSearch(withPlausibleVolume(spine))),
+    thorough: (spine) => interruptible(thoroughFor(withPlausibleVolume(spine))),
   };
 }
 

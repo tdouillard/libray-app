@@ -81,8 +81,8 @@ interface Neighbour {
 
 /**
  * Volume of a spine whose series is known and number is not, from the numbered spines of the same series around it.
- * Between two of them, the spines of the gap take the numbers in between. At the edge of a run, two consecutive
- * numbers are needed to show the direction. Undefined when the numbers contradict each other or are already on the shelf.
+ * Between two of them, the spines of the gap take the numbers in between. Nothing is guessed at the end of a run: a
+ * shelf may have a hole there, and the user is asked. Undefined when the numbers contradict each other or are already on the shelf.
  */
 export function volumeFromNeighbours(entries: NumberedSpine[], index: number): number | undefined {
   const target = entries[index];
@@ -97,45 +97,29 @@ export function volumeFromNeighbours(entries: NumberedSpine[], index: number): n
   const taken = entries.filter(numbered).map((entry) => entry.volume!);
 
   // The nearest numbered spines on one side; one unrelated or unknown spine in a row may be skipped.
-  const nearest = (step: 1 | -1, count: number): Neighbour[] => {
-    const found: Neighbour[] = [];
-    let skipped = 0;
-    for (let i = index + step; i >= 0 && i < entries.length && found.length < count; i += step) {
+  const nearest = (step: 1 | -1): Neighbour | undefined => {
+    for (let i = index + step, skipped = 0; i >= 0 && i < entries.length; i += step) {
       const entry = entries[i];
-      if (numbered(entry)) {
-        found.push({ index: i, volume: entry.volume! });
-        skipped = 0;
-      } else {
-        skipped += 1;
-        if (skipped > 1) break;
-      }
+      if (numbered(entry)) return { index: i, volume: entry.volume! };
+      skipped += 1;
+      if (skipped > 1) return undefined;
     }
-    return found;
+    return undefined;
   };
 
-  const left = nearest(-1, 2);
-  const right = nearest(1, 2);
+  const before = nearest(-1);
+  const after = nearest(1);
   let volume: number | undefined;
 
-  if (left.length > 0 && right.length > 0) {
-    const [before] = left;
-    const [after] = right;
-    if (before.volume >= after.volume) return undefined;
+  if (before && after) {
+    // A shelf can also be read from the last volume to the first.
+    const step = Math.sign(after.volume - before.volume);
+    if (step === 0) return undefined;
     // The gap between the two numbers must hold exactly the missing volumes, or the numbers do not fit.
     const gap = entries.slice(before.index + 1, after.index);
-    if (gap.filter(unknown).length !== after.volume - before.volume - 1) return undefined;
+    if (gap.filter(unknown).length !== Math.abs(after.volume - before.volume) - 1) return undefined;
     const rank = entries.slice(before.index + 1, index).filter(unknown).length + 1;
-    volume = before.volume + rank;
-  } else if (left.length === 2) {
-    // Photo order: further, near, target. Two numbers one apart give the direction of the run.
-    const [near, further] = left;
-    if (Math.abs(near.volume - further.volume) !== 1) return undefined;
-    volume = near.volume + (near.volume - further.volume);
-  } else if (right.length === 2) {
-    // Photo order: target, near, further.
-    const [near, further] = right;
-    if (Math.abs(further.volume - near.volume) !== 1) return undefined;
-    volume = near.volume - (further.volume - near.volume);
+    volume = before.volume + step * rank;
   }
 
   if (volume === undefined || volume < 1 || taken.includes(volume)) return undefined;
@@ -181,6 +165,23 @@ export function preferShelfEdition(match: ShelfMatch, publishers: Map<string, st
   delete former.editions;
   const chosen: Candidate = { ...edition, editions: [former, ...first.editions.filter((other) => other !== edition)] };
   return { ...match, candidates: [chosen, ...others] };
+}
+
+/** A book of the shelf's own series or author may be this much behind the first candidate and still be preferred. */
+const SHELF_LEAD = 0.2;
+const SHELF_SCORE = 0.7;
+
+/**
+ * Several books fit as well: the only one whose author or series is already known on this shelf is selected, as a likely
+ * answer ("Le crabe aux pinces d'or" by Hergé, beside twenty Tintin). Unchanged when none or several are known.
+ */
+export function preferKnownBook(match: ShelfMatch, known: string[]): ShelfMatch {
+  if (match.confidence !== "unsure" || match.askVolume || match.candidates.length < 2) return match;
+  const isKnown = (book: Candidate) => surnames(book).some((word) => known.includes(word));
+  const [chosen, other] = match.candidates.filter(isKnown);
+  if (!chosen || other || chosen.collected || chosen.needsCheck || chosen.score < SHELF_SCORE) return match;
+  if (match.candidates[0].score - chosen.score > SHELF_LEAD) return match;
+  return { ...match, confidence: "likely", candidates: [chosen, ...match.candidates.filter((book) => book !== chosen)] };
 }
 
 const byVolume = (a: Candidate, b: Candidate) => (a.volume ?? Number.MAX_SAFE_INTEGER) - (b.volume ?? Number.MAX_SAFE_INTEGER);

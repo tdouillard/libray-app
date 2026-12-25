@@ -434,16 +434,16 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     expect((await findCandidates({ title: "HOKAHEY!×" })).candidates[0]).toMatchObject({ title: "Hoka hey !" });
   });
 
-  it("proposes the books of two authors read when the title is not, and never as sure", async () => {
+  it("proposes the only book of two authors read when the title is not, and never as sure", async () => {
     const both: Fields = [["010", { a: "9782800115948" }], ["101", { a: "fre" }], ["200", { a: "Leave them alone" }], ["700", { a: "Seiter", b: "Roger" }], ["701", { a: "Regnault", b: "Vincent" }]];
     const one: Fields = [["010", { a: "9782010094279" }], ["101", { a: "fre" }], ["200", { a: "Autre histoire" }], ["700", { a: "Seiter", b: "Roger" }]];
     stubCatalogues({ bnf: bnfXml(both, one) });
     const match = await findCandidates({ title: "SEITER REGNAULT" });
     expect(match.candidates.map((c) => c.title)).toEqual(["Leave them alone"]);
-    expect(match.confidence).toBe("unsure");
+    expect(match.confidence).toBe("likely");
 
     stubCatalogues({ bnf: bnfXml(TANANARIVE) });
-    expect(await findCandidates({ title: "VALLEE EACERSALL" })).toMatchObject({ confidence: "unsure", candidates: [{ title: "Tananarive" }] });
+    expect(await findCandidates({ title: "VALLEE EACERSALL" })).toMatchObject({ confidence: "likely", candidates: [{ title: "Tananarive" }] });
   });
 
   it("reads a word cut short by the OCR ('JER' for Jeremiah) as a prefix, in a query with the other words", async () => {

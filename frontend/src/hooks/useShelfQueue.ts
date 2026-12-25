@@ -72,7 +72,7 @@ const NO_SPINES: ShelfScanState = {
 const emptyTotals = (): ShelfTotals => ({ added: 0, likely: 0, duplicate: 0, choose: 0, unmatched: 0, ignored: 0 });
 
 /** The spines whose text is a real title: their book is found, to choose, or already in the batch. */
-const TITLED: ShelfItemStatus[] = ["found", "choose", "duplicate"];
+const TITLED: ShelfItemStatus[] = ["found", "likely", "choose", "duplicate"];
 
 /** How many spines of a photo have a real title (the others: not found, unclear, or not read). */
 export const titledCount = (state: ShelfScanState) => state.items.filter((item) => TITLED.includes(item.status)).length;
@@ -209,7 +209,7 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
         update(id, { reader: "device", notice: `${tRef.current(`ai.error.${error.code}`)} ${tRef.current("scan.progress.fallback")}` });
         await scan(readShelfOnDevice);
       }
-      const found = job.counts.added + job.counts.choose + job.counts.unmatched + job.counts.duplicate;
+      const found = job.counts.added + job.counts.likely + job.counts.choose + job.counts.unmatched + job.counts.duplicate;
       // Stopped before anything was read: nothing is wrong with the photo.
       if (found === 0 && !signal.aborted) update(id, { notice: tRef.current("scan.shelf.none") });
       if (!signal.aborted && latest) void adviseOn(id, blurry, latest, update);

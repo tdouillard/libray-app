@@ -56,7 +56,11 @@ This document outlines the major technology choices for the libray-app project a
 - Several photos can be queued (`hooks/useShelfQueue.ts`): they are read one at a time, while the catalogue searches of the earlier ones go on
 - Text across a spine is looked for at full resolution: smaller sizes (128, 96, 80 instead of 160) were faster but got more volumes wrong or lost titles on the test shelves
 - The text is matched on the BnF first, then Open Library
-- When several books or editions fit, the user picks one: ties are never decided by the app
+- The best book is selected by the app when it clearly beats the next different book, and marked "Auto-selected"; it can be saved without a tap. Otherwise the user picks (`shelfRank.ts`)
+- The editions of a book are one suggestion. The edition is chosen by the publisher on the spine, then by the one the shelf uses for the series: the ISBN can be another edition when the spine shows no publisher
+- A missing volume number is only guessed between two known neighbours (2, ?, 4), never at the end of a run (`shelfContext.ts`)
+- Sudoc is not searched by title: its search service does not accept calls from a browser
+- `ml/replay_match.ts` measures the matching on saved readings: run it before and after a change
 - A spine that cannot be read keeps its photo, so the user can type the title
 
 **Book metadata lookup** (`frontend/src/services/bookLookup.ts`, all CORS-enabled, queried in parallel and merged)

@@ -1,5 +1,5 @@
 import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, coverage, isSeriesWord, keywords, readText, readWords, sameWord, spineLabel, tokensOf, volumesRead } from "./shelfText";
+import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, coverage, isSeriesWord, keywords, partRead, readText, readWords, sameWord, spineLabel, tokensOf, volumesRead } from "./shelfText";
 
 /** Which catalogue record is the book on the spine. Pure logic: no request is made here. */
 
@@ -61,8 +61,11 @@ export function authorsRead(record: CatalogueRecord, read: string[], loose: bool
 
 /** One author of the record is read by the surname: "Servais" is read from "ERVAIS" when loose. */
 export function authorRead(spine: DetectedSpine, record: CatalogueRecord, loose: boolean): boolean {
-  const read = tokensOf(readText(spine));
-  return surnames(record).some((surname) => coverage([surname], read, loose) === 1);
+  // Without the stopwords: "les" would read as a cut "Bourlès".
+  const read = readWords(spine);
+  // "Les aventures de Ronald Tintin" by Ronald Tintin: a name that is in the title does not count twice.
+  const named = new Set([...keywords(record.title), ...keywords(record.series)]);
+  return surnames(record).some((surname) => !named.has(surname) && coverage([surname], read, loose) === 1);
 }
 
 /** How well the name of the record is read (its title, or its series when the volume has its own title), from 0 to 1. */
@@ -79,23 +82,25 @@ export function nameFit(spine: DetectedSpine, record: CatalogueRecord, loose: bo
   if (hasOwnTitle(record)) {
     // The album title alone identifies the book, whatever number was (mis)read.
     const seriesFit = coverage(keywords(record.series), read, loose);
-    name = Math.max(titleFit, seriesFit * (volumeMatches ? 0.95 : withoutVolume), titleFit >= 0.5 ? (titleFit + seriesFit) / 2 : 0);
+    name = Math.max(titleFit, seriesFit * (volumeMatches ? (titleFit > 0 ? 0.95 : 0.8) : withoutVolume), titleFit >= 0.5 ? (titleFit + seriesFit) / 2 : 0);
   } else if (record.volume !== undefined && !volumeMatches) {
     name *= withoutVolume;
   }
   // Two authors read and no word of the title: their books are proposed, as a question.
-  if (titleFit === 0 && authorsRead(record, read, loose)) name = Math.max(name, AUTHORS_ONLY);
+  if (titleFit === 0 && authorsRead(record, readWords(spine), loose)) name = Math.max(name, AUTHORS_ONLY);
   return name;
 }
 
 /** The publisher of the record is one of the words read on the spine, or the publisher named on it. */
 export const publisherOnSpine = (spine: DetectedSpine, record: CatalogueRecord) => {
   const printed = [...tokensOf(readText(spine)), ...tokensOf(spine.publisher)];
-  return keywords(record.publisher).some((word) => word.length >= 4 && printed.some((other) => sameWord(word, other)));
+  const read = keywords(record.publisher).filter((word) => word.length >= 4 && printed.some((other) => sameWord(word, other)));
+  // A known name is enough; of another one most must be read: "dernier" is not the publisher "le Dernier terrain vague".
+  return read.some((word) => PUBLISHERS.has(word)) || (read.length > 0 && coverage(keywords(record.publisher), printed) >= 0.5);
 };
 
-/** Book clubs and large print editions: they come after the other editions, unless their publisher is on the spine. */
-const BOOK_CLUB = /france loisirs|grand livre du mois|a vue d oeil/;
+/** Book clubs, large print and audio books: they come after the other editions, unless their publisher is on the spine. */
+const BOOK_CLUB = /france loisirs|grand livre du mois|a vue d oeil|audiolib|livre audio|noyelles|feryane|voir de pres|succes du livre/;
 export const isBookClub = (record: CatalogueRecord) => BOOK_CLUB.test(tokensOf(`${record.publisher ?? ""} ${record.extra ?? ""}`).join(" "));
 
 /** A book in another language: not French, or a series with English words ("The adventures of Tintin"). */
@@ -116,7 +121,7 @@ const spineWritesAbroad = (spine: DetectedSpine, everything: string[]) =>
 const contradictsAuthors = (spine: DetectedSpine, record: CatalogueRecord, everything: string[]) => {
   if (surnames(record).length === 0 || authorRead(spine, record, true)) return false;
   const words = readWords(spine);
-  return words.length >= 2 && words.some((word) => isSeriesWord(word) && !everything.some((other) => sameWord(word, other, true)));
+  return words.length >= 2 && words.some((word) => isSeriesWord(word) && !everything.some((other) => sameWord(word, other)));
 };
 
 /** Many long words on the spine that the record does not explain, and one common word only: another book. */
@@ -140,7 +145,10 @@ export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): numb
   if (publisherOnSpine(spine, record)) score += 0.1;
   if (authorRead(spine, record, true)) score += AUTHOR_BONUS;
   if (onSpine.length > 0 && !onSpine.some((token) => everything.includes(token))) score -= 0.1;
-  if (contradictsAuthors(spine, record, everything)) score -= 0.05;
+  // It goes behind the others, never out of the list: a misread word looks like a name too.
+  if (contradictsAuthors(spine, record, everything)) score = Math.min(score, Math.max(MIN_SCORE, score - 0.15));
+  // "2/2" is on the spine: the first part is another book.
+  if (partRead(spine) !== undefined && record.volume !== undefined && !volumeMatches) score -= 0.3;
   if (record.french) score += 0.05;
   // Collected editions share series, author and album titles with the single volumes.
   const collected = /int[ée]grale|coffret|[œoe]+uvres compl[èe]tes/i;
@@ -175,6 +183,9 @@ const publisherWords = (record: CatalogueRecord) => keywords(record.publisher).f
 const samePublisher = (a: CatalogueRecord, b: CatalogueRecord) =>
   publisherWords(a).some((word) => publisherWords(b).some((other) => sameWord(word, other)));
 
+/** Numbers this far apart are not the parts of one album: the publisher renumbered it ("Tintin et les Picaros", 4 and 23). */
+const PARTS_APART = 2;
+
 /** Compatible authors: one surname in common, or one of the two records has no author. */
 const sharesAuthor = (a: CatalogueRecord, b: CatalogueRecord) => {
   const first = surnames(a);
@@ -190,7 +201,12 @@ export function isSameBook(a: CatalogueRecord, b: CatalogueRecord): boolean {
   // A box set or an integrale is never one volume of the series.
   if (Boolean(a.collected) !== Boolean(b.collected)) return false;
   if (titleKey(a) !== titleKey(b) || !sharesAuthor(a, b)) return false;
-  if (seriesKey(a) !== undefined && seriesKey(b) !== undefined && seriesKey(a) !== seriesKey(b)) return false;
+  if (seriesKey(a) !== undefined && seriesKey(b) !== undefined && seriesKey(a) !== seriesKey(b)) {
+    // The same album in "Les aventures de Tintin" and in "Les archives Tintin": its own title and its author tell.
+    return hasOwnTitle(a) && hasOwnTitle(b) && surnames(a).length > 0 && surnames(b).length > 0;
+  }
+  // The same title and number: one catalogue record may leave the series out.
+  if (a.volume !== undefined && a.volume === b.volume) return true;
   // One record names a series or a number that the other does not: only an album with its own title speaks for both.
   if ((a.series === undefined) !== (b.series === undefined) || (a.volume === undefined) !== (b.volume === undefined)) {
     return hasOwnTitle(a) || hasOwnTitle(b);
@@ -198,20 +214,26 @@ export function isSameBook(a: CatalogueRecord, b: CatalogueRecord): boolean {
   // Two numbers for one album: a renumbered reissue, unless the same publisher prints the volumes of a multi-part album.
   if (a.volume !== undefined && b.volume !== undefined && a.volume !== b.volume) {
     const renumbered = hasOwnTitle(a) && hasOwnTitle(b) && seriesKey(a) !== undefined && seriesKey(a) === seriesKey(b);
-    return renumbered && !samePublisher(a, b);
+    return renumbered && (!samePublisher(a, b) || Math.abs(a.volume - b.volume) > PARTS_APART);
   }
   return true;
 }
 
+/** The main author is read: the novel by Sorj Chalandon comes before the comic Pierre Alary made of it. */
+const mainAuthorRead = (spine: DetectedSpine, record: CatalogueRecord) =>
+  record.author !== undefined && authorRead(spine, { ...record, authors: [record.author] }, true);
+
 /**
- * Which record of a book represents it: the publisher printed on the spine, then a volume number that was read, a
- * book club last, French, not to check, the newest. Stable: records that tie keep the order of the list.
+ * Which record of a book represents it: the publisher printed on the spine, its main author, a book club last, a
+ * volume number that was read, French, not to check, the usual series of the album, the newest. Stable: records that tie keep the order of the list.
  */
-export function editionOrder(spine: DetectedSpine): (a: CatalogueRecord, b: CatalogueRecord) => number {
+export function editionOrder(spine: DetectedSpine, group: CatalogueRecord[] = []): (a: CatalogueRecord, b: CatalogueRecord) => number {
   const volumes = volumesRead(spine);
+  const inSeries = new Map<string | undefined, number>();
+  for (const record of group) inSeries.set(seriesKey(record), (inSeries.get(seriesKey(record)) ?? 0) + 1);
   const keys = (record: CatalogueRecord): number[] => {
     const onSpine = publisherOnSpine(spine, record);
-    return [onSpine, !(isBookClub(record) && !onSpine), record.volume !== undefined && volumes.includes(record.volume), record.french, !record.needsCheck, record.year ?? 0].map(Number);
+    return [onSpine, mainAuthorRead(spine, record), !(isBookClub(record) && !onSpine), record.volume !== undefined && volumes.includes(record.volume), record.french, !record.needsCheck, inSeries.get(seriesKey(record)) ?? 0, record.year ?? 0].map(Number);
   };
   return (a, b) => {
     const x = keys(a);
@@ -241,10 +263,9 @@ export function groupEditions(spine: DetectedSpine, records: Candidate[]): Candi
       books.push(group);
     }
   }
-  const order = editionOrder(spine);
   return books.map((group) => {
     // The score of a book is that of its best record: the first one, as the list is sorted by score.
-    const [best, ...others] = [...group].sort(order);
+    const [best, ...others] = [...group].sort(editionOrder(spine, group));
     const candidate: Candidate = { ...best, score: group[0].score };
     if (others.length > 0) candidate.editions = others;
     return candidate;
@@ -267,9 +288,51 @@ const volumeKnown = (spine: DetectedSpine, record: CatalogueRecord) => record.vo
 function evidence(spine: DetectedSpine, record: CatalogueRecord): boolean {
   const read = tokensOf(readText(spine));
   if (authorRead(spine, record, true) || publisherOnSpine(spine, record) || volumeRead(spine, record)) return true;
-  if (record.series !== undefined && coverage(keywords(record.series), read, true) >= 0.5) return true;
+  if (seriesRead(spine, record)) return true;
   const words = ownWords(record).filter((word) => word.length >= 4);
   return words.length >= 2 && words.every((word) => read.some((other) => sameWord(word, other))) && explained(spine, record) >= MIN_EXPLAINED;
+}
+
+/** Read letter by letter, the first book fits clearly better than the second ("Les ignorants" and "Los ignorants"). */
+const STRICT_LEAD = 0.1;
+/** A title of one long word, all there is on the spine ("TINTINOLATRIE"): few books share it. */
+const RARE_WORD = 9;
+
+/**
+ * A record that only has the name of the series ("Les aventures de Tintin") beside a volume of that series whose own
+ * title is read ("Tintin et les Picaros"): the volume is the book.
+ */
+function isGeneric(spine: DetectedSpine, record: Candidate, volume: Candidate): boolean {
+  if (!hasOwnTitle(volume) || coverage(ownWords(volume), tokensOf(readText(spine))) < LIKELY_FIT || ownWords(volume).length === 0) return false;
+  const series = new Set(keywords(volume.series));
+  return !volumeRead(spine, record) && keywords(record.title).every((word) => series.has(word));
+}
+
+/** The records that only name a series go behind its volume that is read. */
+function genericLast(spine: DetectedSpine, groups: Candidate[]): Candidate[] {
+  return groups
+    .map((record) => {
+      const volume = groups.find((other) => other !== record && isGeneric(spine, record, other));
+      return volume ? { ...record, score: Math.min(record.score, volume.score - SURE_MARGIN) } : record;
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+/** The second book is no real rival: read letter by letter, its name fits clearly less than the first one's. */
+function outmatched(spine: DetectedSpine, first: Candidate, second: Candidate): boolean {
+  const fit = nameFit(spine, first, false);
+  return fit >= SURE_SCORE && fit >= nameFit(spine, second, false) + STRICT_LEAD;
+}
+
+/** The only book found, although its title is not all read: its author and part of the title, both authors, or one rare word. */
+function aloneEnough(spine: DetectedSpine, only: Candidate): boolean {
+  const read = readWords(spine);
+  if (contradictsAuthors(spine, only, everythingIn(only))) return false;
+  if (authorsRead(only, read, true)) return true;
+  // The main author: a translator called "Van Belle" says nothing about "La belle mort".
+  if (mainAuthorRead(spine, only) && nameFit(spine, only, true) >= 0.5) return true;
+  const words = keywords(only.title);
+  return words.length === 1 && words[0].length >= RARE_WORD && read.some((other) => sameWord(words[0], other)) && explained(spine, only) >= 0.9;
 }
 
 /** Words of a box set or an integrale, read on the spine: the only way for a collected record to be likely. */
@@ -281,6 +344,13 @@ const editionTold = (spine: DetectedSpine, first: Candidate) =>
   publisherOnSpine(spine, first) ||
   (volumeRead(spine, first) && first.editions.some((edition) => edition.volume !== first.volume));
 
+/** "2/2" is read and the book is another part. */
+const otherPart = (spine: DetectedSpine, record: CatalogueRecord) => partRead(spine) !== undefined && record.volume !== undefined && !volumeRead(spine, record);
+
+/** The series of the record is read on the spine. */
+const seriesRead = (spine: DetectedSpine, record: CatalogueRecord) =>
+  record.series !== undefined && coverage(keywords(record.series), tokensOf(readText(spine)), true) >= 0.5;
+
 /** Sure, likely or unsure for the first book, against the next different book. */
 function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined): ShelfMatch["confidence"] {
   const enoughText = tokensOf(spineLabel(spine)).filter((t) => !STOPWORDS.has(t)).length >= 2;
@@ -290,19 +360,20 @@ function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate 
   // A translation of the English title on the spine is never the book on the shelf: the user has to pick.
   const translation = translatedFrom(spine, first, everythingIn(first));
   const sure =
-    enoughText && volumeKnown(spine, first) && strictName && isConfirmed(spine, first) && explained(spine, first) >= MIN_EXPLAINED && !first.needsCheck && !translation && first.score >= SURE_SCORE && lead >= SURE_MARGIN && editionTold(spine, first);
+    enoughText && volumeKnown(spine, first) && strictName && isConfirmed(spine, first) && explained(spine, first) >= MIN_EXPLAINED && !first.needsCheck && !translation && !otherPart(spine, first) && first.score >= SURE_SCORE && lead >= SURE_MARGIN && editionTold(spine, first);
   if (sure) return "sure";
 
   // The other books must not be as good: the first one is clearly the one, or it alone has its author or publisher read.
   const onlyFirstKnown =
     (authorRead(spine, first, true) && !(second && authorRead(spine, second, true))) || (publisherOnSpine(spine, first) && !(second && publisherOnSpine(spine, second)));
-  const clear = lead >= LIKELY_MARGIN || onlyFirstKnown;
+  const clear = lead >= LIKELY_MARGIN || onlyFirstKnown || (second !== undefined && outmatched(spine, first, second));
+  // Someone else is named on the spine, and nothing but the title speaks for this book.
+  const doubtful = contradictsAuthors(spine, first, everythingIn(first)) && !publisherOnSpine(spine, first) && !seriesRead(spine, first);
   const collected = !first.collected || tokensOf(readText(spine)).some((token) => COLLECTION_WORDS.includes(token));
+  const possible = volumeKnown(spine, first) && !first.needsCheck && !translation && collected && !doubtful && !otherPart(spine, first);
+  if (possible && !second && aloneEnough(spine, first)) return "likely";
   const likely =
-    volumeKnown(spine, first) &&
-    !first.needsCheck &&
-    !translation &&
-    collected &&
+    possible &&
     nameFit(spine, first, true) >= LIKELY_FIT &&
     first.score >= LIKELY_SCORE &&
     evidence(spine, first) &&
@@ -315,13 +386,18 @@ function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate 
  * and no own title is. Other books are left out: the list is the series, sorted by volume, collected ones last.
  */
 function volumesToAsk(spine: DetectedSpine, best: Candidate, scored: Candidate[]): Candidate[] | undefined {
-  if (best.volume === undefined) return undefined;
+  // The series itself, or a box set of it, is also a sign: "Le grand jeu" with its volumes in the answer.
+  if (best.volume === undefined && hasOwnTitle(best)) return undefined;
   const series = seriesOf(best);
   const words = tokensOf(readText(spine));
   const volumes = scored.filter((record) => record.volume !== undefined && seriesOf(record) === series && sharesAuthor(best, record));
   if (new Set(volumes.map((record) => record.volume)).size < 2) return undefined;
   if (volumes.some((record) => volumeRead(spine, record) || ownWordRead(spine, record))) return undefined;
   if (coverage(keywords(best.series ?? best.title), words, true) < 0.5) return undefined;
+  // Other words are left on the spine ("PANIQUE À MONACO"): a title the catalogue did not give, not a missing number.
+  const everything = volumes.flatMap(everythingIn);
+  const unexplained = readWords(spine).filter((word) => isSeriesWord(word) && !everything.some((other) => sameWord(word, other, true)));
+  if (unexplained.length >= 2 && !authorRead(spine, best, true)) return undefined;
   return groupEditions(spine, volumes)
     .sort((a, b) => Number(Boolean(a.collected)) - Number(Boolean(b.collected)) || (a.volume ?? 0) - (b.volume ?? 0))
     .slice(0, VOLUME_CAP);
@@ -335,7 +411,7 @@ export function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMat
     if (!known || candidate.score > known.score) byIsbn.set(record.isbn, candidate);
   }
   const scored = [...byIsbn.values()];
-  const groups = groupEditions(spine, scored.filter((candidate) => candidate.score >= MIN_SCORE));
+  const groups = genericLast(spine, groupEditions(spine, scored.filter((candidate) => candidate.score >= MIN_SCORE)));
   const [first, second] = groups;
   if (!first) return { confidence: "none", candidates: [] };
   const volumes = volumesToAsk(spine, first, scored);

@@ -71,8 +71,14 @@ describe("numbers that belong to the title", () => {
 
   it("leaves out the number that is the volume of the spine", async () => {
     const fetchMock = stubByQuery(() => bnfXml());
-    await findCandidates({ title: "Sydney 714", volume: 714 });
-    expect(asked(fetchMock)[0]).toContain('bib.title all "sydney 714"');
+    await findCandidates({ title: "Sydney 114", volume: 114 });
+    expect(asked(fetchMock)[0]).toContain('bib.title all "sydney 114"');
+  });
+
+  it("takes a number too big for a volume as a word of the title", async () => {
+    const fetchMock = stubByQuery(() => bnfXml());
+    await findCandidates({ title: "VOL POUR SYDNEY", volume: 714 });
+    expect(asked(fetchMock)[0]).toContain('(bib.anywhere all "pour sydney 714")');
   });
 
   it("asks the words without the number when the number finds nothing ('VOL 714 POUR SYDNEY')", async () => {

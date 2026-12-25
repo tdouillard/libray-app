@@ -73,14 +73,14 @@ describe("volumeFromNeighbours", () => {
     expect(volumeFromNeighbours(shelf, 2)).toBe(4);
   });
 
-  it("follows a run from its edge when two consecutive numbers show the direction", () => {
-    expect(volumeFromNeighbours([s(3), s(4), s()], 2)).toBe(5);
-    expect(volumeFromNeighbours([s(), s(2), s(3)], 0)).toBe(1);
+  it("guesses nothing at the end of a run: the shelf may have a hole there", () => {
+    expect(volumeFromNeighbours([s(3), s(4), s()], 2)).toBeUndefined();
+    expect(volumeFromNeighbours([s(), s(3), s(4)], 0)).toBeUndefined();
   });
 
   it("follows a descending run too", () => {
-    expect(volumeFromNeighbours([s(5), s(4), s()], 2)).toBe(3);
-    expect(volumeFromNeighbours([s(), s(4), s(3)], 0)).toBe(5);
+    expect(volumeFromNeighbours([s(5), s(), s(3)], 1)).toBe(4);
+    expect(volumeFromNeighbours([s(5), s(), s(), s(2)], 2)).toBe(3);
   });
 
   it("does not guess from a single neighbour at the edge of a run", () => {

@@ -435,18 +435,20 @@ describe("scanShelf", () => {
       askVolume: true,
       candidates: [1, 3, 5].map((volume) => book(`V${volume}`, "Glenat", { volume, score: 0.8 })),
     };
-    const searcher = fakeSearcher({ quick: async (spine) => (spine.volume === undefined ? asks : sure(`V${spine.volume}`)) });
+    const found = (volume: number): ShelfMatch => ({ confidence: "sure", candidates: [book(`V${volume}`, "Glenat", { volume })] });
+    const searcher = fakeSearcher({ quick: async (spine) => (spine.volume === undefined ? asks : found(spine.volume)) });
     const add = makeAdd();
+    // The reader gives no series: it comes from the books found.
     const { promise } = run((_, e) => {
       e.onSpines([{ id: "a" }, { id: "b" }, { id: "c" }]);
-      e.onRead("a", [{ title: "Strike", series: "Jeremiah", volume: 2 }]);
-      e.onRead("b", [{ title: "Strike", series: "Jeremiah" }]);
-      e.onRead("c", [{ title: "Strike", series: "Jeremiah", volume: 4 }]);
+      e.onRead("a", [{ title: "Jeremiah", volume: 2 }]);
+      e.onRead("b", [{ title: "Jeremiah" }]);
+      e.onRead("c", [{ title: "Jeremiah", volume: 4 }]);
       return Promise.resolve();
     }, searcher, add);
     await promise;
     expect(add).toHaveBeenLastCalledWith(
-      expect.objectContaining({ series: "Jeremiah" }),
+      { title: "Jeremiah" },
       expect.objectContaining({
         confidence: "likely",
         guessedVolume: true,

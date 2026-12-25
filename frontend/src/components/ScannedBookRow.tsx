@@ -36,6 +36,8 @@ const iconButton =
 const headline = (book: ScannedBook) => {
   const title = book.title || "Unknown book";
   const series = book.series?.trim();
+  // "Vernon Subutex", volume 1: the number is all that tells the volumes apart.
+  if (series && book.volume && title.toLowerCase() === series.toLowerCase()) return `${title} ${book.volume}`;
   // A title that already names the series ("Zheng Shi - La rivière des perles") is shown as it is.
   if (!series || title.toLowerCase().includes(series.toLowerCase())) return title;
   return `${series}${book.volume ? ` ${book.volume}` : ""} · ${title}`;
@@ -121,27 +123,32 @@ export function ScannedBookRow({
       )}
 
       <div className="min-w-0 flex-1">
-        {(!field || book.owned || notFound) && (
+        {!field && (
           <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900">
-            {!field && (loading && !book.fromCatalogue ? "Looking up…" : headline(book))}
+            {loading && !book.fromCatalogue ? "Looking up…" : headline(book)}
+          </p>
+        )}
+        {/* On their own line: a long title that is cut must not hide them. */}
+        {(book.autoSelected || book.owned || book.ownedEdition || notFound) && (
+          <p className="my-0.5 flex flex-wrap gap-1">
             {book.autoSelected && (
-              <span className="ml-1.5 rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+              <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
                 <span aria-hidden="true">✨ </span>
                 <span>{t("scan.shelf.autoSelected")}</span>
               </span>
             )}
             {book.owned && (
-              <span className="ml-1.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+              <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
                 Owned
               </span>
             )}
             {book.ownedEdition && !book.owned && (
-              <span className="ml-1.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
+              <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
                 {t("scan.shelf.ownedEdition")}
               </span>
             )}
             {notFound && (
-              <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+              <span className="rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
                 {t("scan.notFound")}
               </span>
             )}
@@ -186,25 +193,27 @@ export function ScannedBookRow({
             <p className="mt-1 text-slate-400">{t("scan.diag.logged")}</p>
           </details>
         )}
-        <button
-          type="button"
-          onClick={() => onCycleKind(book.id, nextKind)}
-          title="Tap to change the type"
-          aria-label={`Type: ${book.kind}. Change to ${nextKind}`}
-          className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${kindStyles[book.kind]}`}
-        >
-          {book.kind} ▾
-        </button>
-        {canChange && suggestions > 0 && (
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            aria-expanded={reopened}
-            onClick={() => setChanging(reopened ? "" : book.isbn)}
-            className="ml-2 min-h-[32px] rounded-full border border-indigo-200 bg-white px-3 text-xs font-semibold text-indigo-700"
+            onClick={() => onCycleKind(book.id, nextKind)}
+            title="Tap to change the type"
+            aria-label={`Type: ${book.kind}. Change to ${nextKind}`}
+            className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${kindStyles[book.kind]}`}
           >
-            {t("scan.shelf.suggestions", { n: suggestions })} <span aria-hidden="true">{reopened ? "▴" : "▾"}</span>
+            {book.kind} ▾
           </button>
-        )}
+          {canChange && suggestions > 0 && (
+            <button
+              type="button"
+              aria-expanded={reopened}
+              onClick={() => setChanging(reopened ? "" : book.isbn)}
+              className="min-h-[32px] whitespace-nowrap rounded-full border border-indigo-200 bg-white px-2.5 text-xs font-semibold text-indigo-700"
+            >
+              {t("scan.shelf.suggestions", { n: suggestions })} <span aria-hidden="true">{reopened ? "▴" : "▾"}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex shrink-0 gap-1">

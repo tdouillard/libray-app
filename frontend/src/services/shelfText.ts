@@ -70,8 +70,25 @@ export const spineLabel = (spine: DetectedSpine) => {
 export const looksLikeTitle = (text: string) => tokensOf(text).filter((t) => /^[a-z]{4,}$/.test(t) && /[aeiouy]/.test(t)).length >= 2;
 
 /** The numbers of 1 to 3 digits on the spine: any of them can be the volume. */
-export const volumesRead = (spine: DetectedSpine): number[] =>
-  spine.volume !== undefined ? [spine.volume] : tokensOf(spine.title).filter(isVolumeNumber).map(Number);
+export const volumesRead = (spine: DetectedSpine): number[] => {
+  const part = partRead(spine);
+  if (part !== undefined) return [part];
+  return spine.volume !== undefined ? [spine.volume] : tokensOf(spine.title).filter(isVolumeNumber).map(Number);
+};
+
+/** "2/2" on a spine: the second part of two. The only number that is never misread for something else. */
+export const partRead = (spine: DetectedSpine): number | undefined => {
+  const match = /(?<!\d)([1-9])\s?\/\s?([2-9])(?!\d)/.exec(spine.title);
+  return match && Number(match[1]) <= Number(match[2]) ? Number(match[1]) : undefined;
+};
+
+/** No series on a shelf goes this far: the number is part of the title ("Vol 714 pour Sydney") or of a collection. */
+const MAX_VOLUME = 200;
+/** The spine with a number too big to be a volume put back in its text. */
+export const withPlausibleVolume = (spine: DetectedSpine): DetectedSpine =>
+  spine.volume === undefined || spine.volume < MAX_VOLUME
+    ? spine
+    : { ...spine, title: tokensOf(spine.title).includes(String(spine.volume)) ? spine.title : `${spine.title} ${spine.volume}`, volume: undefined };
 
 /** The words read on the spine, series included. */
 export const readText = (spine: DetectedSpine) => [spine.title, spine.series, spine.author, spine.hint].filter(Boolean).join(" ");
