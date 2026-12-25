@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createGate } from "./catalogueGate";
 import {
   createCatalogueGates,
   createShelfSearcher,
@@ -9,10 +10,16 @@ import {
   spineLabel,
   type CatalogueRecord,
   type DetectedSpine,
+  type ShelfMatch,
 } from "./shelfSearch";
 import { createScanTimer } from "./scanTimer";
 
+const kept = vi.hoisted(() => ({ cachedPage: vi.fn(async (): Promise<string | null> => null), keepPage: vi.fn() }));
+vi.mock("./catalogueCache", () => kept);
+
 afterEach(() => {
+  kept.cachedPage.mockReset().mockResolvedValue(null);
+  kept.keepPage.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -171,10 +178,11 @@ describe("findCandidates", () => {
   it("retries with the title and the author, then with pairs of words, when the whole text finds nothing", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "SIRENES BAGDAD KHADRO" });
-    // The fielded question comes before the pairs: its own request, the pairs in the one after.
+    // The fielded question comes right after the whole text; the pairs are asked later, with the spellings, and
+    // Open Library is asked together with the fielded question, so its request may come in between.
     const asked = fetchMock.mock.calls.map(([url]) => decodeURIComponent(url));
-    expect(asked[1]).toContain('(bib.title all "bagdad khadro" and bib.author all "sirenes")');
-    expect(asked[2]).toContain('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")');
+    expect(asked.filter((url) => url.includes("bnf.fr"))[1]).toContain('(bib.title all "bagdad khadro" and bib.author all "sirenes")');
+    expect(asked.some((url) => url.includes('(bib.anywhere all "sirenes bagdad") or (bib.anywhere all "sirenes khadro")'))).toBe(true);
   });
 
   it("falls back to the edition picked by Open Library, never to the first ISBN of a work", async () => {
@@ -191,7 +199,9 @@ describe("findCandidates", () => {
     });
     const match = await findCandidates({ title: "Our Island Stories Corinne Fowler" });
     expect(match.candidates.map((c) => c.isbn)).toEqual(["9780141999838"]);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("editions.key");
+    // Open Library is asked together with the BnF requests of its step, so it is not always the last request.
+    const openLibraryUrl = fetchMock.mock.calls.map(([url]) => String(url)).find((url) => url.includes("openlibrary.org"));
+    expect(openLibraryUrl).toContain("editions.key");
     expect(match.confidence).toBe("unsure");
   });
 
@@ -336,24 +346,29 @@ describe("createShelfSearcher", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps at most four BnF requests running at once", async () => {
+  it("keeps at most ten BnF requests running at once", async () => {
     vi.useFakeTimers();
     const replies: Array<() => void> = [];
     const fetchMock = vi.fn(() => new Promise((resolve) => replies.push(() => resolve({ ok: true, text: async () => bnfXml() }))));
     vi.stubGlobal("fetch", fetchMock);
     const searcher = createShelfSearcher();
 
-    const runs = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"].map((title) => searcher.quick({ title: `${title} Zulu` }));
+    const titles = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet", "Kilo", "Lima"];
+    const runs = titles.map((title) => searcher.quick({ title: `${title} Zulu` }));
     await vi.advanceTimersByTimeAsync(1);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
 
     replies.shift()?.();
     await vi.advanceTimersByTimeAsync(1);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(11);
 
     await vi.advanceTimersByTimeAsync(8000);
-    await expect(Promise.all(runs)).resolves.toHaveLength(6);
-    replies.forEach((reply) => reply());
+    await expect(Promise.all(runs)).resolves.toHaveLength(12);
+    // The requests still waiting are sent and answered here, so that none of them runs in the next test.
+    while (replies.length > 0) {
+      replies.shift()?.();
+      await vi.advanceTimersByTimeAsync(1);
+    }
   });
 
   it("rejects pending calls with an AbortError when the scan is aborted", async () => {
@@ -391,16 +406,13 @@ describe("createShelfSearcher", () => {
     const gates = createCatalogueGates();
     const first = createShelfSearcher(undefined, gates);
     const second = createShelfSearcher(undefined, gates);
+    const titles = ["Alpha Beta", "Gamma Delta", "Epsilon Zeta", "Eta Theta", "Iota Kappa", "Lambda Muse", "Nicolas Xavier", "Omicron Pierre", "Rhodes Sigma", "Tauber Upsilon", "Phidias Chimera", "Psyche Omega"];
     await Promise.all([
-      first.thorough({ title: "Alpha Beta" }),
-      first.thorough({ title: "Gamma Delta" }),
-      first.thorough({ title: "Epsilon Zeta" }),
-      second.thorough({ title: "Eta Theta" }),
-      second.thorough({ title: "Iota Kappa" }),
-      second.thorough({ title: "Lambda Mu" }),
+      ...titles.slice(0, 6).map((title) => first.thorough({ title })),
+      ...titles.slice(6).map((title) => second.thorough({ title })),
     ]);
-    // Six searches want a BnF slot at once: two searchers with their own limits would reach six.
-    expect(most).toBe(4);
+    // Twelve searches want a BnF slot at once: two searchers with their own limits would reach twenty.
+    expect(most).toBe(10);
   });
 
   it("gives the shared slots back when a searcher is stopped", async () => {
@@ -419,11 +431,10 @@ describe("createShelfSearcher", () => {
     const gates = createCatalogueGates();
     const controller = new AbortController();
     const stopped = createShelfSearcher(controller.signal, gates);
-    const running = ["Alpha Beta", "Gamma Delta", "Epsilon Zeta", "Eta Theta"].map((title) =>
-      stopped.thorough({ title }).catch(() => undefined)
-    );
-    // All four BnF slots are taken by requests that never answer.
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    const titles = ["Alpha Beta", "Gamma Delta", "Epsilon Zeta", "Eta Theta", "Iota Kappa", "Lambda Muse", "Nicolas Xavier", "Omicron Pierre", "Rhodes Sigma", "Tauber Upsilon"];
+    const running = titles.map((title) => stopped.thorough({ title }).catch(() => undefined));
+    // All ten BnF slots are taken by requests that never answer.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(10));
     controller.abort();
     await Promise.all(running);
 
@@ -499,6 +510,208 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
   });
 });
 
+/** Holds every catalogue request until the test answers it, in the order the test chooses. */
+function holdCatalogues() {
+  const asked: Array<{ url: string; answer: (body: string, docs?: unknown[]) => void }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (url: string, init: RequestInit) =>
+        new Promise((resolve, reject) => {
+          asked.push({
+            url: decodeURIComponent(url),
+            answer: (body, docs = []) => resolve({ ok: true, text: async () => body, json: async () => ({ docs }) }),
+          });
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        })
+    )
+  );
+  return asked;
+}
+
+/** Answers the requests still open with empty answers, until the search is over. */
+async function answerUntilDone<T>(search: Promise<T>, asked: ReturnType<typeof holdCatalogues>): Promise<T> {
+  let done = false;
+  search.then(
+    () => (done = true),
+    () => (done = true)
+  );
+  while (!done) {
+    await flush();
+    for (const call of asked) call.answer(bnfXml());
+  }
+  return search;
+}
+
+describe("thorough steps: asked together, judged in the order of the steps", () => {
+  const SPINE: DetectedSpine = { title: "Alpha Beta Gamma 1984" };
+  const ALPHA = album("9782800115948", "Alpha beta gamma", "1", "Dupuis");
+  const BETA = album("9782010094279", "Alpha beta gamma", "1", "Hachette");
+
+  it("asks the steps that follow the first answer together, before any of them is answered", async () => {
+    const asked = holdCatalogues();
+    const search = createShelfSearcher().thorough(SPINE);
+    await flush();
+    expect(asked.map((call) => call.url)).toEqual([expect.stringContaining('(bib.anywhere all "alpha beta gamma 1984")')]);
+
+    asked[0].answer(bnfXml());
+    await flush();
+    const together = asked.slice(1).map((call) => call.url);
+    expect(together).toHaveLength(3);
+    expect(together.some((url) => url.includes('(bib.anywhere all "alpha beta gamma")'))).toBe(true);
+    expect(together.some((url) => url.includes("bib.author all"))).toBe(true);
+    expect(together.some((url) => url.includes("openlibrary.org"))).toBe(true);
+    await answerUntilDone(search, asked);
+  });
+
+  it("gives the same match whatever the order of the answers", async () => {
+    const body = (url: string) => (url.includes('bib.anywhere all "alpha beta gamma"') ? bnfXml(ALPHA) : url.includes("bib.author all") ? bnfXml(BETA) : bnfXml());
+    const results: ShelfMatch[] = [];
+    for (const reversed of [false, true]) {
+      const asked = holdCatalogues();
+      const search = createShelfSearcher().thorough(SPINE);
+      await flush();
+      asked[0].answer(bnfXml());
+      await flush();
+      const later = reversed ? asked.slice(1).reverse() : asked.slice(1);
+      for (const call of later) call.answer(body(call.url));
+      results.push(await answerUntilDone(search, asked));
+    }
+    expect(results[0].candidates.length).toBeGreaterThan(0);
+    expect(results[1]).toEqual(results[0]);
+  });
+
+  it("drops the requests of the steps it does not need, before they are sent", async () => {
+    // Open Library's gate never opens: its request can only stay queued.
+    const gates = { bnf: createGate(1), openLibrary: createGate(0) };
+    const asked = holdCatalogues();
+    const spine: DetectedSpine = { title: "Strike 1984", volume: 13, series: "Jeremiah", author: "Hermann" };
+    const search = createShelfSearcher(undefined, gates).thorough(spine);
+    await flush();
+    // The titled request answers nothing: the whole text is asked, and the others wait behind it for the one BnF slot.
+    asked[0].answer(bnfXml());
+    await flush();
+    expect(asked).toHaveLength(2);
+    asked[1].answer(bnfXml(STRIKE));
+
+    const match = await search;
+    expect(match.confidence).toBe("sure");
+    // The requests still waiting behind the whole text are dropped, and never sent once the slot is free. The series
+    // that the sure match names is asked for the other spines, as before: it is not one of these.
+    await flush();
+    expect(asked.map((call) => call.url).filter((url) => !url.includes('(bib.anywhere all "jeremiah")'))).toHaveLength(2);
+  });
+
+  it("counts and keeps an answer only when its step is needed when judged", async () => {
+    const asked = holdCatalogues();
+    const spine: DetectedSpine = { title: "Strike 1984", volume: 13, series: "Jeremiah", author: "Hermann" };
+    const timer = createScanTimer();
+    const search = createShelfSearcher(undefined, undefined, timer).thorough(spine);
+    await flush();
+    asked[0].answer(bnfXml());
+    await flush();
+    // Open Library is asked with the whole text, but the whole text settles the match before Open Library is judged.
+    const openLibrary = asked.find((call) => call.url.includes("openlibrary.org"));
+    asked.find((call) => call.url.includes("bib.anywhere all"))?.answer(bnfXml(STRIKE));
+    const match = await search;
+    expect(match).toMatchObject({ confidence: "sure", candidates: [{ isbn: "9782800115948" }] });
+    expect(timer.spans()["step.openLibrary"]).toBeUndefined();
+
+    openLibrary?.answer("", [{ title: "Strike", author_name: ["Hermann"], isbn: ["9791034755812"] }]);
+    await flush();
+    expect(match.candidates.map((candidate) => candidate.isbn)).toEqual(["9782800115948"]);
+  });
+
+  it("stops at the first step that settles the match: the later steps are not judged", async () => {
+    const asked = holdCatalogues();
+    const timer = createScanTimer();
+    const search = createShelfSearcher(undefined, undefined, timer).thorough({ title: "Strike 1984", volume: 13, series: "Jeremiah", author: "Hermann" });
+    await flush();
+    asked[0].answer(bnfXml());
+    await flush();
+    const whole = asked.find((call) => call.url.includes("bib.anywhere all"));
+    whole?.answer(bnfXml(STRIKE));
+    await answerUntilDone(search, asked);
+    expect(timer.spans()["step.whole"]).toMatchObject({ n: 1, hits: 1 });
+    expect(timer.spans()["step.titleAuthor"]).toBeUndefined();
+    expect(timer.spans()["step.pairs"]).toBeUndefined();
+  });
+
+  it("gives up everything at once when the scan is aborted during the steps, without an unhandled rejection", async () => {
+    const asked = holdCatalogues();
+    const controller = new AbortController();
+    const search = createShelfSearcher(controller.signal).thorough(SPINE);
+    await flush();
+    asked[0].answer(bnfXml());
+    await flush();
+    expect(asked.length).toBeGreaterThan(1);
+    controller.abort();
+    await expect(search).rejects.toHaveProperty("name", "AbortError");
+    await flush();
+  });
+});
+
+describe("catalogue requests: timeouts, overload and the gate", () => {
+  it("gives a request of 100 records or more 30 s, and an ordinary one 15 s", async () => {
+    vi.useFakeTimers();
+    const aborted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal?.addEventListener("abort", () => {
+              aborted.push(decodeURIComponent(url));
+              reject(new DOMException("aborted", "AbortError"));
+            })
+          )
+      )
+    );
+    const searcher = createShelfSearcher();
+    // Three texts read the same two words: their series is asked once, with 200 records.
+    searcher.learn(JEREMIAH_TEXTS);
+    // Not awaited: the steps time out one after the other, under the fake clock.
+    searcher.thorough({ title: "Alpha Beta" }).catch(() => undefined);
+    const isSeries = (url: string) => url.includes("maximumRecords=200");
+
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(aborted).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(aborted.length).toBeGreaterThan(0);
+    expect(aborted.some(isSeries)).toBe(false);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(aborted.some(isSeries)).toBe(true);
+  });
+
+  it("slows the BnF gate down only for an overloaded catalogue: not for a plain failure, nor an abort by the user", async () => {
+    const gate = createGate(10, { limit: 4, ms: 60000 });
+    const overloaded = vi.spyOn(gate, "overloaded");
+    const gates = { bnf: gate, openLibrary: createGate(2) };
+    const fetchStatus = (status: number) => vi.fn(async () => ({ ok: status < 400, status, text: async () => "" }));
+
+    vi.stubGlobal("fetch", fetchStatus(429));
+    await createShelfSearcher(undefined, gates).quick({ title: "Alpha Beta" }).catch(() => undefined);
+    expect(overloaded).toHaveBeenCalledTimes(1);
+
+    overloaded.mockClear();
+    vi.stubGlobal("fetch", fetchStatus(404));
+    await createShelfSearcher(undefined, gates).quick({ title: "Gamma Delta" }).catch(() => undefined);
+    expect(overloaded).not.toHaveBeenCalled();
+
+    overloaded.mockClear();
+    const controller = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))))
+    );
+    const running = createShelfSearcher(controller.signal, gates).quick({ title: "Epsilon Zeta" }).catch(() => undefined);
+    await flush();
+    controller.abort();
+    await running;
+    expect(overloaded).not.toHaveBeenCalled();
+  });
+});
+
 describe("spineLabel", () => {
   it("shows the series before the title, and keeps a volume 0", () => {
     expect(spineLabel({ title: "Strike", series: "Jeremiah", volume: 13 })).toBe("Jeremiah 13 · Strike");
@@ -512,5 +725,32 @@ describe("looksLikeTitle", () => {
   it("tells words from OCR noise", () => {
     expect(looksLikeTitle("QUI EST RENARD BLEU")).toBe(true);
     expect(looksLikeTitle("ew a wean")).toBe(false);
+  });
+});
+
+describe("the shared catalogue cache", () => {
+  const answer = bnfXml(STRIKE);
+  const spine = { title: "Jeremiah Strike", volume: 13 };
+
+  it("uses a kept answer without asking the BnF", async () => {
+    const fetchMock = stubCatalogues({ bnf: answer });
+    kept.cachedPage.mockResolvedValue(answer);
+    const match = await createShelfSearcher().quick(spine);
+    expect(match.candidates[0]).toMatchObject({ title: "Strike", volume: 13 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(kept.keepPage).not.toHaveBeenCalled();
+  });
+
+  it("asks the BnF when nothing is kept, and has the answer kept for next time", async () => {
+    const fetchMock = stubCatalogues({ bnf: answer });
+    await createShelfSearcher().quick(spine);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(kept.keepPage).toHaveBeenCalledWith(expect.stringContaining("jeremiah"), 50);
+  });
+
+  it("does not have a failed answer kept", async () => {
+    stubCatalogues({ bnf: new Error("down") });
+    await expect(createShelfSearcher().quick(spine)).rejects.toThrow();
+    expect(kept.keepPage).not.toHaveBeenCalled();
   });
 });

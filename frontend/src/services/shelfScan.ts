@@ -52,8 +52,8 @@ export interface ScanShelfOptions {
   onChange: (state: ShelfScanState) => void;
 }
 
-/** Searches in flight at once: enough to keep the catalogues busy, few enough not to hammer them. */
-const SEARCHES = 4;
+/** Searches in flight at once: enough to keep the catalogues busy; the catalogue gates limit the requests themselves. */
+const SEARCHES = 10;
 /** While the reader goes on, one slot stays free for the quick searches of the spines it reads next. */
 const THOROUGH_WHILE_READING = SEARCHES - 1;
 

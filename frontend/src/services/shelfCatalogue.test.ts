@@ -1,5 +1,77 @@
-import { describe, expect, it } from "vitest";
-import { openLibraryRecords, parseBnfPage, readOpenLibraryTitle } from "./shelfCatalogue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CatalogueError, LONG_TIMEOUT_MS, TIMEOUT_MS, get, isOverload, openLibraryRecords, parseBnfPage, readOpenLibraryTitle } from "./shelfCatalogue";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** A fetch that never answers, and fails with an AbortError when its signal is aborted, as the browser does. */
+const hangingFetch = () =>
+  vi.fn(
+    (_url: string, init: RequestInit) =>
+      new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
+  );
+
+/** A fetch answering with the given status (and no body). */
+const statusFetch = (status: number) => vi.fn(async () => ({ ok: status < 400, status, text: async () => "" }));
+
+describe("get: the timeout of a request", () => {
+  it("gives an ordinary request 15 s, and a request of 100 records or more 30 s", async () => {
+    vi.useFakeTimers();
+    expect([TIMEOUT_MS, LONG_TIMEOUT_MS]).toEqual([15000, 30000]);
+    vi.stubGlobal("fetch", hangingFetch());
+    let ordinary: unknown;
+    let long: unknown;
+    get("https://catalogue.example/ordinary").catch((error: unknown) => (ordinary = error));
+    get("https://catalogue.example/long", undefined, LONG_TIMEOUT_MS).catch((error: unknown) => (long = error));
+
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1);
+    expect([ordinary, long]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ordinary).toMatchObject({ timeout: true, overloaded: true });
+    expect(long).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(LONG_TIMEOUT_MS - TIMEOUT_MS);
+    expect(long).toMatchObject({ timeout: true, overloaded: true });
+  });
+});
+
+describe("get: the errors of a request", () => {
+  it("tells an overloaded catalogue (429, 5xx, timeout, no network) from a plain failure (other statuses)", async () => {
+    for (const status of [429, 500, 503]) {
+      vi.stubGlobal("fetch", statusFetch(status));
+      const error = await get("https://catalogue.example/x").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CatalogueError);
+      expect(error).toMatchObject({ status, overloaded: true });
+      expect(isOverload(error)).toBe(true);
+    }
+    for (const status of [400, 404]) {
+      vi.stubGlobal("fetch", statusFetch(status));
+      const error = await get("https://catalogue.example/x").catch((e: unknown) => e);
+      expect(error).toMatchObject({ status, overloaded: false, message: `HTTP ${status}` });
+      expect(isOverload(error)).toBe(false);
+    }
+  });
+
+  it("reads a network failure as an overload, with the message of the failure", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    const error = await get("https://catalogue.example/x").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CatalogueError);
+    expect(error).toMatchObject({ message: "Failed to fetch", status: undefined, timeout: false, overloaded: true });
+  });
+
+  it("throws an abort by the user as it is, and not as a catalogue failure", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hangingFetch());
+    const controller = new AbortController();
+    const error = get("https://catalogue.example/x", controller.signal).catch((e: unknown) => e);
+    controller.abort();
+    const thrown = await error;
+    expect(thrown).toHaveProperty("name", "AbortError");
+    expect(thrown).not.toBeInstanceOf(CatalogueError);
+    expect(isOverload(thrown)).toBe(false);
+  });
+});
 
 type Fields = Array<[tag: string, subfields: Record<string, string>]>;
 const bnfXml = (...records: Fields[]) =>

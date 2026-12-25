@@ -191,7 +191,7 @@ describe("scanShelf", () => {
     expect(add).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves a search slot free for the quick pass while reading, and never runs more than four searches", async () => {
+  it("leaves a search slot free for the quick pass while reading, and never runs more than ten searches", async () => {
     const gate = deferred<void>();
     const quickPending: Array<(match: ShelfMatch) => void> = [];
     const thoroughPending: Array<(match: ShelfMatch) => void> = [];
@@ -224,7 +224,7 @@ describe("scanShelf", () => {
         );
       },
     });
-    const spines = ["1", "2", "3", "4", "5", "6", "7", "8"].map((id) => ({ id }));
+    const spines = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1) }));
     const add = makeAdd();
     const { promise } = run(async (_, e) => {
       e.onSpines(spines);
@@ -238,22 +238,22 @@ describe("scanShelf", () => {
       quickPending.shift()!(unsure());
       await flush();
     }
-    expect(searcher.quick).toHaveBeenCalledTimes(8);
-    // While reading, one slot stays free for the quick pass: three thorough searches at most.
-    expect(searcher.thorough).toHaveBeenCalledTimes(3);
+    expect(searcher.quick).toHaveBeenCalledTimes(12);
+    // While reading, one slot stays free for the quick pass: nine thorough searches at most.
+    expect(searcher.thorough).toHaveBeenCalledTimes(9);
 
     while (thoroughPending.length > 0) {
       thoroughPending.shift()!(unsure());
       await flush();
     }
-    expect(searcher.thorough).toHaveBeenCalledTimes(8);
-    expect(thoroughPeak).toBe(3);
+    expect(searcher.thorough).toHaveBeenCalledTimes(12);
+    expect(thoroughPeak).toBe(9);
     expect(add).not.toHaveBeenCalled();
 
     gate.resolve();
     await promise;
-    expect(add).toHaveBeenCalledTimes(8);
-    expect(peak).toBeLessThanOrEqual(4);
+    expect(add).toHaveBeenCalledTimes(12);
+    expect(peak).toBeLessThanOrEqual(10);
   });
 
   it("gives a free slot to a quick search before a thorough search that waits", async () => {
@@ -263,7 +263,7 @@ describe("scanShelf", () => {
       quick: () => new Promise<ShelfMatch>((resolve) => quickPending.push(resolve)),
       thorough: async () => sure("THOROUGH"),
     });
-    const spines = ["1", "2", "3", "4", "5"].map((id) => ({ id }));
+    const spines = Array.from({ length: 11 }, (_, i) => ({ id: String(i + 1) }));
     const { promise } = run(async (_, e) => {
       e.onSpines(spines);
       for (const { id } of spines) e.onRead(id, [{ title: `Book ${id}` }]);
@@ -271,11 +271,11 @@ describe("scanShelf", () => {
     }, searcher, makeAdd());
 
     await flush();
-    expect(searcher.quick).toHaveBeenCalledTimes(4);
-    // The first book is unsure and waits for a thorough search; the fifth book, already read, takes the slot.
+    expect(searcher.quick).toHaveBeenCalledTimes(10);
+    // The first book is unsure and waits for a thorough search; the eleventh book, already read, takes the slot.
     quickPending.shift()!(unsure());
     await flush();
-    expect(searcher.quick).toHaveBeenCalledTimes(5);
+    expect(searcher.quick).toHaveBeenCalledTimes(11);
     expect(searcher.thorough).not.toHaveBeenCalled();
 
     while (quickPending.length > 0) {
@@ -605,7 +605,7 @@ describe("scanShelf", () => {
     expect(add).toHaveBeenCalledWith({ title: "Goetz" }, expect.objectContaining({ candidates: [expect.objectContaining({ isbn: "BEST" })] }));
   });
 
-  it("searches four spines at once", async () => {
+  it("searches ten spines at once", async () => {
     const pending: Array<(match: ShelfMatch) => void> = [];
     const searcher = fakeSearcher({
       quick: () =>
@@ -613,7 +613,7 @@ describe("scanShelf", () => {
           pending.push(resolve);
         }),
     });
-    const spines = ["1", "2", "3", "4", "5", "6"].map((id) => ({ id }));
+    const spines = Array.from({ length: 11 }, (_, i) => ({ id: String(i + 1) }));
     const { promise } = run((_, e) => {
       e.onSpines(spines);
       for (const { id } of spines) e.onRead(id, [{ title: `Book ${id}` }]);
@@ -621,14 +621,14 @@ describe("scanShelf", () => {
     }, searcher, makeAdd());
 
     await flush();
-    expect(searcher.quick).toHaveBeenCalledTimes(4);
+    expect(searcher.quick).toHaveBeenCalledTimes(10);
     // Each answer frees a slot: the next spine starts, and so on until the last one.
     for (let i = 0; i < spines.length; i += 1) {
       await flush();
       pending[i](sure());
     }
     await promise;
-    expect(searcher.quick).toHaveBeenCalledTimes(6);
+    expect(searcher.quick).toHaveBeenCalledTimes(11);
   });
 
   it("adds a spine without title at once, without searching it", async () => {

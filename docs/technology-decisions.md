@@ -55,6 +55,7 @@ This document outlines the major technology choices for the libray-app project a
 - The photo never leaves the device: only the text read on each spine is sent to the catalogues. Durations and counts of each scan (never the text or the picture) are recorded in `scan_timings`
 - Several photos can be queued (`hooks/useShelfQueue.ts`): they are read one at a time, while the catalogue searches of the earlier ones go on
 - Text across a spine is looked for at full resolution: smaller sizes (128, 96, 80 instead of 160) were faster but got more volumes wrong or lost titles on the test shelves
+- The BnF answers are kept in the shared database and fetched there with `pg_net` (asynchronous, so no connection is held), not with the synchronous `http` extension; members can ask for an answer but never write one (`docs/platform.md`, "Catalogue cache")
 - The text is matched on the BnF first, then Open Library
 - The best book is selected by the app when it clearly beats the next different book, and marked "Auto-selected"; it can be saved without a tap. Otherwise the user picks (`shelfRank.ts`)
 - The editions of a book are one suggestion. The edition is chosen by the publisher on the spine, then by the one the shelf uses for the series: the ISBN can be another edition when the spine shows no publisher
