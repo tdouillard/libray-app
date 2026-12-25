@@ -6,7 +6,7 @@ Libray lives in the same Supabase project as the other apps (see [Hub](https://g
 
 | Where | What |
 | --- | --- |
-| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `library_shares`, `ai_usage`. The client sends `Accept-Profile` / `Content-Profile: library`. |
+| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `library_shares`, `ai_usage`, `catalogue_pages`. The client sends `Accept-Profile` / `Content-Profile: library`. |
 | schema `ciam` (not exposed) | apps, groups, user rules, domains: who may use which app |
 | `public` | shared `profiles`, `delete_my_account()`, the `avatars` bucket, `has_app()` / `app_role()` |
 
@@ -121,6 +121,27 @@ where t.kind = 'photo' and t.created_at > now() - interval '30 days'
 group by s.key
 order by s.key;
 ```
+
+## Catalogue cache
+
+`library.catalogue_pages` keeps the BnF catalogue answers (the SRU requests of the shelf scan), so that a query already asked by anyone comes back at once.
+
+- **What is kept**: the search words read on the spines, as the query, and the public catalogue answer to it. No user id, no email, no user agent: a row is the same for everybody.
+- **Who writes**: only the database. `library.keep_catalogue_page()` starts the request with `pg_net` (`net.http_get`, asynchronous, 30 s at most) and `library.catalogue_page()` stores the answer when it is read. Members can call the two functions and nothing else: no grant on the table, RLS on with no policy.
+- **Limits**: an answer is kept 30 days, an answer with no record 7 days. A pending request older than 2 minutes is lost and asked again. At most 60 requests a minute for everybody (the others are skipped). At most 3000 pages: each call of `keep_catalogue_page()` deletes the pages older than 30 days and the ones beyond the 3000 newest. An answer that is not a 200 SRU answer without diagnostics, or is over 1 MB, is forgotten and can be asked again.
+- **In the app**: `services/catalogueCache.ts`. A search waits at most 800 ms for the kept answer. After 3 failures in a row (or a 404 before the migration) the app stops asking until the page is reloaded.
+- **Empty it**: as the project owner, in the SQL editor: `delete from library.catalogue_pages;`. The next searches fill it again.
+
+**Precondition on the platform.** On the Supabase image that was tested (`supabase/postgres` 17), the `pg_net` tables are readable and writable by every role (`PUBLIC`): a member could insert a fake answer for a pending request and have everybody served it. The migration role (`postgres`) cannot revoke that (it does not own the tables). So the functions do nothing until `library.catalogue_trusted()` is true, which needs the platform owner (`supabase_admin`) to run, once:
+
+```sql
+revoke all on net._http_response, net.http_request_queue from public;
+grant select, insert, update, delete on net._http_response, net.http_request_queue to postgres;
+revoke all on sequence net.http_request_queue_id_seq from public;
+grant usage, select, update on sequence net.http_request_queue_id_seq to postgres;
+```
+
+Until then the cache is off: nothing is fetched and nothing is served, and the app behaves as before. Check with `select library.catalogue_trusted()` as `postgres`.
 
 ## Deployment
 

@@ -291,6 +291,175 @@ begin
   return user_limit - used;
 end $$;
 
+-- BnF catalogue answers (SRU, the same request as bnfPage in frontend/src/services/shelfSearch.ts), kept for everybody:
+-- a query asked once comes back at once the next time. The database fetches the answer itself, in the background, with
+-- pg_net (asynchronous: no connection is held). Members can read a kept answer and ask for one, never write one.
+-- Nothing identifies the user: a row is the public answer to the words read on a spine.
+create extension if not exists pg_net;
+
+create table if not exists library.catalogue_pages (
+  key text primary key,                                         -- sha256 of max_records and cql (catalogue_key)
+  cql text not null check (char_length(cql) between 1 and 1500),
+  max_records integer not null check (max_records between 1 and 200),
+  body text,                                                    -- the SRU answer; null while the fetch is pending
+  records integer check (records >= 0),                         -- numberOfRecords of the answer
+  request_id bigint,                                            -- the pg_net request, while pending
+  requested_at timestamptz not null default now(),
+  fetched_at timestamptz
+);
+create index if not exists catalogue_pages_requested_idx on library.catalogue_pages (requested_at);
+alter table library.catalogue_pages enable row level security;
+
+-- Cache key: the page size and the query, so that two pages of different sizes never share an answer.
+create or replace function library.catalogue_key(cql text, max_records integer) returns text
+language sql immutable set search_path = '' as $$
+  select encode(sha256(convert_to(max_records::text || chr(10) || cql, 'UTF8')), 'hex')
+$$;
+
+-- encodeURIComponent for the query: letters, digits and -_.!~*'() stay, every other UTF-8 byte becomes %XX (uppercase).
+create or replace function library.catalogue_encode(s text) returns text
+language sql immutable set search_path = '' as $$
+  select coalesce(string_agg(
+    case when c ~ '^[A-Za-z0-9._!~*''()-]$' then c
+      else (
+        select string_agg('%' || upper(encode(substring(convert_to(c, 'UTF8') from b for 1), 'hex')), '' order by b)
+        from generate_series(1, octet_length(convert_to(c, 'UTF8'))) b
+      )
+    end, '' order by n), '')
+  from (select n, substr(s, n, 1) as c from generate_series(1, char_length(s)) n) chars
+$$;
+
+-- True only when members cannot write the answers pg_net stores. Without this, a member could insert a fake answer for
+-- the id of a pending request (net._http_response is readable and writable by PUBLIC on the Supabase image; a member
+-- did exactly that in the test), and every member would then get it. While it is false, both functions below do
+-- nothing: no fetch, and no answer taken from the table. The platform owner (supabase_admin) must close the tables.
+-- (A CASE, not AND: the privilege checks must not run when the pg_net tables are missing.)
+create or replace function library.catalogue_trusted() returns boolean
+language sql stable set search_path = '' as $$
+  select case
+    when to_regclass('net._http_response') is null or to_regclass('net.http_request_queue') is null then false
+    when has_table_privilege('anon', 'net._http_response', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      or has_table_privilege('authenticated', 'net._http_response', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      or has_table_privilege('anon', 'net.http_request_queue', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      or has_table_privilege('authenticated', 'net.http_request_queue', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then false
+    else has_table_privilege('net._http_response', 'SELECT') and has_table_privilege('net._http_response', 'INSERT')
+  end
+$$;
+
+-- The kept answer of a query, or null: unknown, not yet fetched, or failed (a failed fetch is forgotten, so that it
+-- can be asked again). Never waits and never starts a fetch (keep_catalogue_page does). Raises 'no_access' as bookstore_page.
+create or replace function library.catalogue_page(cql text, max_records integer)
+returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  keep_days constant integer := 30;     -- an answer is kept this long ...
+  empty_days constant integer := 7;     -- ... an answer with no record only this long
+  max_bytes constant integer := 1048576;
+  k text;
+  page library.catalogue_pages%rowtype;
+  reply record;
+  n integer;
+  ttl interval;
+begin
+  if (select auth.uid()) is null or not public.has_app('library') then raise exception 'no_access'; end if;
+  if char_length(coalesce(catalogue_page.cql, '')) not between 1 and 1500
+     or catalogue_page.max_records is null or catalogue_page.max_records not between 1 and 200 then
+    raise exception 'invalid_query';
+  end if;
+  if not library.catalogue_trusted() then return null; end if;
+
+  k := library.catalogue_key(catalogue_page.cql, catalogue_page.max_records);
+  select * into page from library.catalogue_pages p where p.key = k;
+  if not found then return null; end if;
+
+  if page.body is not null then
+    -- (A CASE in the IF condition would end the expression at its THEN: the interval is set apart.)
+    ttl := case when page.records = 0 then make_interval(days => empty_days) else make_interval(days => keep_days) end;
+    if page.fetched_at > now() - ttl then return page.body; end if;
+    return null;
+  end if;
+
+  -- Pending: look for the answer. No row yet means the fetch is still running (or pg_net has not stored it).
+  if page.request_id is null then return null; end if;
+  select r.status_code, r.content, r.timed_out, r.error_msg into reply
+    from net._http_response r where r.id = page.request_id;
+  if not found then return null; end if;
+
+  n := substring(reply.content from '<(?:[A-Za-z0-9]+:)?numberOfRecords>\s*([0-9]+)\s*<')::integer;
+  if reply.status_code = 200
+     and octet_length(reply.content) < max_bytes
+     and position('searchRetrieveResponse' in reply.content) > 0
+     and reply.content !~ '<(?:[A-Za-z0-9]+:)?diagnostics[\s>]'
+     and n is not null then
+    update library.catalogue_pages p set body = reply.content, records = n, fetched_at = now(), request_id = null
+      where p.key = k and p.request_id = page.request_id;
+    return reply.content;
+  end if;
+
+  -- Failed (error, timeout, other status, a diagnostic, too big): forgotten, so that it can be asked again.
+  delete from library.catalogue_pages p where p.key = k and p.request_id = page.request_id;
+  return null;
+end $$;
+
+-- Starts the fetch of a query's answer in the background, unless it is kept or already pending. A fetch pending for
+-- more than 2 minutes is lost and is started again. Nothing is returned: the answer comes through catalogue_page().
+-- At most 60 fetches a minute for everybody; the others are skipped without an error. The advisory lock serializes the
+-- callers, so two of them asking for one query start one fetch. Also deletes the pages older than 30 days and keeps only
+-- the 3000 newest.
+create or replace function library.keep_catalogue_page(cql text, max_records integer)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  keep_days constant integer := 30;
+  empty_days constant integer := 7;
+  pending_minutes constant integer := 2;
+  max_per_minute constant integer := 60;
+  max_pages constant integer := 3000;
+  k text;
+  page library.catalogue_pages%rowtype;
+  ttl interval;
+  started bigint;
+  url text;
+begin
+  if (select auth.uid()) is null or not public.has_app('library') then raise exception 'no_access'; end if;
+  if char_length(coalesce(keep_catalogue_page.cql, '')) not between 1 and 1500
+     or keep_catalogue_page.max_records is null or keep_catalogue_page.max_records not between 1 and 200 then
+    raise exception 'invalid_query';
+  end if;
+  if not library.catalogue_trusted() then return; end if;
+
+  -- Held until the end of the transaction.
+  perform pg_advisory_xact_lock(hashtext('library.catalogue_pages'));
+
+  delete from library.catalogue_pages p
+    where coalesce(p.fetched_at, p.requested_at) < now() - make_interval(days => keep_days);
+  delete from library.catalogue_pages p where p.key in (
+    select q.key from library.catalogue_pages q order by coalesce(q.fetched_at, q.requested_at) desc offset max_pages);
+
+  k := library.catalogue_key(keep_catalogue_page.cql, keep_catalogue_page.max_records);
+  select * into page from library.catalogue_pages p where p.key = k;
+  if found then
+    ttl := case when page.records = 0 then make_interval(days => empty_days) else make_interval(days => keep_days) end;
+    if page.body is not null and page.fetched_at > now() - ttl then return; end if;
+    if page.body is null and page.requested_at > now() - make_interval(mins => pending_minutes) then return; end if;
+  end if;
+
+  if (select count(*) from library.catalogue_pages p where p.requested_at > now() - interval '1 minute') >= max_per_minute then
+    return;
+  end if;
+
+  -- The same request as bnfPage (catalogue.bnf.fr, SRU 1.2, unimarcxchange, first page); 30 seconds at most.
+  url := 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query='
+    || library.catalogue_encode(keep_catalogue_page.cql)
+    || '&recordSchema=unimarcxchange&maximumRecords=' || keep_catalogue_page.max_records;
+  started := net.http_get(url, '{}'::jsonb, '{"Accept": "application/xml"}'::jsonb, 30000);
+
+  insert into library.catalogue_pages as p (key, cql, max_records, body, records, request_id, requested_at, fetched_at)
+    values (k, keep_catalogue_page.cql, keep_catalogue_page.max_records, null, null, started, now(), null)
+    on conflict (key) do update set body = null, records = null, request_id = excluded.request_id,
+      requested_at = excluded.requested_at, fetched_at = null;
+end $$;
+
 -- Grants. Usage on the schema is open to anon only so that shared_library() can be called; anon gets no table.
 revoke all on schema library from public;
 grant usage on schema library to anon, authenticated;
@@ -313,6 +482,14 @@ grant execute on function library.bookstore_page(text) to authenticated;
 revoke all on library.ai_usage from anon, authenticated;
 revoke all on function library.claim_ai_photo() from public, anon;
 grant execute on function library.claim_ai_photo() to authenticated;
+revoke all on library.catalogue_pages from public, anon, authenticated;
+revoke all on function library.catalogue_key(text, integer) from public, anon, authenticated;
+revoke all on function library.catalogue_encode(text) from public, anon, authenticated;
+revoke all on function library.catalogue_trusted() from public, anon, authenticated;
+revoke all on function library.catalogue_page(text, integer) from public, anon;
+grant execute on function library.catalogue_page(text, integer) to authenticated;
+revoke all on function library.keep_catalogue_page(text, integer) from public, anon;
+grant execute on function library.keep_catalogue_page(text, integer) to authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keep-alive for the OLD project B only. Project A (the shared project) is kept awake by the platform; this block is
