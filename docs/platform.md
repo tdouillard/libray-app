@@ -6,7 +6,7 @@ Libray lives in the same Supabase project as the other apps (see [Hub](https://g
 
 | Where | What |
 | --- | --- |
-| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `library_shares`, `ai_usage`. The client sends `Accept-Profile` / `Content-Profile: library`. |
+| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `library_shares`, `ai_usage`, `catalogue_pages`. The client sends `Accept-Profile` / `Content-Profile: library`. |
 | schema `ciam` (not exposed) | apps, groups, user rules, domains: who may use which app |
 | `public` | shared `profiles`, `delete_my_account()`, the `avatars` bucket, `has_app()` / `app_role()` |
 
@@ -121,6 +121,18 @@ where t.kind = 'photo' and t.created_at > now() - interval '30 days'
 group by s.key
 order by s.key;
 ```
+
+## Catalogue cache
+
+`library.catalogue_pages` keeps the BnF catalogue answers (the SRU requests of the shelf scan), so that a query already asked by anyone comes back at once.
+
+- **What is kept**: the search words read on the spines, as the query, and the public catalogue answer to it. No user id, no email, no user agent: a row is the same for everybody.
+- **Who writes**: only the database. `library.keep_catalogue_page()` starts the request with `pg_net` (`net.http_get`, asynchronous, 30 s at most). Each call of `keep_catalogue_page()` and `catalogue_page()` stores the answers that came in (`collect_catalogue_pages()`, private). Members can call the two functions and nothing else: no grant on the table, RLS on with no policy.
+- **When an answer is stored**: the app calls `keep_catalogue_page()` for each query, then once more for the last one, 40 s after the last call of the scan. Each call stores every answer that came in, so a scan is kept even though nobody reads it. pg_net keeps its responses about 6 hours; an answer no call collects in that time is lost, and its query is asked again.
+- **Limits**: an answer is kept 30 days, an answer with no record 7 days. A pending request older than 2 minutes is lost and asked again. At most 60 requests a minute for everybody (the others are skipped). Each call of `keep_catalogue_page()` deletes the pages older than 30 days, then the oldest pages while the newest 3000 pages, or more than 60 MB of bodies (`pg_column_size`, compressed on disk), are kept. An answer that is not a 200 SRU answer without a search diagnostic, is over 1 MB, or has a `numberOfRecords` of more than 9 digits, is forgotten and can be asked again. A diagnostic inside one record does not fail the search.
+- **In the app**: `services/catalogueCache.ts`. A search waits at most 800 ms for the kept answer. After 3 failures in a row (or a 404 before the migration) the app stops asking until the page is reloaded.
+- **Empty it**: as the project owner, in the SQL editor: `delete from library.catalogue_pages;`. The next searches fill it again.
+- **Never expose `net`.** The `pg_net` tables (`net._http_response`, `net.http_request_queue`) are readable and writable by every role on the Supabase image. `net` must never be added to the exposed schemas (Settings → API → Exposed schemas). Checked on production: `net` answers PGRST106 (not exposed). If pg_net is missing, the cache does nothing and raises no error.
 
 ## Deployment
 
