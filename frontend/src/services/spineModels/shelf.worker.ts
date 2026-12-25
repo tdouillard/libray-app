@@ -15,11 +15,15 @@ import { detectSpines } from "./spineDetector";
 import { readBooks, readingTurn, spineImage, spineResult, withMargin, type Line } from "./spineReader";
 import type { Picture, Pixels, ReadingModels, RunModel, SpineBox, Tensor } from "./types";
 
-/** The page asks: `release` frees the photo of the scan in progress and gets no answer. */
+/**
+ * The page asks: `release` frees the photo of the scan in progress and gets no answer. `warm` builds the text networks
+ * ahead of the first spine and gets no answer either: a failure is seen again by the read that needs them.
+ */
 export type WorkerRequest =
   | { type: "detect"; scan: number; photo: Blob }
   | { type: "read"; scan: number; photo: Blob; box: SpineBox }
-  | { type: "release" };
+  | { type: "release" }
+  | { type: "warm" };
 
 export type WorkerReply =
   /** `photo`: the photo made smaller, when it was huge. The boxes are on it, and the spines are read on it. */
@@ -145,6 +149,10 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   if (message.type === "release") {
     decoded?.bitmap.close();
     decoded = undefined;
+    return;
+  }
+  if (message.type === "warm") {
+    await readingModels().catch(() => undefined);
     return;
   }
   try {
