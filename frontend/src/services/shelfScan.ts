@@ -1,15 +1,18 @@
 import type { DetectedResult } from "../hooks/useScanBatch";
+import { knownWords, pickVolume, preferShelfEdition, repairSpine, seriesPublishers, volumeFromNeighbours, type NumberedSpine } from "./shelfContext";
 import type { ShelfReadStage, ShelfReader } from "./shelfScanTypes";
-import { isGoodChoice, spineLabel, type DetectedSpine, type ShelfMatch, type ShelfSearcher } from "./shelfSearch";
+import { spineLabel, type DetectedSpine, type ShelfMatch, type ShelfSearcher } from "./shelfSearch";
 
 /**
  * Orchestration of a shelf photo scan: the reader reports spines as it reads them, and each read book is searched
- * at once (quick pass) and added as soon as its answer is sure. The uncertain ones get a thorough search while the
- * reader is still going, when a search slot is free: the reader may still correct a spine, so an early answer that
- * is not sure is held until the end of the reading. No React here: the page renders the state it receives through onChange.
+ * at once (quick pass) and added as soon as its answer is good enough. The others get a thorough search while the
+ * reader is still going, when a search slot is free. Once the searches are over, the books still without a sure
+ * answer get one more try with the words the shelf knows, and then the books that the shelf must settle (the volume
+ * or the edition) are settled in photo order, with the books around them. No React here: the page renders the state
+ * it receives through onChange.
  */
 
-export type ShelfItemStatus = "waiting" | "reading" | "unclear" | "searching" | "found" | "choose" | "notFound" | "duplicate" | "stopped";
+export type ShelfItemStatus = "waiting" | "reading" | "unclear" | "searching" | "found" | "likely" | "choose" | "notFound" | "duplicate" | "stopped";
 
 export interface ShelfItem {
   id: string;
@@ -32,17 +35,22 @@ export interface ShelfScanState {
   /** Spines whose search is over (added to the batch, one way or another). */
   searched: number;
   found: number;
+  /** Added with a candidate the app selected itself: the user can change it. Counted apart from the sure ones. */
+  likely: number;
   choose: number;
   notFound: number;
   duplicate: number;
   ignored: number;
 }
 
+/** What the batch says of a book: "likely" when the app selected the candidate itself. */
+type AddOutcome = DetectedResult | "likely";
+
 export interface ScanShelfOptions {
   photo: Blob;
   read: ShelfReader;
   searcher: ShelfSearcher;
-  add: (spine: DetectedSpine, match: ShelfMatch | null) => DetectedResult;
+  add: (spine: DetectedSpine, match: ShelfMatch | null) => AddOutcome;
   signal: AbortSignal;
   onChange: (state: ShelfScanState) => void;
 }
@@ -52,15 +60,39 @@ const SEARCHES = 4;
 /** While the reader goes on, one slot stays free for the quick searches of the spines it reads next. */
 const THOROUGH_WHILE_READING = SEARCHES - 1;
 
-/** Good enough to add the book at once: the same test for the quick pass and the thorough one. */
-const conclusive = (match: ShelfMatch | null) => !!match && (match.confidence === "sure" || isGoodChoice(match));
+/** Good enough to add the book at once: a sure answer, or a likely one (the app picked the candidate). */
+const conclusive = (match: ShelfMatch | null | undefined) => !!match && (match.confidence === "sure" || (match.confidence === "likely" && !match.askVolume));
+/**
+ * Left for the end of the scan: the volume of the book is not known (the neighbours tell it), or the series has
+ * several editions and the shelf tells which one is used.
+ */
+const waitsForShelf = (match: ShelfMatch | null | undefined) => {
+  if (!match) return false;
+  if (match.askVolume) return true;
+  const first = match.candidates[0];
+  return match.confidence === "likely" && !!first?.series && (first.editions?.length ?? 0) > 0;
+};
 
-const OUTCOME: Record<Exclude<DetectedResult, "ignored">, ShelfItemStatus> = {
+const OUTCOME: Record<Exclude<AddOutcome, "ignored">, ShelfItemStatus> = {
   added: "found",
+  likely: "likely",
   duplicate: "duplicate",
   choose: "choose",
   unmatched: "notFound",
 };
+
+/** How much an answer is worth: no answer at all, an answer with no candidate, then the confidence. */
+const strength = (match: ShelfMatch | null | undefined) => {
+  if (!match) return -1;
+  if (match.candidates.length === 0) return 0;
+  return { none: 1, unsure: 1, likely: 2, sure: 3 }[match.confidence];
+};
+
+/**
+ * The better of two answers: the one with a candidate, and the more confident one. The newer answer wins a tie, as
+ * the thorough search is the wider one. An answer is never replaced by an empty one.
+ */
+const better = (current: ShelfMatch | null | undefined, next: ShelfMatch | null) => (strength(next) >= strength(current) ? next : current);
 
 interface Entry {
   id: string;
@@ -71,14 +103,20 @@ interface Entry {
   image?: string;
   text: string;
   status: ShelfItemStatus;
-  /** The book read on the spine (undefined until read). */
+  /** The book read on the spine (undefined until read). Shown to the user and given to the batch as it is. */
   spine?: DetectedSpine;
-  /** Best answer so far, used when the scan is stopped before the search ends. Never replaced by an empty answer. */
+  /** The text searched: the spine as read, or the same one with words corrected from the shelf's known words. */
+  query?: DetectedSpine;
+  /** The spine was checked for misread words before its thorough search: the check is done once per entry. */
+  repairChecked: boolean;
+  /** Best answer so far (quick or thorough). Used when the entry is settled: never replaced by an empty answer. */
   best?: ShelfMatch | null;
-  /** Answer of the thorough search that ran during the reading; added as it is once the reading is over. */
-  thorough?: ShelfMatch | null;
-  /** The thorough answer was not sure: the entry waits for the end of the reading, in case the reader corrects it. */
+  /** Answer the batch was given: the words and editions of the shelf come from the sure ones. */
+  final?: ShelfMatch | null;
+  /** Waits for the end of the scan, where it is settled in photo order. */
   held: boolean;
+  /** The one more try given after the searches, with the words known at the end, was done. */
+  retried: boolean;
   /** Added to the batch. */
   done: boolean;
   /** Replaced or removed: pending answers for it are ignored. */
@@ -103,6 +141,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     let finished = false;
     let readerDone = false;
     let readerError: { error: unknown } | null = null;
+    let lastTriesStarted = false;
     let quickRunning = 0;
     let thoroughRunning = 0;
     const quickQueue: Entry[] = [];
@@ -117,6 +156,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
       read: entries.filter((e) => e.spine || e.status === "unclear").length,
       searched: entries.filter((e) => e.done).length,
       found: count("found"),
+      likely: count("likely"),
       choose: count("choose"),
       notFound: count("notFound"),
       duplicate: count("duplicate"),
@@ -124,9 +164,13 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     });
     const emit = () => onChange(snapshot());
 
-    /** Adds the book to the batch with the answer it has (null: none). The entry leaves the list when ignored. */
+    /** The answers given to the batch so far: the words the shelf knows, and its publishers, come from them. */
+    const answered = () => entries.flatMap((e) => (e.done && e.final ? [e.final] : []));
+
+    /** Adds the book to the batch with the answer it is given (null: none). The entry leaves the list when ignored. */
     const settle = (entry: Entry, match: ShelfMatch | null) => {
       entry.done = true;
+      entry.final = match;
       const result = add(entry.spine!, match);
       if (result === "ignored") {
         entry.dead = true;
@@ -136,6 +180,20 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         entry.status = OUTCOME[result];
       }
       emit();
+    };
+
+    /**
+     * The answer a held or interrupted entry is given: a volume the neighbours tell, and the edition the shelf uses.
+     * Only what is read so far counts, so the answer is the same whether the scan ends or is stopped.
+     */
+    const shelfAnswer = (entry: Entry, publishers: Map<string, string>): ShelfMatch | null => {
+      let match = entry.best ?? null;
+      if (match?.askVolume) {
+        const numbers: NumberedSpine[] = entries.map((e) => ({ series: e.spine?.series, volume: e.spine?.volume }));
+        const volume = volumeFromNeighbours(numbers, entries.indexOf(entry));
+        if (volume !== undefined) match = pickVolume(match, volume);
+      }
+      return match && match.confidence === "likely" ? preferShelfEdition(match, publishers) : match;
     };
 
     /** Spines the reader has not read (yet): they are not coming back once the scan is over. */
@@ -153,9 +211,39 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
       else resolve(snapshot());
     };
 
-    /** Adds the held entries with the thorough answer they got, once the reader has no correction left to make. */
+    /**
+     * Once the searches are over: each book still without a sure answer gets one more quick and thorough search,
+     * if the words the shelf knows now correct its spine. Once per entry.
+     */
+    const lastTries = () => {
+      lastTriesStarted = true;
+      const known = knownWords(answered());
+      for (const entry of entries) {
+        if (!entry.held || entry.done || entry.dead || entry.retried || !entry.spine || waitsForShelf(entry.best)) continue;
+        entry.retried = true;
+        const repaired = repairSpine(entry.spine, known);
+        if (repaired === entry.spine) continue;
+        entry.query = repaired;
+        entry.repairChecked = true;
+        entry.held = false;
+        quickQueue.push(entry);
+      }
+    };
+
+    /** The held entries get their answer, in photo order: this is when the volumes and editions are picked. */
     const settleHeld = () => {
-      for (const entry of [...entries]) if (entry.held && !entry.done && !entry.dead) settle(entry, entry.thorough ?? null);
+      const publishers = seriesPublishers(answered());
+      for (const entry of [...entries]) {
+        if (entry.held && !entry.done && !entry.dead && entry.spine) settle(entry, shelfAnswer(entry, publishers));
+      }
+    };
+
+    /** Settles the entry on its answer, or holds it for the end of the scan when the answer is not good enough yet. */
+    const route = (entry: Entry, quick: boolean) => {
+      const answer = entry.best ?? null;
+      if (conclusive(answer) && !waitsForShelf(answer)) settle(entry, answer);
+      else if (quick && !conclusive(answer)) thoroughQueue.push(entry);
+      else entry.held = true;
     };
 
     /**
@@ -165,18 +253,25 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
      */
     const pump = () => {
       if (finished) return;
+      // Before its thorough search, a spine with a misread word is searched again with the corrected text, quick first.
+      for (const entry of [...thoroughQueue]) {
+        if (entry.repairChecked) continue;
+        entry.repairChecked = true;
+        const repaired = repairSpine(entry.spine!, knownWords(answered()));
+        if (repaired === entry.spine) continue;
+        thoroughQueue.splice(thoroughQueue.indexOf(entry), 1);
+        entry.query = repaired;
+        quickQueue.push(entry);
+      }
       while (quickRunning + thoroughRunning < SEARCHES && quickQueue.length > 0) {
         const entry = quickQueue.shift()!;
         if (entry.dead) continue;
         quickRunning += 1;
-        void attempt(() => searcher.quick(entry.spine!)).then((match) => {
+        void attempt(() => searcher.quick(entry.query!)).then((match) => {
           quickRunning -= 1;
           if (!finished && !entry.dead) {
-            if (conclusive(match)) settle(entry, match);
-            else {
-              entry.best = match;
-              thoroughQueue.push(entry);
-            }
+            entry.best = better(entry.best, match);
+            route(entry, true);
           }
           pump();
         });
@@ -186,36 +281,39 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         const entry = thoroughQueue.shift()!;
         if (entry.dead) continue;
         thoroughRunning += 1;
-        void attempt(() => searcher.thorough(entry.spine!)).then((match) => {
+        void attempt(() => searcher.thorough(entry.query!)).then((match) => {
           thoroughRunning -= 1;
           if (!finished && !entry.dead) {
-            entry.thorough = match;
-            // An answer with no candidate does not replace the quick one, which may have some.
-            if (match && match.candidates.length > 0) entry.best = match;
-            if (readerDone || conclusive(match)) settle(entry, match);
-            else entry.held = true;
+            entry.best = better(entry.best, match);
+            route(entry, false);
           }
           pump();
         });
       }
       if (!readerDone || quickRunning > 0 || quickQueue.length > 0 || thoroughRunning > 0 || thoroughQueue.length > 0) return;
-      if (entries.some((e) => e.held && !e.done)) return;
+      // Every search is over: one last try for the books still unsure, then the held ones are settled.
+      if (!lastTriesStarted) {
+        lastTries();
+        pump();
+        return;
+      }
+      settleHeld();
       complete();
     };
 
-    /** The reader has finished, with or without an error: the held entries are settled, then the searches go on. */
+    /** The reader has finished, with or without an error: the searches still running are completed, then the scan too. */
     const finishReading = () => {
       readerDone = true;
       markUnread();
-      settleHeld();
       pump();
     };
 
-    /** The user stopped: what was read is added with its best answer, the rest is marked stopped. */
+    /** The user stopped: what was read is added at once with the answer it has, the rest is marked stopped. */
     const stop = () => {
       if (finished) return;
       finished = true;
-      for (const entry of [...entries]) if (entry.spine && !entry.done) settle(entry, entry.best ?? null);
+      const publishers = seriesPublishers(answered());
+      for (const entry of [...entries]) if (entry.spine && !entry.done) settle(entry, shelfAnswer(entry, publishers));
       markUnread();
       phase = "stopped";
       signal.removeEventListener("abort", stop);
@@ -244,7 +342,10 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         text: label(spine),
         status: "searching",
         spine,
+        query: spine,
+        repairChecked: false,
         held: false,
+        retried: false,
         done: false,
         dead: false,
       }));
@@ -281,7 +382,9 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
           image: spine.image,
           text: "",
           status: "waiting",
+          repairChecked: false,
           held: false,
+          retried: false,
           done: false,
           dead: false,
         }));
