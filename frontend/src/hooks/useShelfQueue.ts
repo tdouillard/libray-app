@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nContext";
 import { AiError, readShelfWithAi } from "../services/shelfAi";
+import { adviceFor, isBlurry } from "../services/photoQuality";
 import { readShelfOnDevice } from "../services/shelfDeviceReader";
-import { scanShelf, type ShelfScanState } from "../services/shelfScan";
+import { scanShelf, type ShelfItemStatus, type ShelfScanState } from "../services/shelfScan";
 import type { ShelfReader } from "../services/shelfScanTypes";
 import { createCatalogueGates, createShelfSearcher, type CatalogueGates, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
 import type { BookKind } from "../types";
@@ -30,6 +31,8 @@ export interface ShelfPhoto {
   over: boolean;
   /** Said once, with its panel: the reader changed, or nothing was found. */
   notice?: string;
+  /** Said once the photo is over, under its notice: it is blurry, or holds too many books to be read well. */
+  advice?: "blurry" | "tooMany";
   /** The scan failed. */
   error?: string;
 }
@@ -67,7 +70,22 @@ const NO_SPINES: ShelfScanState = {
 
 const emptyTotals = (): ShelfTotals => ({ added: 0, duplicate: 0, choose: 0, unmatched: 0, ignored: 0 });
 
+/** The spines whose text is a real title: their book is found, to choose, or already in the batch. */
+const TITLED: ShelfItemStatus[] = ["found", "choose", "duplicate"];
+
+/** How many spines of a photo have a real title (the others: not found, unclear, or not read). */
+export const titledCount = (state: ShelfScanState) => state.items.filter((item) => TITLED.includes(item.status)).length;
+
 const abortError = () => new DOMException("The scan was stopped.", "AbortError");
+
+/**
+ * Says what is wrong with a photo, once it is over. The blur was measured while the photo was scanned; a photo
+ * that was stopped says nothing, as its spines were not all read.
+ */
+async function adviseOn(id: number, blurry: Promise<boolean>, state: ShelfScanState, update: (id: number, change: Partial<ShelfPhoto>) => void) {
+  const advice = adviceFor({ blurry: await blurry, spines: state.total, titled: titledCount(state) });
+  if (advice) update(id, { advice });
+}
 
 /** One reader at a time, in the order the photos asked for it. */
 function createReadingTurn() {
@@ -159,6 +177,8 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
     const { id, controller } = job;
     const { signal } = controller;
     const searcher = createShelfSearcher(signal, gates);
+    // Measured alongside the scan, never awaited before it: the advice waits for it at the end.
+    const blurry = isBlurry(job.file);
     const add = (spine: DetectedSpine, match: ShelfMatch | null): DetectedResult => {
       const result = addRef.current(spine, job.kind, match);
       job.counts[result] += 1;
@@ -191,6 +211,7 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
       const found = job.counts.added + job.counts.choose + job.counts.unmatched + job.counts.duplicate;
       // Stopped before anything was read: nothing is wrong with the photo.
       if (found === 0 && !signal.aborted) update(id, { notice: tRef.current("scan.shelf.none") });
+      if (!signal.aborted && latest) void adviseOn(id, blurry, latest, update);
     } catch (error) {
       console.error(error);
       update(id, { error: tRef.current("scan.shelf.failed", { error: error instanceof Error ? error.message : String(error) }) });

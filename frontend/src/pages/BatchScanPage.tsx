@@ -9,7 +9,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { normalizeIsbn } from "../services/isbn";
 import { prepareShelfReader } from "../services/shelfDeviceReader";
-import { useShelfQueue } from "../hooks/useShelfQueue";
+import { titledCount, useShelfQueue } from "../hooks/useShelfQueue";
 import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
 import { logScanFailure } from "../services/scanLogs";
@@ -397,6 +397,12 @@ export function BatchScanPage() {
                 <div key={photo.id} className="mb-3 min-w-0">
                   {/* Said once, with its panel: when the panel is closed, its message goes with it. */}
                   {photo.notice && <p className="mb-2 break-words text-sm text-red-600">{photo.notice}</p>}
+                  {/* A hint, not an error: amber. Under the notice, so both can be said. */}
+                  {photo.advice && (
+                    <p className="mb-2 break-words text-sm text-amber-700">
+                      {t(photo.advice === "blurry" ? "scan.quality.blurry" : "scan.quality.tooMany", { read: titledCount(photo.state), total: photo.state.total })}
+                    </p>
+                  )}
                   {photo.error && <p className="mb-2 break-words text-sm text-red-600">{photo.error}</p>}
                   <ShelfProgress
                     state={photo.state}

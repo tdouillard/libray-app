@@ -3,6 +3,7 @@ import * as collectionsIndex from "./parts/collectionsIndex";
 import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
+import * as shelfQuality from "./parts/shelfQuality";
 /* English dictionary: the source of truth for message keys (fr.ts and de.ts must define every key).
    `{name}` placeholders are filled by t(key, { name }). */
 const en = {
@@ -11,6 +12,7 @@ const en = {
   ...collectionDetail.en,
   ...shelfProgress.en,
   ...shelfAi.en,
+  ...shelfQuality.en,
 
   "app.tagline": "Personal library",
 

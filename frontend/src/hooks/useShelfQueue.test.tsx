@@ -14,10 +14,15 @@ const mocks = vi.hoisted(() => {
     createSearcher: vi.fn<(signal?: AbortSignal, gates?: unknown) => unknown>(() => ({ learn: vi.fn(), quick, thorough })),
     readDevice: vi.fn(),
     readAi: vi.fn(),
+    isBlurry: vi.fn<(photo: unknown) => Promise<boolean>>(),
   };
 });
 
 vi.mock("../services/shelfDeviceReader", () => ({ readShelfOnDevice: mocks.readDevice }));
+vi.mock("../services/photoQuality", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/photoQuality")>()),
+  isBlurry: mocks.isBlurry,
+}));
 vi.mock("../services/shelfAi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/shelfAi")>()),
   readShelfWithAi: mocks.readAi,
@@ -58,6 +63,7 @@ describe("useShelfQueue", () => {
     mocks.thorough.mockResolvedValue(none);
     mocks.readDevice.mockResolvedValue(undefined);
     mocks.readAi.mockResolvedValue(undefined);
+    mocks.isBlurry.mockResolvedValue(false);
   });
 
   it("reads the next photo while the searches of the first one go on", async () => {
@@ -212,5 +218,72 @@ describe("useShelfQueue", () => {
     expect(result.current.photos).toHaveLength(1);
     expect(result.current.photos[0]).toMatchObject({ n: 1, over: false });
     expect(result.current.total).toBe(1);
+  });
+
+  /** Titles of spines: the ones in `known` are in the catalogue, the others are not found. */
+  const readTitles = (titles: string[]) =>
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines(titles.map((_, i) => ({ id: `s${i}` })));
+      titles.forEach((title, i) => events.onRead(`s${i}`, [{ title }]));
+    });
+  /** Only the titles in `known` are found; the others are added as not found. */
+  const catalogue = (known: string[]) => {
+    mocks.quick.mockImplementation(async (spine: DetectedSpine) => (known.includes(spine.title ?? "") ? sure : none));
+    return (addDetected: ReturnType<typeof setup>["addDetected"]) =>
+      addDetected.mockImplementation((_spine, _kind, match) => (match?.confidence === "sure" ? "added" : "unmatched"));
+  };
+
+  it("advises a blurry photo when fewer than half of its spines are read", async () => {
+    mocks.isBlurry.mockResolvedValue(true);
+    readTitles(["ONE", "TWO", "THREE", "FOUR"]);
+    const { result, addDetected, onIdle } = setup();
+    catalogue(["ONE"])(addDetected);
+
+    act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
+
+    await waitFor(() => expect(result.current.photos[0].advice).toBe("blurry"));
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives no advice when most of the spines are read, even on a blurry photo", async () => {
+    mocks.isBlurry.mockResolvedValue(true);
+    readTitles(["ONE", "TWO", "THREE", "FOUR"]);
+    const { result, addDetected, onIdle } = setup();
+    catalogue(["ONE", "TWO", "THREE"])(addDetected);
+
+    act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
+
+    await waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1));
+    expect(result.current.photos[0].over).toBe(true);
+    expect(result.current.photos[0].advice).toBeUndefined();
+  });
+
+  it("advises too many books on a photo of 45 spines or more that are mostly not read", async () => {
+    readTitles(Array.from({ length: 50 }, (_, i) => `BOOK ${i}`));
+    const { result, addDetected, onIdle } = setup();
+    catalogue([])(addDetected);
+
+    act(() => result.current.enqueue([file("shelf.jpg")], { kind: "Book", useAi: false }));
+
+    await waitFor(() => expect(result.current.photos[0].advice).toBe("tooMany"));
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives no advice to a photo that was stopped", async () => {
+    mocks.isBlurry.mockResolvedValue(true);
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }, { id: "b" }]);
+      events.onRead("a", [{ title: "ONE" }]);
+      await never();
+    });
+    const { result } = setup();
+
+    act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
+    await waitFor(() => expect(mocks.readDevice).toHaveBeenCalledTimes(1));
+    act(() => result.current.stop(result.current.photos[0].id));
+
+    await waitFor(() => expect(result.current.photos[0].over).toBe(true));
+    await act(async () => {});
+    expect(result.current.photos[0].advice).toBeUndefined();
   });
 });
