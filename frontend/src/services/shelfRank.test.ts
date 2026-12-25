@@ -1,0 +1,292 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
+import { MIN_SCORE, fromPool, isGoodChoice, isSameBook, rank, scoreRecord } from "./shelfRank";
+
+let count = 0;
+/** A catalogue record with its own ISBN: rank keeps one record per ISBN. */
+const record = (changes: Partial<CatalogueRecord> = {}): CatalogueRecord => {
+  count += 1;
+  return { isbn: `9782000${String(count).padStart(6, "0")}`, title: "Strike", french: true, ...changes };
+};
+
+const STRIKE = { title: "Strike", series: "Jeremiah", volume: 13, author: "Hermann" };
+const dupuis = () => record({ ...STRIKE, publisher: "Dupuis", year: 1988 });
+const hachette = () => record({ ...STRIKE, publisher: "Hachette", year: 2001 });
+const SPINE: DetectedSpine = { title: "HERMANN JEREMIAH 13 STRIKE" };
+
+describe("1. grouping the editions of a book", () => {
+  it("takes two editions of one album for the same book", () => {
+    expect(isSameBook(dupuis(), hachette())).toBe(true);
+  });
+
+  it("keeps two tomes of one series with the same title apart", () => {
+    const vagabond = { title: "Vagabond", series: "Vagabond", author: "Inoue" };
+    expect(isSameBook(record({ ...vagabond, volume: 3 }), record({ ...vagabond, volume: 4 }))).toBe(false);
+  });
+
+  it("takes a renumbered reissue of an album with its own title for the same book", () => {
+    const vaillant = { series: "Michel Vaillant", author: "Jean Graton" };
+    const old = record({ ...vaillant, title: "Le galérien", volume: 35, publisher: "Dargaud" });
+    const reissue = record({ ...vaillant, title: "Le Galérien", volume: 2, publisher: "Graton Éditions" });
+    expect(isSameBook(old, reissue)).toBe(true);
+  });
+
+  it("keeps the tomes of a multi-part album apart when one publisher prints them", () => {
+    const alix = { title: "La hache et le fusil", series: "Alix", author: "Jacques Martin", publisher: "Dupuis" };
+    expect(isSameBook(record({ ...alix, volume: 1 }), record({ ...alix, volume: 2 }))).toBe(false);
+  });
+
+  it("never groups a collected edition with a single volume", () => {
+    expect(isSameBook(record({ ...STRIKE, title: "Strike", collected: true }), dupuis())).toBe(false);
+  });
+
+  it("ignores a 'roman' suffix after a colon and the case and accents of the title", () => {
+    expect(isSameBook(record({ title: "Le Secret : roman", author: "Jean Dupont" }), record({ title: "le secret", author: "Jean Dupont" }))).toBe(true);
+  });
+
+  it("takes a record without series for the same book when the album has its own title, and not for a series name", () => {
+    expect(isSameBook(record({ ...STRIKE }), record({ title: "Strike", author: "Hermann" }))).toBe(true);
+    const vagabond = { title: "Vagabond", series: "Vagabond", volume: 3, author: "Inoue" };
+    expect(isSameBook(record(vagabond), record({ title: "Vagabond", author: "Inoue" }))).toBe(false);
+  });
+
+  it("accepts a series spelled differently ('Jeremiah .' and 'Jeremiah')", () => {
+    expect(isSameBook(record({ ...STRIKE, series: "Jeremiah ." }), dupuis())).toBe(true);
+  });
+
+  it("needs compatible authors: one surname in common, or one author missing", () => {
+    expect(isSameBook(record({ ...STRIKE, author: "Someone Else" }), dupuis())).toBe(false);
+    expect(isSameBook(record({ ...STRIKE, author: undefined }), dupuis())).toBe(true);
+  });
+
+  it("gives one candidate per book, the other editions inside it, best first, and no nested editions", () => {
+    const third = record({ ...STRIKE, publisher: "Dupuis", year: 1995, needsCheck: true });
+    const match = rank(SPINE, [dupuis(), hachette(), third]);
+    expect(match.candidates).toHaveLength(1);
+    expect(match.candidates[0].editions).toHaveLength(2);
+    expect(match.candidates[0].editions?.every((edition) => edition.editions === undefined)).toBe(true);
+  });
+
+  it("keeps the volumes of one series apart, so that no cap of five cuts tome 1 away", () => {
+    const series = { title: "Vagabond", series: "Vagabond", author: "Inoue" };
+    const tomes = [1, 2, 3, 4, 5, 6, 7].map((volume) => record({ ...series, volume }));
+    // No number read: the volumes tie, and the user is asked for the volume, with all of them.
+    const match = rank({ title: "Vagabond Inoue" }, tomes);
+    expect(match.askVolume).toBe(true);
+    expect(match.candidates.map((candidate) => candidate.volume)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // Tome 3 read: it is the one, and the others are not kept.
+    expect(rank({ title: "Vagabond 3" }, tomes).candidates[0].volume).toBe(3);
+  });
+});
+
+describe("2. choosing the edition that represents the book", () => {
+  it("picks the publisher printed on the spine", () => {
+    const match = rank({ ...SPINE, publisher: "DUPUIS" }, [hachette(), dupuis()]);
+    expect(match.candidates[0]).toMatchObject({ publisher: "Dupuis" });
+    expect(match.candidates[0].editions?.[0]).toMatchObject({ publisher: "Hachette" });
+  });
+
+  it("is likely, not sure, of one of two editions when nothing on the spine tells which", () => {
+    const match = rank(SPINE, [dupuis(), hachette()]);
+    expect(match.confidence).toBe("likely");
+    expect(match.candidates).toHaveLength(1);
+    expect(match.candidates[0].editions).toHaveLength(1);
+  });
+
+  it("takes the volume number that was read before the other criteria", () => {
+    const vaillant = { series: "Michel Vaillant", author: "Jean Graton", publisher: "Dargaud" };
+    const old = record({ ...vaillant, title: "Le galérien", volume: 35 });
+    const reissue = record({ ...vaillant, title: "Le Galérien", volume: 2, publisher: "Graton Éditions", year: 2020 });
+    const match = rank({ title: "LE GALERIEN MICHEL VAILLANT 2" }, [old, reissue]);
+    expect(match.candidates[0]).toMatchObject({ volume: 2 });
+  });
+
+  it("puts a book club after the other editions, unless its publisher is on the spine", () => {
+    const club = record({ ...STRIKE, publisher: "France Loisirs", year: 2010 });
+    const plain = record({ ...STRIKE, publisher: "Dupuis", year: 1988 });
+    expect(rank(SPINE, [club, plain]).candidates[0].publisher).toBe("Dupuis");
+    expect(rank({ ...SPINE, title: "HERMANN JEREMIAH 13 STRIKE FRANCE LOISIRS" }, [club, plain]).candidates[0].publisher).toBe("France Loisirs");
+  });
+
+  it("puts a record flagged needsCheck after a clean one, and a French one before a foreign one", () => {
+    const flagged = record({ ...STRIKE, publisher: "Dupuis", year: 2000, needsCheck: true });
+    const clean = record({ ...STRIKE, publisher: "Hachette", year: 1990 });
+    expect(rank(SPINE, [flagged, clean]).candidates[0].publisher).toBe("Hachette");
+    const foreign = record({ ...STRIKE, publisher: "Hachette", year: 2000, french: false });
+    expect(rank(SPINE, [foreign, clean]).candidates[0].publisher).toBe("Hachette");
+    expect(rank(SPINE, [foreign, clean]).candidates[0].french).toBe(true);
+  });
+
+  it("ranks a group by the best score of its records", () => {
+    const match = rank({ ...SPINE, publisher: "DUPUIS" }, [hachette(), dupuis()]);
+    const best = scoreRecord({ ...SPINE, publisher: "DUPUIS" }, dupuis());
+    expect(match.candidates[0].score).toBeCloseTo(best, 10);
+    expect(match.candidates[0].editions?.[0].score).toBeLessThan(best);
+  });
+});
+
+describe("3. sure, likely or unsure", () => {
+  it("compares a sure edition with the next different book, and is unsure when that one ties", () => {
+    const other = record({ title: "Strike", series: "Jeremiah", volume: 13, author: "Someone Else", french: true });
+    expect(rank({ ...SPINE, publisher: "DUPUIS" }, [dupuis(), other]).confidence).toBe("sure");
+    // Same spine, two books that score alike: the lead is nil, whatever the editions.
+    const tie = [record({ ...STRIKE, author: "Hermann", publisher: "Dupuis" }), record({ ...STRIKE, author: "Someone Else", publisher: "Dupuis" })];
+    expect(rank({ title: "JEREMIAH 13 STRIKE", publisher: "DUPUIS" }, tie).confidence).toBe("unsure");
+  });
+
+  it("is never likely for a single short word", () => {
+    expect(rank({ title: "SHERMAN" }, [record({ title: "Sherman", author: "Someone" })]).confidence).toBe("unsure");
+    expect(rank({ title: "Grasser" }, [record({ title: "Grasser", author: "Someone" })]).confidence).toBe("unsure");
+  });
+
+  it("is never likely for two authors read without any word of the title, even alone", () => {
+    const tananarive = record({ title: "Tananarive", authors: ["Sylvain Vallée", "Mark Eacersall"], author: "Sylvain Vallée" });
+    expect(rank({ title: "VALLEE EACERSALL" }, [tananarive]).confidence).toBe("unsure");
+  });
+
+  it("is never likely for a collected edition, unless the spine says so", () => {
+    const box = record({ title: "Jeremiah intégrale", author: "Hermann", publisher: "Dupuis", collected: true });
+    expect(rank({ title: "HERMANN JEREMIAH DUPUIS" }, [box]).confidence).toBe("unsure");
+    // With "integrale" on the spine it may be likely (or sure, the strict rules are not relaxed).
+    expect(["likely", "sure"]).toContain(rank({ title: "HERMANN JEREMIAH INTEGRALE DUPUIS" }, [box]).confidence);
+  });
+
+  it("is never likely for a record that needs a check", () => {
+    expect(rank(SPINE, [dupuis()]).confidence).toBe("sure");
+    expect(rank(SPINE, [{ ...dupuis(), needsCheck: true }]).confidence).toBe("unsure");
+  });
+
+  it("is likely when the first book clearly beats the next different book, but is not sure of a misread spine", () => {
+    // "HERMANNSTRIKE" is glued: read loosely, never sure.
+    const first = record({ title: "Strike", author: "Hermann", french: true });
+    const other = record({ title: "Strike", author: "Someone Else", french: false });
+    expect(rank({ title: "HERMANNSTRIKE" }, [first, other]).confidence).toBe("likely");
+  });
+
+  it("is unsure when the first book only just beats the next different book, and both fit alike", () => {
+    const first = record({ title: "Histoire naturelle", author: "Buffon", year: 1800 });
+    const second = record({ title: "Histoire naturelle", author: "Leclerc", year: 1790 });
+    expect(rank({ title: "HISTOIRE NATURELLE" }, [first, second]).confidence).toBe("unsure");
+  });
+
+  it("is not unsure when the books tie but only the first has its author read on the spine", () => {
+    const byAuthor = record({ title: "Histoire naturelle", author: "Buffon" });
+    const otherAuthor = record({ title: "Histoire naturelle", author: "Leclerc" });
+    const match = rank({ title: "HISTOIRE NATURELLE BUFFON" }, [otherAuthor, byAuthor]);
+    expect(match.candidates[0].author).toBe("Buffon");
+    expect(match.confidence).not.toBe("unsure");
+  });
+
+  it("is unsure of a title whose volume is a series volume without its number", () => {
+    const tome = record({ title: "Vagabond", series: "Vagabond", volume: 3, author: "Inoue" });
+    expect(rank({ title: "Vagabond Inoue" }, [tome]).confidence).toBe("unsure");
+  });
+
+  it("is never likely for a record whose words are not read", () => {
+    expect(rank({ title: "Dragon Ball Toriyama" }, [record({ title: "Dragon", author: "Someone" })]).confidence).toBe("unsure");
+    expect(isGoodChoice(rank({ title: "Dragon Ball Toriyama" }, [record({ title: "Dragon", author: "Someone" })]))).toBe(false);
+  });
+});
+
+describe("4. asking the volume of a series", () => {
+  const PECAU = "Jean-Pierre Pécau";
+  const TITLES = ["Ultima Thulé", "Nuit blanche", "Rouge sang", "Eaux noires", "Cité perdue", "Dernier jour"];
+  const volumes = TITLES.map((title, i) => record({ title, series: "Le grand jeu", volume: i + 1, author: PECAU, publisher: "Pika" }));
+  const SPINE_GRAND_JEU = { title: "PECAU PIHPOVIC THORN LE GRAND JEU" };
+
+  it("lists every volume of the series, by number, when no number and no own title is read", () => {
+    const match = rank(SPINE_GRAND_JEU, volumes);
+    expect(match.askVolume).toBe(true);
+    expect(match.confidence).toBe("unsure");
+    expect(match.candidates.map((candidate) => candidate.volume)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("asks nothing when only one volume of the series is known", () => {
+    expect(rank(SPINE_GRAND_JEU, volumes.slice(0, 1)).askVolume).toBeUndefined();
+  });
+
+  it("asks nothing when a number read matches a volume", () => {
+    expect(rank({ title: "PECAU PIHPOVIC THORN LE GRAND JEU 3" }, volumes).askVolume).toBeUndefined();
+  });
+
+  it("asks nothing when an own title is read", () => {
+    expect(rank({ title: "PECAU PIHPOVIC THORN ULTIMA THULE LE GRAND JEU" }, volumes).askVolume).toBeUndefined();
+  });
+
+  it("prefers the series of the author on the spine, and drops the other books", () => {
+    const unrelated = record({ title: "Le grand jeu", author: "Someone Else", publisher: "Other" });
+    const match = rank(SPINE_GRAND_JEU, [unrelated, ...volumes]);
+    expect(match.askVolume).toBe(true);
+    expect(match.candidates.every((candidate) => candidate.series === "Le grand jeu")).toBe(true);
+    expect(match.candidates).toHaveLength(6);
+  });
+
+  it("lists up to 60 volumes, collected ones last", () => {
+    const many = Array.from({ length: 62 }, (_, i) => record({ title: `Tome ${i + 1}`, series: "Le grand jeu", volume: i + 1, author: PECAU }));
+    const match = rank(SPINE_GRAND_JEU, [...many, record({ title: "Intégrale", series: "Le grand jeu", author: PECAU, collected: true, volume: 0 })]);
+    expect(match.candidates).toHaveLength(60);
+    expect(match.candidates[0].volume).toBe(1);
+  });
+});
+
+describe("5. ranking fixes", () => {
+  it("judges the own title of a volume by its own words, not by the words of its series", () => {
+    const michel = { series: "Michel Vaillant", author: "Jean Graton" };
+    const avant = record({ ...michel, title: "Michel avant Vaillant", volume: 4 });
+    const galerien = record({ ...michel, title: "Le galérien", volume: 35 });
+    const match = rank({ title: "KM. 357 Graton MICHEL VAILLANT" }, [avant, galerien]);
+    expect(match.candidates.map((candidate) => candidate.title)).not.toContain("Michel avant Vaillant");
+  });
+
+  it("gives a small bonus to the author read on the spine", () => {
+    const spine = { title: "Vagabond Inoue" };
+    expect(scoreRecord(spine, record({ title: "Vagabond", author: "Takehiko Inoue" }))).toBeGreaterThan(
+      scoreRecord(spine, record({ title: "Vagabond", author: "Someone Else" })) + 0.05
+    );
+  });
+
+  it("ranks the series of the author read ('ERVAIS') above a book of another author ('Huchet')", () => {
+    const spine = { title: "ERVAIS LES CHEMINS DE Compostelle" };
+    const servais = record({ title: "Les chemins de Compostelle", author: "Jean-Claude Servais" });
+    const huchet = record({ title: "Chemins de Compostelle", author: "Patrick Huchet" });
+    expect(scoreRecord(spine, servais)).toBeGreaterThan(scoreRecord(spine, huchet));
+    expect(rank(spine, [huchet, servais]).candidates[0].author).toBe("Jean-Claude Servais");
+  });
+
+  it("prefers the French edition when both fit, and the foreign one when the spine is in its language", () => {
+    const french = record({ title: "Les aventures de Tintin", author: "Hergé", french: true });
+    const foreign = record({ title: "Tintin", series: "The Adventures of Tintin", author: "Hergé", french: false });
+    expect(rank({ title: "TINTIN LES AVENTURES HERGE" }, [foreign, french]).candidates[0]).toMatchObject({ french: true });
+    expect(rank({ title: "THE ADVENTURES OF TINTIN HERGE" }, [french, foreign]).candidates[0]).toMatchObject({ french: false });
+  });
+
+  it("keeps a book under the minimum when only one common word is shared and three long words are unexplained", () => {
+    const dragon = record({ title: "Dragon", author: "Someone" });
+    expect(scoreRecord({ title: "Dragon Quest Akira Toriyama Shonen" }, dragon)).toBeLessThan(MIN_SCORE);
+    expect(rank({ title: "Dragon Quest Akira Toriyama Shonen" }, [dragon]).candidates).toHaveLength(0);
+    // Two shared words: the same book is still there.
+    expect(scoreRecord({ title: "Dragon Quest Akira Toriyama Shonen" }, record({ title: "Dragon Quest", author: "Akira Toriyama" }))).toBeGreaterThan(MIN_SCORE);
+  });
+});
+
+describe("6. unsure lists, the incomplete pool and isGoodChoice", () => {
+  it("keeps at most five different books in an unsure list", () => {
+    const books = ["Mons", "Lille", "Gand", "Liège", "Namur", "Bruges", "Ypres"].map((city) => record({ title: "Histoire naturelle", author: city }));
+    const match = rank({ title: "HISTOIRE NATURELLE" }, books);
+    expect(match.confidence).toBe("unsure");
+    expect(match.candidates).toHaveLength(5);
+  });
+
+  it("downgrades a sure match of an incomplete pool to likely, not to unsure", () => {
+    const pool = [dupuis()];
+    expect(rank(SPINE, pool).confidence).toBe("sure");
+    expect(fromPool(SPINE, pool, false).confidence).toBe("likely");
+    expect(fromPool(SPINE, pool, true).confidence).toBe("sure");
+  });
+
+  it("is a good choice when likely, and when the score is sure", () => {
+    expect(isGoodChoice({ confidence: "likely", candidates: [{ ...dupuis(), score: 0.6 }] })).toBe(true);
+    expect(isGoodChoice({ confidence: "unsure", candidates: [{ ...dupuis(), score: 0.5 }] })).toBe(false);
+    expect(isGoodChoice({ confidence: "unsure", candidates: [{ ...dupuis(), score: 0.9 }] })).toBe(true);
+  });
+});
