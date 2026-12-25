@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { decodeCtc, findLines, readLine } from "./textReader";
-import type { Matrix, Picture, RunModel, Tensor, TextBox } from "./types";
+import { decodeCtc, findLines, readLine, toTensor } from "./textReader";
+import type { Matrix, Picture, Pixels, RunModel, Tensor, TextBox } from "./types";
 
 const DICT = ["a", "b"];
 /** blank, a, b, space */
@@ -252,5 +252,53 @@ describe("findLines", () => {
     expect(input.data[0]).toBeCloseTo((1 - 0.485) / 0.229, 5); // blue
     expect(input.data[plane]).toBeCloseTo((0 - 0.456) / 0.224, 5); // green
     expect(input.data[2 * plane]).toBeCloseTo((0.2 - 0.406) / 0.225, 5); // red
+  });
+});
+
+/** The tensor as written before the lookup table: one division and one normalisation for every value. */
+function formulaTensor(pixels: Pixels, width: number, mean: number[], std: number[]): Float32Array {
+  const { height, data } = pixels;
+  const plane = height * width;
+  const out = new Float32Array(3 * plane);
+  for (let c = 0; c < 3; c += 1) {
+    const byte = 2 - c;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < pixels.width; x += 1) {
+        const value = data[(y * pixels.width + x) * 4 + byte] / 255;
+        out[c * plane + y * width + x] = (value - mean[c]) / std[c];
+      }
+    }
+  }
+  return out;
+}
+
+describe("toTensor", () => {
+  const DET_MEAN = [0.485, 0.456, 0.406];
+  const DET_STD = [0.229, 0.224, 0.225];
+  const REC_MEAN = [0.5, 0.5, 0.5];
+  const REC_STD = [0.5, 0.5, 0.5];
+
+  it("gives the same bits as the formula, with every byte value and the padding", () => {
+    // 256 columns: each byte value once per channel, in every channel
+    const wide: Pixels = { width: 256, height: 2, data: new Uint8ClampedArray(256 * 2 * 4) };
+    for (let p = 0; p < 256 * 2; p += 1) {
+      const value = p % 256;
+      wide.data.set([value, (value * 7) % 256, (value * 13) % 256, 255], p * 4);
+    }
+    for (const [pixels, width, mean, std] of [
+      [wide, 256, DET_MEAN, DET_STD],
+      [wide, 320, REC_MEAN, REC_STD],
+    ] as const) {
+      const got = toTensor(pixels, width, [...mean], [...std]);
+      expect(got.dims).toEqual([1, 3, pixels.height, width]);
+      expect(new Uint8Array(got.data.buffer)).toEqual(new Uint8Array(formulaTensor(pixels, width, [...mean], [...std]).buffer));
+    }
+  });
+
+  it("writes zeros in the padding, right of the picture", () => {
+    const pixels: Pixels = { width: 2, height: 1, data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255]) };
+    const got = toTensor(pixels, 4, REC_MEAN, REC_STD);
+    // channel 0 (blue) of the picture pixels, then the padding of that row
+    expect(Array.from(got.data.slice(0, 4))).toEqual([1, -1, 0, 0]);
   });
 });

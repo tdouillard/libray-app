@@ -127,19 +127,25 @@ export function decodeCtc(output: Tensor, dict: string[]): { text: string; confi
 }
 
 /** Writes the pixels as a [1, 3, height, width] tensor: channels B, G, R, normalised with mean and std. */
-function toTensor(pixels: Pixels, width: number, mean: number[], std: number[]): Tensor {
+export function toTensor(pixels: Pixels, width: number, mean: number[], std: number[]): Tensor {
   const { height, data } = pixels;
   const plane = height * width;
   // Columns right of the picture stay 0: the padding, which is zero once normalised
   const out = new Float32Array(3 * plane);
-  for (let c = 0; c < 3; c += 1) {
-    // RGBA byte of each channel: blue is at 2, green at 1, red at 0
-    const byte = 2 - c;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < pixels.width; x += 1) {
-        const value = data[(y * pixels.width + x) * 4 + byte] / 255;
-        out[c * plane + y * width + x] = (value - mean[c]) / std[c];
-      }
+  // The normalised value of each byte, per channel: looked up instead of divided and subtracted for every pixel.
+  const [blue, green, red] = [0, 1, 2].map((c) => {
+    const values = new Float32Array(256);
+    for (let byte = 0; byte < 256; byte += 1) values[byte] = (byte / 255 - mean[c]) / std[c];
+    return values;
+  });
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < pixels.width; x += 1) {
+      // RGBA bytes of the pixel: red at 0, green at 1, blue at 2
+      const p = (y * pixels.width + x) * 4;
+      const o = y * width + x;
+      out[o] = blue[data[p + 2]];
+      out[plane + o] = green[data[p + 1]];
+      out[2 * plane + o] = red[data[p]];
     }
   }
   return { data: out, dims: [1, 3, height, width] };
