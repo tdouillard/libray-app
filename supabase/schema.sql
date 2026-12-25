@@ -295,6 +295,9 @@ end $$;
 -- a query asked once comes back at once the next time. The database fetches the answer itself, in the background, with
 -- pg_net (asynchronous: no connection is held). Members can read a kept answer and ask for one, never write one.
 -- Nothing identifies the user: a row is the public answer to the words read on a spine.
+-- Never add schema `net` to the exposed schemas (PostgREST): its tables are writable by every role on the Supabase image,
+-- so a member who could reach them could forge an answer for everybody. The functions below do nothing when pg_net's
+-- tables are missing (no error).
 create extension if not exists pg_net;
 
 create table if not exists library.catalogue_pages (
@@ -329,32 +332,30 @@ language sql immutable set search_path = '' as $$
   from (select n, substr(s, n, 1) as c from generate_series(1, char_length(s)) n) chars
 $$;
 
--- True only when members cannot write the answers pg_net stores. Without this, a member could insert a fake answer for
--- the id of a pending request (net._http_response is readable and writable by PUBLIC on the Supabase image; a member
--- did exactly that in the test), and every member would then get it. While it is false, both functions below do
--- nothing: no fetch, and no answer taken from the table. The platform owner (supabase_admin) must close the tables.
--- (A CASE, not AND: the privilege checks must not run when the pg_net tables are missing.)
-create or replace function library.catalogue_trusted() returns boolean
-language sql stable set search_path = '' as $$
+-- The records of a BnF answer, or null when it is not a usable answer: anything but status 200 with an SRU response,
+-- no search diagnostic (a diagnostic inside one record, such as "erreur de traitement", does not fail the search),
+-- under 1 MB, and a numberOfRecords of at most 9 digits (a longer one is refused, never cast). Never raises.
+create or replace function library.catalogue_records(status integer, content text) returns integer
+language sql immutable set search_path = '' as $$
   select case
-    when to_regclass('net._http_response') is null or to_regclass('net.http_request_queue') is null then false
-    when has_table_privilege('anon', 'net._http_response', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
-      or has_table_privilege('authenticated', 'net._http_response', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
-      or has_table_privilege('anon', 'net.http_request_queue', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
-      or has_table_privilege('authenticated', 'net.http_request_queue', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then false
-    else has_table_privilege('net._http_response', 'SELECT') and has_table_privilege('net._http_response', 'INSERT')
+    when status is distinct from 200 or content is null then null
+    when octet_length(content) >= 1048576 then null
+    when position('searchRetrieveResponse' in content) = 0 then null
+    when regexp_replace(content, '<(?:[A-Za-z0-9]+:)?recordData>.*?</(?:[A-Za-z0-9]+:)?recordData>', '', 'g')
+         ~ '<(?:[A-Za-z0-9]+:)?diagnostics[\s>]' then null
+    else substring(content from '<(?:[A-Za-z0-9]+:)?numberOfRecords>\s*([0-9]{1,9})\s*<')::integer
   end
 $$;
 
 -- The kept answer of a query, or null: unknown, not yet fetched, or failed (a failed fetch is forgotten, so that it
 -- can be asked again). Never waits and never starts a fetch (keep_catalogue_page does). Raises 'no_access' as bookstore_page.
+-- Its own lookup of the answer; collect_catalogue_pages() stores the others.
 create or replace function library.catalogue_page(cql text, max_records integer)
 returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   keep_days constant integer := 30;     -- an answer is kept this long ...
   empty_days constant integer := 7;     -- ... an answer with no record only this long
-  max_bytes constant integer := 1048576;
   k text;
   page library.catalogue_pages%rowtype;
   reply record;
@@ -366,7 +367,7 @@ begin
      or catalogue_page.max_records is null or catalogue_page.max_records not between 1 and 200 then
     raise exception 'invalid_query';
   end if;
-  if not library.catalogue_trusted() then return null; end if;
+  if to_regclass('net._http_response') is null then return null; end if;
 
   k := library.catalogue_key(catalogue_page.cql, catalogue_page.max_records);
   select * into page from library.catalogue_pages p where p.key = k;
@@ -381,16 +382,11 @@ begin
 
   -- Pending: look for the answer. No row yet means the fetch is still running (or pg_net has not stored it).
   if page.request_id is null then return null; end if;
-  select r.status_code, r.content, r.timed_out, r.error_msg into reply
-    from net._http_response r where r.id = page.request_id;
+  select r.status_code, r.content into reply from net._http_response r where r.id = page.request_id;
   if not found then return null; end if;
 
-  n := substring(reply.content from '<(?:[A-Za-z0-9]+:)?numberOfRecords>\s*([0-9]+)\s*<')::integer;
-  if reply.status_code = 200
-     and octet_length(reply.content) < max_bytes
-     and position('searchRetrieveResponse' in reply.content) > 0
-     and reply.content !~ '<(?:[A-Za-z0-9]+:)?diagnostics[\s>]'
-     and n is not null then
+  n := library.catalogue_records(reply.status_code, reply.content);
+  if n is not null then
     update library.catalogue_pages p set body = reply.content, records = n, fetched_at = now(), request_id = null
       where p.key = k and p.request_id = page.request_id;
     return reply.content;
@@ -401,11 +397,45 @@ begin
   return null;
 end $$;
 
+-- Stores or forgets, by the same rules as catalogue_page(), every pending page whose answer is in net._http_response.
+-- Called by keep_catalogue_page() under its lock, so that the answers of a whole scan are kept although nobody reads
+-- them (pg_net keeps its responses about 6 hours). One bad answer does not stop the others: each row has its own
+-- block. Private: no grant to anybody. Returns how many pages were stored.
+create or replace function library.collect_catalogue_pages() returns integer
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  rec record;
+  n integer;
+  stored integer := 0;
+begin
+  if to_regclass('net._http_response') is null then return 0; end if;
+  for rec in
+    select p.key, p.request_id, r.status_code, r.content
+    from library.catalogue_pages p join net._http_response r on r.id = p.request_id
+    where p.body is null and p.request_id is not null
+  loop
+    begin
+      n := library.catalogue_records(rec.status_code, rec.content);
+      if n is not null then
+        update library.catalogue_pages p set body = rec.content, records = n, fetched_at = now(), request_id = null
+          where p.key = rec.key and p.request_id = rec.request_id;
+        stored := stored + 1;
+      else
+        delete from library.catalogue_pages p where p.key = rec.key and p.request_id = rec.request_id;
+      end if;
+    exception when others then
+      delete from library.catalogue_pages p where p.key = rec.key and p.request_id = rec.request_id;
+    end;
+  end loop;
+  return stored;
+end $$;
+
 -- Starts the fetch of a query's answer in the background, unless it is kept or already pending. A fetch pending for
 -- more than 2 minutes is lost and is started again. Nothing is returned: the answer comes through catalogue_page().
--- At most 60 fetches a minute for everybody; the others are skipped without an error. The advisory lock serializes the
--- callers, so two of them asking for one query start one fetch. Also deletes the pages older than 30 days and keeps only
--- the 3000 newest.
+-- Each call first stores the answers that came in (collect_catalogue_pages). Then it deletes the pages older than 30
+-- days, and the oldest ones while the newest 3000 pages or more than 60 MB of bodies (pg_column_size, compressed) are
+-- kept. At most 60 fetches a minute for everybody; the others are skipped without an error. The advisory lock serializes
+-- the callers, so two of them asking for one query start one fetch.
 create or replace function library.keep_catalogue_page(cql text, max_records integer)
 returns void
 language plpgsql volatile security definer set search_path = '' as $$
@@ -415,6 +445,7 @@ declare
   pending_minutes constant integer := 2;
   max_per_minute constant integer := 60;
   max_pages constant integer := 3000;
+  max_bytes constant bigint := 60 * 1024 * 1024;
   k text;
   page library.catalogue_pages%rowtype;
   ttl interval;
@@ -426,15 +457,25 @@ begin
      or keep_catalogue_page.max_records is null or keep_catalogue_page.max_records not between 1 and 200 then
     raise exception 'invalid_query';
   end if;
-  if not library.catalogue_trusted() then return; end if;
+  if to_regclass('net._http_response') is null or to_regprocedure('net.http_get(text,jsonb,jsonb,integer)') is null then
+    return;
+  end if;
 
   -- Held until the end of the transaction.
   perform pg_advisory_xact_lock(hashtext('library.catalogue_pages'));
+  perform library.collect_catalogue_pages();
 
   delete from library.catalogue_pages p
     where coalesce(p.fetched_at, p.requested_at) < now() - make_interval(days => keep_days);
-  delete from library.catalogue_pages p where p.key in (
-    select q.key from library.catalogue_pages q order by coalesce(q.fetched_at, q.requested_at) desc offset max_pages);
+  with ranked as (
+    select p.key,
+      row_number() over (order by coalesce(p.fetched_at, p.requested_at) desc, p.key) as place,
+      sum(coalesce(pg_column_size(p.body), 0)) over (
+        order by coalesce(p.fetched_at, p.requested_at) desc, p.key rows between unbounded preceding and current row) as kept_bytes
+    from library.catalogue_pages p
+  )
+  delete from library.catalogue_pages p using ranked r
+    where p.key = r.key and (r.place > max_pages or r.kept_bytes > max_bytes);
 
   k := library.catalogue_key(keep_catalogue_page.cql, keep_catalogue_page.max_records);
   select * into page from library.catalogue_pages p where p.key = k;
@@ -485,7 +526,8 @@ grant execute on function library.claim_ai_photo() to authenticated;
 revoke all on library.catalogue_pages from public, anon, authenticated;
 revoke all on function library.catalogue_key(text, integer) from public, anon, authenticated;
 revoke all on function library.catalogue_encode(text) from public, anon, authenticated;
-revoke all on function library.catalogue_trusted() from public, anon, authenticated;
+revoke all on function library.catalogue_records(integer, text) from public, anon, authenticated;
+revoke all on function library.collect_catalogue_pages() from public, anon, authenticated;
 revoke all on function library.catalogue_page(text, integer) from public, anon;
 grant execute on function library.catalogue_page(text, integer) to authenticated;
 revoke all on function library.keep_catalogue_page(text, integer) from public, anon;

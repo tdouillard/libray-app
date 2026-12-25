@@ -127,21 +127,12 @@ order by s.key;
 `library.catalogue_pages` keeps the BnF catalogue answers (the SRU requests of the shelf scan), so that a query already asked by anyone comes back at once.
 
 - **What is kept**: the search words read on the spines, as the query, and the public catalogue answer to it. No user id, no email, no user agent: a row is the same for everybody.
-- **Who writes**: only the database. `library.keep_catalogue_page()` starts the request with `pg_net` (`net.http_get`, asynchronous, 30 s at most) and `library.catalogue_page()` stores the answer when it is read. Members can call the two functions and nothing else: no grant on the table, RLS on with no policy.
-- **Limits**: an answer is kept 30 days, an answer with no record 7 days. A pending request older than 2 minutes is lost and asked again. At most 60 requests a minute for everybody (the others are skipped). At most 3000 pages: each call of `keep_catalogue_page()` deletes the pages older than 30 days and the ones beyond the 3000 newest. An answer that is not a 200 SRU answer without diagnostics, or is over 1 MB, is forgotten and can be asked again.
+- **Who writes**: only the database. `library.keep_catalogue_page()` starts the request with `pg_net` (`net.http_get`, asynchronous, 30 s at most). Each call of `keep_catalogue_page()` and `catalogue_page()` stores the answers that came in (`collect_catalogue_pages()`, private). Members can call the two functions and nothing else: no grant on the table, RLS on with no policy.
+- **When an answer is stored**: the app calls `keep_catalogue_page()` for each query, then once more for the last one, 40 s after the last call of the scan. Each call stores every answer that came in, so a scan is kept even though nobody reads it. pg_net keeps its responses about 6 hours; an answer no call collects in that time is lost, and its query is asked again.
+- **Limits**: an answer is kept 30 days, an answer with no record 7 days. A pending request older than 2 minutes is lost and asked again. At most 60 requests a minute for everybody (the others are skipped). Each call of `keep_catalogue_page()` deletes the pages older than 30 days, then the oldest pages while the newest 3000 pages, or more than 60 MB of bodies (`pg_column_size`, compressed on disk), are kept. An answer that is not a 200 SRU answer without a search diagnostic, is over 1 MB, or has a `numberOfRecords` of more than 9 digits, is forgotten and can be asked again. A diagnostic inside one record does not fail the search.
 - **In the app**: `services/catalogueCache.ts`. A search waits at most 800 ms for the kept answer. After 3 failures in a row (or a 404 before the migration) the app stops asking until the page is reloaded.
 - **Empty it**: as the project owner, in the SQL editor: `delete from library.catalogue_pages;`. The next searches fill it again.
-
-**Precondition on the platform.** On the Supabase image that was tested (`supabase/postgres` 17), the `pg_net` tables are readable and writable by every role (`PUBLIC`): a member could insert a fake answer for a pending request and have everybody served it. The migration role (`postgres`) cannot revoke that (it does not own the tables). So the functions do nothing until `library.catalogue_trusted()` is true, which needs the platform owner (`supabase_admin`) to run, once:
-
-```sql
-revoke all on net._http_response, net.http_request_queue from public;
-grant select, insert, update, delete on net._http_response, net.http_request_queue to postgres;
-revoke all on sequence net.http_request_queue_id_seq from public;
-grant usage, select, update on sequence net.http_request_queue_id_seq to postgres;
-```
-
-Until then the cache is off: nothing is fetched and nothing is served, and the app behaves as before. Check with `select library.catalogue_trusted()` as `postgres`.
+- **Never expose `net`.** The `pg_net` tables (`net._http_response`, `net.http_request_queue`) are readable and writable by every role on the Supabase image. `net` must never be added to the exposed schemas (Settings → API → Exposed schemas). Checked on production: `net` answers PGRST106 (not exposed). If pg_net is missing, the cache does nothing and raises no error.
 
 ## Deployment
 

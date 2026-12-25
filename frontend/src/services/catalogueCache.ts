@@ -14,6 +14,8 @@ const SLOW_MS = 800;
 const MAX_FAILURES = 3;
 /** Requests to keep an answer in flight at once. */
 const MAX_FETCHES = 2;
+/** The last query sent to keep is sent once more this long after it went out: this collects the end of a scan. */
+const FLUSH_MS = 40_000;
 
 let failures = 0;
 let stopped = false;
@@ -21,6 +23,8 @@ let stopped = false;
 const asked = new Set<string>();
 const queue: Array<() => Promise<void>> = [];
 let running = 0;
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSent: { cql: string; limit: number } | null = null;
 
 /* The database's limits (schema.sql): 1 to 1500 characters, 1 to 200 records. Counted in code points, as PostgreSQL does. */
 function valid(cql: string, limit: number): boolean {
@@ -63,7 +67,7 @@ export function cachedPage(cql: string, limit: number, signal?: AbortSignal): Pr
   });
 }
 
-/** Starts one request, at most MAX_FETCHES at a time. */
+/** Starts queued requests, at most MAX_FETCHES at a time. */
 function pump(): void {
   while (running < MAX_FETCHES && queue.length > 0) {
     const job = queue.shift()!;
@@ -75,6 +79,29 @@ function pump(): void {
   }
 }
 
+/** One keep request. Never rejects. */
+function sendKeep(cql: string, limit: number): Promise<void> {
+  return Promise.resolve()
+    .then(() => rest("/rpc/keep_catalogue_page", { method: "POST", body: { cql, max_records: limit } }))
+    .then(
+      () => {
+        failures = 0;
+      },
+      (error: unknown) => failed(error),
+    );
+}
+
+/* Sends the last query once more. Does not re-arm the timer: it runs once per keepPage call that went out. */
+function flush(): void {
+  flushTimer = undefined;
+  const last = lastSent;
+  if (!last || stopped) return;
+  queue.push(async () => {
+    if (!stopped) await sendKeep(last.cql, last.limit);
+  });
+  pump();
+}
+
 /** Asks the database to keep the answer for next time. Fire and forget: once per query and page load, never rejects. */
 export function keepPage(cql: string, limit: number): void {
   if (stopped || !hub.user || !valid(cql, limit)) return;
@@ -83,12 +110,10 @@ export function keepPage(cql: string, limit: number): void {
   asked.add(key);
   queue.push(async () => {
     if (stopped) return;
-    try {
-      await rest("/rpc/keep_catalogue_page", { method: "POST", body: { cql, max_records: limit } });
-      failures = 0;
-    } catch (error) {
-      failed(error);
-    }
+    lastSent = { cql, limit };
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flush, FLUSH_MS);
+    await sendKeep(cql, limit);
   });
   pump();
 }

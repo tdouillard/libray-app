@@ -198,6 +198,72 @@ describe("keepPage", () => {
   });
 });
 
+describe("the last query, sent once more", () => {
+  it("is sent again 40 s after the last keep call went out, and only once", async () => {
+    const { keepPage } = await load();
+
+    keepPage("scan last", 20);
+    await flush();
+    expect(mocks.rest).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(39_999);
+    expect(mocks.rest).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.rest).toHaveBeenCalledTimes(2);
+    expect(mocks.rest.mock.calls[1]).toEqual(["/rpc/keep_catalogue_page", { method: "POST", body: { cql: "scan last", max_records: 20 } }]);
+
+    // Sent by the timer, it does not start another one.
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(mocks.rest).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts 40 s from the last query that went out", async () => {
+    const { keepPage } = await load();
+
+    keepPage("first", 20);
+    await vi.advanceTimersByTimeAsync(20_000);
+    keepPage("second", 20);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(mocks.rest).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(mocks.rest).toHaveBeenCalledTimes(3);
+    expect(mocks.rest.mock.calls[2][1]).toEqual({ method: "POST", body: { cql: "second", max_records: 20 } });
+  });
+
+  it("is not moved by a query that was already asked in this page load", async () => {
+    const { keepPage } = await load();
+
+    keepPage("once", 20);
+    await vi.advanceTimersByTimeAsync(30_000);
+    keepPage("once", 20);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.rest).toHaveBeenCalledTimes(2);
+  });
+
+  it("has no timer when nothing was sent", async () => {
+    mocks.hub.user = null;
+    const { keepPage } = await load();
+
+    keepPage(CQL, 20);
+    keepPage("", 20);
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(mocks.rest).not.toHaveBeenCalled();
+  });
+
+  it("is not sent once the app has stopped asking", async () => {
+    mocks.rest.mockRejectedValueOnce(apiError(404));
+    const { keepPage } = await load();
+
+    keepPage("gone", 20);
+    await flush();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(mocks.rest).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("stopping", () => {
   it("stops both calls after 3 failures in a row", async () => {
     mocks.rest.mockRejectedValue(new Error("network"));
