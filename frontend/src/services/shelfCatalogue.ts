@@ -5,19 +5,57 @@ import { coverage, keywords, tokensOf } from "./shelfText";
 
 /** The catalogues the shelf search asks: how a request is made and how an answer becomes records. */
 
-/** The BnF usually answers in 1 to 5 seconds, but now and then takes far longer. */
-export const TIMEOUT_MS = 30000;
+/** The BnF usually answers in 1 to 5 seconds: a request for 20 records or fewer gives up after this long. */
+export const TIMEOUT_MS = 15000;
+/** Requests of 100 records or more really take about 20 seconds. */
+export const LONG_TIMEOUT_MS = 30000;
 
 export const abortError = () => new DOMException("The search was aborted.", "AbortError");
 
-export async function get(url: string, signal?: AbortSignal): Promise<Response> {
+/**
+ * A catalogue request that failed. It is overloaded when the catalogue asks to slow down (429), fails (5xx), is too
+ * slow (timeout) or does not answer at all (no status). Any other status is a plain failure of the request.
+ */
+export class CatalogueError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly timeout = false
+  ) {
+    super(message);
+    this.name = "CatalogueError";
+  }
+
+  get overloaded(): boolean {
+    return this.timeout || this.status === undefined || this.status === 429 || this.status >= 500;
+  }
+}
+
+export const isOverload = (error: unknown) => error instanceof CatalogueError && error.overloaded;
+
+/**
+ * Fetches a catalogue URL, giving up after `timeoutMs`. An abort by the user is thrown as it is (an AbortError),
+ * a timeout or a network failure as a CatalogueError.
+ */
+export async function get(url: string, signal?: AbortSignal, timeoutMs = TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
+  let timedOut = false;
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, TIMEOUT_MS);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   signal?.addEventListener("abort", abort);
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    let response: Response;
+    try {
+      response = await fetch(url, { signal: controller.signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (timedOut) throw new CatalogueError(`timeout after ${timeoutMs} ms`, undefined, true);
+      throw new CatalogueError(error instanceof Error ? error.message : "network error");
+    }
+    if (!response.ok) throw new CatalogueError(`HTTP ${response.status}`, response.status);
     return response;
   } finally {
     clearTimeout(timer);
