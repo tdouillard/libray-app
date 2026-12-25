@@ -27,6 +27,7 @@ const STATUS_STYLE: Record<ShelfItemStatus, { icon: string; tone: string }> = {
   unclear: { icon: "?", tone: "bg-slate-100 text-slate-700" },
   searching: { icon: "🔎", tone: "bg-indigo-100 text-indigo-800" },
   found: { icon: "✔", tone: "bg-emerald-100 text-emerald-800" },
+  likely: { icon: "✨", tone: "bg-teal-100 text-teal-800" },
   choose: { icon: "?", tone: "bg-amber-100 text-amber-900" },
   notFound: { icon: "✖", tone: "bg-rose-100 text-rose-800" },
   duplicate: { icon: "=", tone: "bg-violet-100 text-violet-800" },
@@ -59,6 +60,7 @@ export function ShelfProgress({ state, reader, photo, queued = false, folded = f
   // Counts of zero say nothing, except when no book was found.
   const parts = [
     t("scan.progress.partFound", { n: state.found }),
+    state.likely > 0 && t("scan.progress.partLikely", { n: state.likely }),
     state.choose > 0 && t("scan.progress.partChoose", { n: state.choose }),
     state.notFound > 0 && t("scan.progress.partNotFound", { n: state.notFound }),
     state.duplicate > 0 && t("scan.progress.partDuplicate", { n: state.duplicate }),
@@ -132,7 +134,7 @@ export function ShelfProgress({ state, reader, photo, queued = false, folded = f
               ? t("scan.progress.queued")
               : preparing
                 ? t("scan.progress.reading")
-                : t("scan.progress.title", { read: state.read, total: state.total, found: state.found })}
+                : t("scan.progress.title", { read: state.read, total: state.total, found: state.found + state.likely })}
           </p>
         </div>
         {over ? (

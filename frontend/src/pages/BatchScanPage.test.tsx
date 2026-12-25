@@ -282,4 +282,20 @@ describe("BatchScanPage (shelf photos)", () => {
     expect(await screen.findByText("Done: 1 found.")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /To review/ })).toHaveAttribute("aria-selected", "true");
   });
+
+  it("says how many books the app picked for the user, above the save button", async () => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      events.onRead("a", [{ title: "GOETZ FANE" }]);
+    });
+    mocks.quick.mockResolvedValue({ confidence: "likely", candidates: [{ isbn: ISBN, title: "Goetz", french: true, score: 1 }] });
+    renderPage();
+
+    choosePhoto("shelf.jpg");
+
+    const notice = await screen.findByRole("button", { name: "1 auto-selected: check them before saving" });
+    // Tapping it goes to the list to review, where the picked book is.
+    await userEvent.click(notice);
+    expect(screen.getByRole("button", { name: "Add 1 book to library" })).toBeEnabled();
+  });
 });

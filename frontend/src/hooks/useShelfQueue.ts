@@ -59,13 +59,14 @@ const NO_SPINES: ShelfScanState = {
   read: 0,
   searched: 0,
   found: 0,
+  likely: 0,
   choose: 0,
   notFound: 0,
   duplicate: 0,
   ignored: 0,
 };
 
-const emptyTotals = (): ShelfTotals => ({ added: 0, duplicate: 0, choose: 0, unmatched: 0, ignored: 0 });
+const emptyTotals = (): ShelfTotals => ({ added: 0, likely: 0, duplicate: 0, choose: 0, unmatched: 0, ignored: 0 });
 
 const abortError = () => new DOMException("The scan was stopped.", "AbortError");
 

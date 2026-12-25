@@ -9,7 +9,7 @@ import { isGoodChoice, spineLabel, type DetectedSpine, type ShelfMatch, type She
  * is not sure is held until the end of the reading. No React here: the page renders the state it receives through onChange.
  */
 
-export type ShelfItemStatus = "waiting" | "reading" | "unclear" | "searching" | "found" | "choose" | "notFound" | "duplicate" | "stopped";
+export type ShelfItemStatus = "waiting" | "reading" | "unclear" | "searching" | "found" | "likely" | "choose" | "notFound" | "duplicate" | "stopped";
 
 export interface ShelfItem {
   id: string;
@@ -32,6 +32,7 @@ export interface ShelfScanState {
   /** Spines whose search is over (added to the batch, one way or another). */
   searched: number;
   found: number;
+  likely: number;
   choose: number;
   notFound: number;
   duplicate: number;
@@ -57,6 +58,7 @@ const conclusive = (match: ShelfMatch | null) => !!match && (match.confidence ==
 
 const OUTCOME: Record<Exclude<DetectedResult, "ignored">, ShelfItemStatus> = {
   added: "found",
+  likely: "likely",
   duplicate: "duplicate",
   choose: "choose",
   unmatched: "notFound",
@@ -117,6 +119,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
       read: entries.filter((e) => e.spine || e.status === "unclear").length,
       searched: entries.filter((e) => e.done).length,
       found: count("found"),
+      likely: count("likely"),
       choose: count("choose"),
       notFound: count("notFound"),
       duplicate: count("duplicate"),

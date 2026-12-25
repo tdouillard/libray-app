@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ScannedBook } from "../hooks/useScanBatch";
 import { I18nProvider } from "../i18n/I18nContext";
@@ -93,23 +93,96 @@ describe("ScannedBookRow (shelf photo)", () => {
     const other = { isbn: "9782800118543", title: "Strike (new edition)", french: true, score: 0.9 };
     const { onChoose } = setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: [...entry.candidates!, other] });
     expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Suggestions (1)" }));
     // The same button closes the list again.
-    await userEvent.click(screen.getByRole("button", { name: "Change", expanded: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Suggestions (1)", expanded: true }));
     expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Change", expanded: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Suggestions (1)", expanded: false }));
     // So does tapping the current one.
     await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/, pressed: true }));
     expect(onChoose).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /new edition/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Suggestions (1)" }));
     await userEvent.click(screen.getByRole("button", { name: /new edition/ }));
     expect(onChoose).toHaveBeenCalledWith("1", other.isbn);
   });
 
-  it("has no change button on a book the app was sure of", () => {
+  it("has no suggestions button on a book the app was sure of, nor when nothing else is offered", () => {
     setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined });
-    expect(screen.queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Suggestions/ })).not.toBeInTheDocument();
+    setup({ ...entry, status: "found", isbn: "9782800115948", candidates: [entry.candidates![0]] });
+    expect(screen.queryByRole("button", { name: /Suggestions/ })).not.toBeInTheDocument();
+  });
+
+  it("counts the other books and editions in the suggestions, not the one picked", () => {
+    const edition = (isbn: string) => ({ isbn, title: "Strike", french: true, score: 1 });
+    setup({
+      ...entry,
+      status: "found",
+      isbn: "9782800115948",
+      candidates: [{ ...entry.candidates![0], editions: [edition("9782800115949"), edition("9782800115950")] }, { ...edition("9782800118543"), title: "Other" }],
+    });
+    expect(screen.getByRole("button", { name: "Suggestions (3)" })).toBeInTheDocument();
+  });
+
+  it("lists the editions of a book under it, and marks the one picked", async () => {
+    const edition = (isbn: string, publisher: string, year: number) => ({ isbn, title: "Strike", publisher, year, french: true, score: 1 });
+    const { onChoose } = setup({
+      ...entry,
+      status: "found",
+      isbn: "9782800115949",
+      title: "Strike",
+      candidates: [{ ...entry.candidates![0], editions: [edition("9782800115949", "Dupuis", 1990), edition("9782800115950", "Glénat", 2001)] }],
+    });
+    // The other edition and the other book: the one picked is not counted.
+    await userEvent.click(screen.getByRole("button", { name: "Suggestions (2)" }));
+    const editions = within(screen.getByRole("group", { name: "Other editions" }));
+    expect(editions.getByRole("button", { name: "Dupuis · 1990 · 9782800115949", pressed: true })).toHaveClass("min-h-[44px]");
+    await userEvent.click(editions.getByRole("button", { name: "Glénat · 2001 · 9782800115950" }));
+    expect(onChoose).toHaveBeenCalledWith("1", "9782800115950");
+  });
+
+  it("says the book was picked by the app, and that its number was guessed", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, autoSelected: true, guessedVolume: true });
+    expect(screen.getByText("Auto-selected")).toBeInTheDocument();
+    expect(screen.getByText("Number guessed from the neighbouring books")).toBeInTheDocument();
+  });
+
+  it("confirms the book the app picked when the user taps it", async () => {
+    const other = { isbn: "9782800118543", title: "Strike (new edition)", french: true, score: 0.9 };
+    const { onChoose } = setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", autoSelected: true, candidates: [entry.candidates![0], other] });
+    await userEvent.click(screen.getByRole("button", { name: "Suggestions (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/, pressed: true }));
+    expect(onChoose).toHaveBeenCalledWith("1", "9782800115948");
+  });
+
+  it("warns when the library owns another edition of the book, but not when it owns this one", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, ownedEdition: true });
+    expect(screen.getByText("Other edition owned")).toBeInTheDocument();
+  });
+
+  it("does not warn about another edition for a book the library owns as it is", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, owned: true, ownedEdition: true });
+    expect(screen.getByText("Owned")).toBeInTheDocument();
+    expect(screen.queryByText("Other edition owned")).not.toBeInTheDocument();
+  });
+
+  it("asks which volume as a grid, by number, with the title; the volumes without number come last", async () => {
+    const volume = (isbn: string, title: string, number?: number) => ({ isbn, title, series: "Jeremiah", volume: number, french: true, score: 1 });
+    const { onChoose } = setup({
+      ...entry,
+      askVolume: true,
+      candidates: [volume("9782800000003", "La terre creuse", 3), volume("9782800000099", "Hors série"), volume("9782800000001", "Strike", 1)],
+    });
+    expect(screen.getByText("Which volume?")).toBeInTheDocument();
+    const names = screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"))
+      .filter((name) => ["1 · Strike", "3 · La terre creuse", "Hors série"].includes(name ?? ""));
+    expect(names).toEqual(["1 · Strike", "3 · La terre creuse", "Hors série"]);
+    expect(screen.getByRole("button", { name: "3 · La terre creuse" })).toHaveClass("min-h-[44px]");
+    await userEvent.click(screen.getByRole("button", { name: "3 · La terre creuse" }));
+    expect(onChoose).toHaveBeenCalledWith("1", "9782800000003");
   });
 
   it("makes each candidate at least 44 px high, to tap on a phone", () => {
