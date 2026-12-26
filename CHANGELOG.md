@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.44.3 - 2026-12-26
+
+### Patch Changes
+
+- Signing out ends the session on this device only, no longer on every device.
+- Several open tabs no longer end each other's session when they renew it.
+
 ## 0.44.2 - 2026-12-26
 
 ### Patch Changes

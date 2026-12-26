@@ -93,7 +93,7 @@ describe("sign-in and sign-out through the Hub", () => {
     await appAuth(client, location).signOut();
 
     // The session is ended on the server (this browser), then the browser is sent to the Hub.
-    expect(calls[0].url).toBe(`${PROJECT}/auth/v1/logout`);
+    expect(calls[0].url).toBe(`${PROJECT}/auth/v1/logout?scope=local`);
     expect(client.user).toBeNull();
     expect(localStorage.getItem(SESSION_KEY)).toBeNull();
 
