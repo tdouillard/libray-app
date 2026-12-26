@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.43.2 - 2026-12-26
+
+### Patch Changes
+
+- The app opens again on iPads and iPhones older than iOS 16.4, instead of staying on a white page.
+
 ## 0.43.1 - 2026-12-26
 
 ### Patch Changes

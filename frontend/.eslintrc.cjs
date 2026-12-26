@@ -10,6 +10,11 @@ module.exports = {
     // The Hub's responses are untyped JSON: `any` is the honest type at those edges.
     "@typescript-eslint/no-explicit-any": "off",
     "@typescript-eslint/no-non-null-assertion": "off",
+    // Safari before 16.4 throws on a lookbehind: at the top of a module it leaves the whole app blank.
+    "no-restricted-syntax": [
+      "error",
+      { selector: "Literal[regex.pattern=/\\(\\?<[=!]/]", message: "No regex lookbehind: Safari before 16.4 does not support it." },
+    ],
   },
   overrides: [
     {

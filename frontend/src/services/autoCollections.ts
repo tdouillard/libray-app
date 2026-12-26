@@ -80,24 +80,26 @@ function romanToNumber(text: string): number | null {
 
 /*
  * Volume wording left in titles by catalogues and stores. Each match ends the series name.
- * Word edges are written (?<![\p{L}\d]) / (?![\p{L}\d]) because \b is ASCII only and fails before "É".
+ * Word edges are written (^|[^\p{L}\d]) / (?![\p{L}\d]) because \b is ASCII only and fails before "É". The first group
+ * is what precedes the wording and stays in the name. No lookbehind: Safari before 16.4 throws on it when the module
+ * loads, which leaves the whole app blank.
  */
 const TITLE_MARKERS: Array<{ re: RegExp; number: (m: RegExpMatchArray) => number | null }> = [
   // "La Horde du contrevent T03 - La Flaque de Lapsane", "Black-Box T06" (capital T only: "t" is a common word end).
-  { re: /[\s.,:\-–]*(?<![\p{L}\d])T\s?0*(\d+)(?![\p{L}\d]).*$/u, number: (m) => Number(m[1]) },
+  { re: /(^|[^\p{L}\d])T\s?0*(\d+)(?![\p{L}\d]).*$/u, number: (m) => Number(m[2]) },
   // "L'âge d'eau. Deuxième partie", "Terra prohibita. Premier acte"
   {
-    re: /[\s.,:\-–]*(?<![\p{L}\d])(premi[eè]re?|premier|deuxi[eè]me|seconde?|troisi[eè]me|quatri[eè]me|cinqui[eè]me|derni[eè]re?)\s+(partie|acte|[ée]poque|livre|cycle)(?![\p{L}\d]).*$/iu,
-    number: (m) => ORDINALS[m[1].toLowerCase()] ?? null,
+    re: /(^|[^\p{L}\d])(premi[eè]re?|premier|deuxi[eè]me|seconde?|troisi[eè]me|quatri[eè]me|cinqui[eè]me|derni[eè]re?)\s+(partie|acte|[ée]poque|livre|cycle)(?![\p{L}\d]).*$/iu,
+    number: (m) => ORDINALS[m[2].toLowerCase()] ?? null,
   },
   // "Les guerres de Lucas. Épisode II"
   {
-    re: /[\s.,:\-–]*(?<![\p{L}\d])(?:[ée]pisode|partie|livre|cycle|acte)\s+([ivxlc]+|\d+)(?![\p{L}\d]).*$/iu,
-    number: (m) => (/^\d+$/.test(m[1]) ? Number(m[1]) : romanToNumber(m[1])),
+    re: /(^|[^\p{L}\d])(?:[ée]pisode|partie|livre|cycle|acte)\s+([ivxlc]+|\d+)(?![\p{L}\d]).*$/iu,
+    number: (m) => (/^\d+$/.test(m[2]) ? Number(m[2]) : romanToNumber(m[2])),
   },
-  // "Les aventures de Laink et Terracid (1)"
-  { re: /\s*\((\d+)\)\s*$/, number: (m) => Number(m[1]) },
 ];
+/** "Les aventures de Laink et Terracid (1)" */
+const BRACKETED_VOLUME = /\s*\((\d+)\)\s*$/;
 
 /** Series name of a title, plus the volume read from it ("Black-Box T06" -> "Black-Box", 6). */
 export function seriesTitle(title: string): { name: string; volume: number | null } {
@@ -105,10 +107,17 @@ export function seriesTitle(title: string): { name: string; volume: number | nul
   let volume: number | null = null;
   for (const marker of TITLE_MARKERS) {
     const match = name.match(marker.re);
-    if (match && match.index && match.index > 0) {
+    if (!match) continue;
+    const before = name.slice(0, match.index! + match[1].length).replace(/[\s.,:\-–]+$/, "");
+    if (before) {
       volume ??= marker.number(match);
-      name = name.slice(0, match.index);
+      name = before;
     }
+  }
+  const bracketed = name.match(BRACKETED_VOLUME);
+  if (bracketed?.index) {
+    volume ??= Number(bracketed[1]);
+    name = name.slice(0, bracketed.index);
   }
   name = stripVolume(name).replace(/[\s.,:;\-–/]+$/, "").trim();
   return { name: name || title.trim(), volume };

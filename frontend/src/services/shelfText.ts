@@ -78,7 +78,7 @@ export const volumesRead = (spine: DetectedSpine): number[] => {
 
 /** "2/2" on a spine: the second part of two. The only number that is never misread for something else. */
 export const partRead = (spine: DetectedSpine): number | undefined => {
-  const match = /(?<!\d)([1-9])\s?\/\s?([2-9])(?!\d)/.exec(spine.title);
+  const match = /(?:^|\D)([1-9])\s?\/\s?([2-9])(?!\d)/.exec(spine.title);
   return match && Number(match[1]) <= Number(match[2]) ? Number(match[1]) : undefined;
 };
 

@@ -815,8 +815,9 @@ export const ALL_REFRESH_FIELDS: RefreshFields = {
   originalTitle: true,
 };
 
-const MANGA_HINT = /(?<![\p{L}\d])(manga|manhwa|manhua|shonen|shōnen|seinen|shojo|shōjo|josei|light novel|kana|ki-oon|kurokawa|pika|doki-doki|meian|akata|kazé|kaze|taifu|tonkam)(?![\p{L}\d])/iu;
-const BD_HINT = /(?<![\p{L}\d])(bandes? dessinées?|comics?|graphic novels?|bd|cartoons?|comic strips?|dargaud|dupuis|lombard|casterman|futuropolis|urban comics|spirou|tintin)(?![\p{L}\d])/iu;
+// No lookbehind in these: Safari before 16.4 throws on it, which leaves the whole app blank.
+const MANGA_HINT = /(?:^|[^\p{L}\d])(manga|manhwa|manhua|shonen|shōnen|seinen|shojo|shōjo|josei|light novel|kana|ki-oon|kurokawa|pika|doki-doki|meian|akata|kazé|kaze|taifu|tonkam)(?![\p{L}\d])/iu;
+const BD_HINT = /(?:^|[^\p{L}\d])(bandes? dessinées?|comics?|graphic novels?|bd|cartoons?|comic strips?|dargaud|dupuis|lombard|casterman|futuropolis|urban comics|spirou|tintin)(?![\p{L}\d])/iu;
 
 /**
  * Best guess of the category from what the catalogues said (tags/subjects, publisher, title).
