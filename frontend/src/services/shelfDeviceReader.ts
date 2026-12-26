@@ -1,5 +1,4 @@
-import { readShelfWithModels, modelsSupported } from "./spineModels";
-import { ensureModels } from "./spineModels/modelFiles";
+import { readShelfWithModels, modelsSupported, warmReaders } from "./spineModels";
 import type { ShelfReadEvents, ShelfReader } from "./shelfScanTypes";
 import { readShelf } from "./shelfReader";
 
@@ -43,7 +42,10 @@ export const readShelfOnDevice: ShelfReader = async (photo, events) => {
   }
 };
 
-/** Downloads the networks ahead of the photo. A failure is not reported: the scan downloads them again, or falls back. */
+/**
+ * Gets the networks ready ahead of the photo: downloaded, then the workers start and build their networks while the
+ * user takes the photo. A failure is not reported: the scan downloads them again, or starts the workers itself.
+ */
 export function prepareShelfReader(): void {
-  if (modelsSupported()) void ensureModels().catch(() => undefined);
+  warmReaders();
 }

@@ -15,9 +15,10 @@ export function modelsSupported(): boolean {
   );
 }
 
-/** Workers that read the spines: one on a phone with little memory, up to three otherwise. */
+/** Workers that read the spines: one on a phone with little memory, up to four on a big one. */
 export function poolSize(memory: number | undefined, cores: number): number {
   if (memory !== undefined && memory < 4) return 1;
+  if (memory !== undefined && memory >= 8 && cores >= 8) return 4;
   // Safari does not tell the memory, and closes a page that takes too much of it.
   return Math.min(memory === undefined ? 2 : 3, Math.max(1, Math.floor(cores / 2)));
 }
@@ -46,6 +47,10 @@ let pool: Slot[] = [];
 let queue: Promise<unknown> = Promise.resolve();
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let scans = 0;
+/** True while a photo is read: the warm-up then leaves the pool to the scan. */
+let scanning = false;
+/** Bumped when the workers are stopped: a warm-up that was waiting for the models then starts no worker. */
+let epoch = 0;
 
 const abortError = () => new DOMException("The shelf scan was stopped", "AbortError");
 
@@ -74,11 +79,22 @@ function spawn(): Slot {
 
 const live = (): Slot[] => pool.filter((slot) => !slot.broken);
 
+/**
+ * Starts a worker. Asked to warm up, it builds its networks at once: they are read from the cache while the photo is
+ * taken, or while the other workers find the spines, instead of after the first spine is sent.
+ */
+function addWorker(warm: boolean): Slot {
+  const slot = spawn();
+  pool.push(slot);
+  if (warm) slot.worker.postMessage({ type: "warm" } satisfies WorkerRequest);
+  return slot;
+}
+
 /** Adds workers up to `size`. A worker that cannot start is not a failure of the scan: the others read the spines. */
 function growTo(size: number): void {
   while (live().length < size) {
     try {
-      pool.push(spawn());
+      addWorker(true);
     } catch {
       return;
     }
@@ -92,8 +108,37 @@ function retire(slot: Slot): void {
 }
 
 function stopWorkers(): void {
+  epoch += 1;
   for (const slot of pool) slot.worker.terminate();
   pool = [];
+}
+
+/** Stops the workers after IDLE_MS without a photo. */
+function armIdle(): void {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(stopWorkers, IDLE_MS);
+}
+
+/** Workers for a scan: one on a phone with little memory, see poolSize. */
+const sizeOfPool = () => poolSize((navigator as { deviceMemory?: number }).deviceMemory, navigator.hardwareConcurrency ?? 1);
+
+/**
+ * Gets the reader ready before the photo is taken: the models are downloaded, then the workers start and build their
+ * networks. Nothing is reported, and a failure costs nothing: a scan starts the workers as it would have. Idle workers
+ * stop after IDLE_MS, as after a scan. Nothing is done while a photo is read (the scan takes the pool) or when the
+ * device cannot run the networks.
+ */
+export function warmReaders(): void {
+  if (!modelsSupported()) return;
+  const started = epoch;
+  ensureModels().then(
+    () => {
+      if (scanning || started !== epoch) return;
+      growTo(sizeOfPool());
+      armIdle();
+    },
+    () => undefined
+  );
 }
 
 function send(slot: Slot, message: WorkerRequest): Promise<WorkerReply> {
@@ -148,11 +193,13 @@ async function readOnce(photo: Blob, events: ShelfReadEvents): Promise<void> {
     };
     signal?.addEventListener("abort", onAbort, { once: true });
   });
+  scanning = true;
   try {
     await Promise.race([detectAndRead(photo, events), stopped]);
   } finally {
     signal?.removeEventListener("abort", onAbort);
-    idleTimer = setTimeout(stopWorkers, IDLE_MS);
+    scanning = false;
+    armIdle();
   }
 }
 
@@ -163,14 +210,18 @@ async function detectAndRead(photo: Blob, events: ShelfReadEvents): Promise<void
     if (!signal?.aborted) send();
   };
   const scan = ++scans;
-  const size = poolSize((navigator as { deviceMemory?: number }).deviceMemory, navigator.hardwareConcurrency ?? 1);
+  const size = sizeOfPool();
 
+  const started = epoch;
   await ensureModels((percent) => say(() => events.onStage?.({ step: "download", percent })));
+  // Stopped while the models were downloaded: no worker starts for a scan that is over.
+  if (started !== epoch) return;
   say(() => events.onStage?.({ step: "search" }));
 
   try {
-    // One worker finds the spines; the others start loading only now.
-    if (live().length === 0) pool.push(spawn());
+    // One worker finds the spines, and it reads them once found: it is not warmed up (the others are, see growTo).
+    // A pool warmed up before the photo leaves it as it is.
+    if (live().length === 0) addWorker(false);
     const detector = live()[0];
     const detection = ask(detector, { type: "detect", scan, photo }, "spines").catch((error: Error) => {
       retire(detector);

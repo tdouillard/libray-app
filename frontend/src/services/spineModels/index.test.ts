@@ -49,6 +49,9 @@ const photo = (name: string) => new Blob([name], { type: "image/jpeg" });
 /** Waits until the check holds: the reader works in steps that go through promises. */
 const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
 
+/** What a worker was asked to do, without the warm-up requests. */
+const jobs = (worker: FakeWorker) => worker.messages.filter((message) => (message as { type: string }).type !== "warm");
+
 /** Records every call of the events, in order, as one line each. */
 function recorder() {
   const log: string[] = [];
@@ -65,6 +68,7 @@ function recorder() {
 let readShelfWithModels: typeof import("./index").readShelfWithModels;
 let modelsSupported: typeof import("./index").modelsSupported;
 let poolSize: typeof import("./index").poolSize;
+let warmReaders: typeof import("./index").warmReaders;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -74,7 +78,7 @@ beforeEach(async () => {
   vi.stubGlobal("Worker", FakeWorker);
   // Two cores: one worker, so the first tests follow a single worker.
   vi.stubGlobal("navigator", { hardwareConcurrency: 2 });
-  ({ readShelfWithModels, modelsSupported, poolSize } = await import("./index"));
+  ({ readShelfWithModels, modelsSupported, poolSize, warmReaders } = await import("./index"));
 });
 
 afterEach(() => {
@@ -165,7 +169,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("starts no extra worker until the detection is under way, then shares the spines between them", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const { events } = recorder();
     const job = readShelfWithModels(photo("a"), events);
     const detector = await waitForWorker();
@@ -175,15 +179,15 @@ describe("readShelfWithModels", () => {
 
     detector.reply({ type: "spines", boxes: [box(0), box(100), box(200), box(300)], previews: ["a", "b", "c", "d"] });
     const [, second, third] = FakeWorker.created;
-    await until(() => second.messages.length === 1 && third.messages.length === 1);
+    await until(() => jobs(second).length === 1 && jobs(third).length === 1);
     expect(detector.messages[1]).toMatchObject({ type: "read", box: box(0) });
-    expect(second.messages[0]).toMatchObject({ type: "read", box: box(100) });
-    expect(third.messages[0]).toMatchObject({ type: "read", box: box(200) });
+    expect(jobs(second)[0]).toMatchObject({ type: "read", box: box(100) });
+    expect(jobs(third)[0]).toMatchObject({ type: "read", box: box(200) });
 
     // The first worker to answer takes the spine left over.
     second.reply({ type: "books", books: [book("Goetz")] });
-    await until(() => second.messages.length === 2);
-    expect(second.messages[1]).toMatchObject({ type: "read", box: box(300) });
+    await until(() => jobs(second).length === 2);
+    expect(jobs(second)[1]).toMatchObject({ type: "read", box: box(300) });
 
     detector.reply({ type: "books", books: [book("A")] });
     third.reply({ type: "books", books: [book("C")] });
@@ -193,14 +197,14 @@ describe("readShelfWithModels", () => {
   });
 
   it("hands the spine of an extra worker that fails to another one, and the scan goes on", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const { log, events } = recorder();
     const job = readShelfWithModels(photo("a"), events);
     const detector = await waitForWorker();
     await until(() => detector.messages.length === 1);
     detector.reply({ type: "spines", boxes: [box(0), box(100), box(200)], previews: ["a", "b", "c"] });
     const [, second, third] = FakeWorker.created;
-    await until(() => second.messages.length === 1 && third.messages.length === 1);
+    await until(() => jobs(second).length === 1 && jobs(third).length === 1);
 
     third.crash("out of memory");
     await until(() => third.terminated);
@@ -237,7 +241,7 @@ describe("readShelfWithModels", () => {
   });
 
   it("stops at once on abort: rejects with AbortError, terminates the workers and reports nothing more", async () => {
-    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
     const { log, events } = recorder();
     const controller = new AbortController();
     const job = readShelfWithModels(photo("a"), { ...events, signal: controller.signal });
@@ -295,15 +299,131 @@ describe("readShelfWithModels", () => {
   });
 });
 
+describe("pool of four", () => {
+  it("starts four workers for a scan on a big device", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 8 });
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => jobs(detector).length === 1);
+    expect(FakeWorker.created).toHaveLength(4);
+    detector.reply({ type: "spines", boxes: [], previews: [] });
+    await job;
+  });
+});
+
+describe("warmReaders", () => {
+  beforeEach(() => {
+    vi.stubGlobal("OffscreenCanvas", class {});
+    vi.stubGlobal("createImageBitmap", () => undefined);
+  });
+
+  /** A download the test finishes by hand: every call waits for the same gate. */
+  function gate(): () => void {
+    let open!: () => void;
+    const done = new Promise<void>((resolve) => (open = resolve));
+    ensureModels.mockImplementation(() => done);
+    return open;
+  }
+
+  it("starts the pool and builds the networks once the models are downloaded, and not before", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
+    const open = gate();
+    warmReaders();
+    await Promise.resolve();
+    expect(FakeWorker.created).toHaveLength(0);
+
+    open();
+    await until(() => FakeWorker.created.length === 3);
+    for (const worker of FakeWorker.created) expect(worker.messages).toEqual([{ type: "warm" }]);
+  });
+
+  it("leaves the warmed pool to the scan: no worker is started twice", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
+    warmReaders();
+    await until(() => FakeWorker.created.length === 3);
+
+    const { log, events } = recorder();
+    const job = readShelfWithModels(photo("a"), events);
+    const detector = await waitForWorker();
+    await until(() => jobs(detector).length === 1);
+    detector.reply({ type: "spines", boxes: [box(0)], previews: ["a"] });
+    await until(() => jobs(detector).length === 2);
+    detector.reply({ type: "books", books: [book("Asterix le Gaulois")] });
+    await job;
+    expect(FakeWorker.created).toHaveLength(3);
+    expect(log.some((line) => line.startsWith("read:") && line.endsWith(":Asterix le Gaulois"))).toBe(true);
+  });
+
+  it("stops the warmed workers after 60 seconds when no photo comes", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { hardwareConcurrency: 2 });
+    warmReaders();
+    // Lets the download (already done) and the warm-up run, without moving the clock.
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(FakeWorker.created).toHaveLength(1);
+
+    vi.advanceTimersByTime(59_999);
+    expect(FakeWorker.created[0].terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(FakeWorker.created[0].terminated).toBe(true);
+  });
+
+  it("does nothing on a device that cannot run the networks", async () => {
+    vi.stubGlobal("Worker", undefined);
+    warmReaders();
+    await Promise.resolve();
+    expect(ensureModels).not.toHaveBeenCalled();
+  });
+
+  it("starts no worker when the scan is stopped while the models download", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
+    const open = gate();
+    warmReaders();
+    const controller = new AbortController();
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), { ...events, signal: controller.signal });
+    await until(() => ensureModels.mock.calls.length === 2);
+
+    controller.abort();
+    await expect(job).rejects.toMatchObject({ name: "AbortError" });
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(FakeWorker.created).toHaveLength(0);
+  });
+
+  it("terminates the warmed workers when a scan is stopped, and starts no more", async () => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory: 6 });
+    warmReaders();
+    await until(() => FakeWorker.created.length === 3);
+
+    const controller = new AbortController();
+    const { events } = recorder();
+    const job = readShelfWithModels(photo("a"), { ...events, signal: controller.signal });
+    await until(() => jobs(FakeWorker.created[0]).length === 1);
+    controller.abort();
+    await expect(job).rejects.toMatchObject({ name: "AbortError" });
+    expect(FakeWorker.created.every((worker) => worker.terminated)).toBe(true);
+    expect(FakeWorker.created).toHaveLength(3);
+  });
+});
+
 describe("poolSize", () => {
   it("keeps one worker with little memory", () => {
     expect(poolSize(2, 8)).toBe(1);
+    expect(poolSize(2, 16)).toBe(1);
   });
 
   it("uses half the cores, between one and three", () => {
     expect(poolSize(undefined, 2)).toBe(1);
     expect(poolSize(undefined, 4)).toBe(2);
-    expect(poolSize(8, 16)).toBe(3);
+    expect(poolSize(6, 16)).toBe(3);
+  });
+
+  it("uses four workers on a device with 8 GB and at least 8 cores", () => {
+    expect(poolSize(8, 8)).toBe(4);
+    expect(poolSize(8, 16)).toBe(4);
+    expect(poolSize(8, 6)).toBe(3);
   });
 
   it("stops at two when the browser hides the memory (Safari)", () => {
