@@ -1,6 +1,8 @@
 import { booksOfSpine, usualThickness } from "../shelfReader";
 import { looksLikeTitle, type DetectedSpine } from "../shelfSearch";
 import type { ShelfReadEvents, ShelfReader } from "../shelfScanTypes";
+import { uprightPhoto } from "../image";
+import { MAX_PHOTO_SIDE } from "./canvasPicture";
 import { ensureModels } from "./modelFiles";
 import type { WorkerReply, WorkerRequest } from "./shelf.worker";
 import type { SpineBox } from "./types";
@@ -203,7 +205,7 @@ async function readOnce(photo: Blob, events: ShelfReadEvents): Promise<void> {
   }
 }
 
-async function detectAndRead(photo: Blob, events: ShelfReadEvents): Promise<void> {
+async function detectAndRead(original: Blob, events: ShelfReadEvents): Promise<void> {
   const { signal } = events;
   // Nothing is reported after an abort, not even by a step that was already running.
   const say = (send: () => void) => {
@@ -217,6 +219,8 @@ async function detectAndRead(photo: Blob, events: ShelfReadEvents): Promise<void
   // Stopped while the models were downloaded: no worker starts for a scan that is over.
   if (started !== epoch) return;
   say(() => events.onStage?.({ step: "search" }));
+  const photo = await uprightPhoto(original, MAX_PHOTO_SIDE);
+  if (started !== epoch) return;
 
   try {
     // One worker finds the spines, and it reads them once found: it is not warmed up (the others are, see growTo).

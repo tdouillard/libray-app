@@ -125,13 +125,20 @@ async function read(picture: Picture, box: SpineBox): Promise<DetectedSpine[]> {
   return Promise.all(found.map(({ spine, lines }) => describe(picture, spine, lines)));
 }
 
+/** Older Safari refuses the option with a TypeError. The page has then turned the photo upright (uprightPhoto). */
+const decode = (photo: Blob) =>
+  createImageBitmap(photo, { imageOrientation: "from-image" }).catch((error: unknown) => {
+    if (error instanceof TypeError) return createImageBitmap(photo);
+    throw error;
+  });
+
 /** The photo of the scan in progress, decoded once: every spine is cut from it. */
 let decoded: { scan: number; bitmap: ImageBitmap; picture: Picture; reduced?: Blob } | undefined;
 async function pictureOf(scan: number, photo: Blob, reduce = false): Promise<Picture> {
   if (decoded?.scan !== scan) {
     decoded?.bitmap.close();
     decoded = undefined;
-    let bitmap = await createImageBitmap(photo, { imageOrientation: "from-image" });
+    let bitmap = await decode(photo);
     const reduced = reduce ? await reducePhoto(bitmap) : undefined;
     if (reduced) {
       bitmap.close();
