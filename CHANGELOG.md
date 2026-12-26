@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.44.0 - 2026-12-26
+
+### Minor Changes
+
+- Settings: administrators see the errors of the app, for all users, with their details to copy.
+
 ## 0.43.6 - 2026-12-26
 
 ### Patch Changes

@@ -134,7 +134,9 @@ order by s.key;
 - Never stored: a photo, a file name, the query of a URL, a key, a token, an email address. A message is free text of the browser or a library, with those taken out.
 - Not seen: an error that stops the app's script from loading at all (a syntax the browser does not know).
 
-As the project owner, in the SQL editor:
+Administrators read the errors in the app: Settings, section Errors (`components/ErrorLogPanel.tsx`): filter, details, copy, delete.
+
+Or as the project owner, in the SQL editor:
 
 ```sql
 -- The latest errors, with their last steps.

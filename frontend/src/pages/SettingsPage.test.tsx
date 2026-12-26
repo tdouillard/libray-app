@@ -8,10 +8,11 @@ import { I18nProvider } from "../i18n/I18nContext";
 import { initAppSettings, SETTINGS_APP_ID } from "../appSettings";
 
 // The kit's auth object, signed in as "me" (services/hub.ts exports it).
-const { auth, user } = vi.hoisted(() => {
+const { auth, user, access } = vi.hoisted(() => {
   const user = { id: "u1", email: "me@example.com", user_metadata: {} } as Record<string, unknown>;
   return {
     user,
+    access: { isAdmin: false },
     auth: {
       signedIn: true,
       user,
@@ -25,8 +26,8 @@ const { auth, user } = vi.hoisted(() => {
     },
   };
 });
-vi.mock("../services/hub", () => ({ auth }));
-vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user }) }));
+vi.mock("../services/hub", () => ({ auth, rest: vi.fn().mockResolvedValue([]) }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user, isAdmin: access.isAdmin }) }));
 // No library shares in these tests: the Sharing section shows its "off" state.
 vi.mock("../services/sharing", () => ({
   getMyShare: vi.fn().mockResolvedValue(null),
@@ -67,6 +68,7 @@ describe("settings from the profile menu", () => {
   });
 
   afterEach(() => {
+    access.isAdmin = false;
     window.localStorage.clear();
     document.cookie = "hub_prefs=; Path=/; Max-Age=0";
     document.documentElement.removeAttribute("data-theme");
@@ -83,6 +85,22 @@ describe("settings from the profile menu", () => {
     expect(screen.queryByRole("button", { name: /AI reading/ })).toBeNull();
     expect(screen.getByText("Manage account on Hub")).not.toBeNull();
     expect(screen.getByText(`Version ${version}`)).not.toBeNull();
+  });
+
+  it("shows the error log to administrators only", async () => {
+    const { unmount } = renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("button", { name: /Sharing/ });
+    expect(screen.queryByRole("button", { name: /Errors/ })).toBeNull();
+    unmount();
+
+    access.isAdmin = true;
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("button", { name: /Errors/ })).not.toBeNull();
+    expect(await screen.findByText("No error recorded.")).not.toBeNull();
   });
 
   it("switches the theme from the menu: the page and the saved choice follow", () => {

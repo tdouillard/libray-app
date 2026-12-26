@@ -5,6 +5,7 @@ import type { SettingsSection } from "hub/kit";
 import { AI_READING_AVAILABLE } from "../aiSettings";
 import { settingsConfig } from "../appSettings";
 import { AiSettingsPanel } from "../components/AiSettingsPanel";
+import { ErrorLogPanel } from "../components/ErrorLogPanel";
 import { SharingPanel } from "../components/SharingPanel";
 import { useAuth } from "../auth/AuthContext";
 import { I18nProvider, useI18n } from "../i18n/I18nContext";
@@ -30,7 +31,7 @@ function renderSection(content: ReactElement) {
 /* The settings page: the kit's shared page (Account, Preferences) followed by this app's sections and the app version. */
 export function SettingsPage() {
   const ref = useRef<HTMLElement>(null);
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { t } = useI18n();
 
   const config = useMemo(() => {
@@ -49,8 +50,16 @@ export function SettingsPage() {
       hint: t("ai.settings.hint"),
       render: renderSection(<AiSettingsPanel />),
     };
-    return { ...base, sections: [...base.sections, sharing, ...(AI_READING_AVAILABLE ? [ai] : [])] };
-  }, [t]);
+    // The database refuses the log to everyone else: this only hides the section.
+    const errors: SettingsSection = {
+      id: "errors",
+      title: t("errors.title"),
+      icon: "🐞",
+      hint: t("errors.hint"),
+      render: renderSection(<ErrorLogPanel />),
+    };
+    return { ...base, sections: [...base.sections, sharing, ...(AI_READING_AVAILABLE ? [ai] : []), ...(isAdmin ? [errors] : [])] };
+  }, [t, isAdmin]);
 
   // The kit's auth object follows the session; the config follows the language (the section titles are translated).
   useEffect(() => {
