@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useScrollLock } from "../hooks/useScrollLock";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { logError } from "../services/errorLogs";
 import { normalizeIsbn } from "../services/isbn";
@@ -10,6 +11,7 @@ interface BarcodeScannerModalProps {
 }
 
 export function BarcodeScannerModal({ onClose, onIsbn }: BarcodeScannerModalProps) {
+  useScrollLock();
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [manualIsbn, setManualIsbn] = useState("");

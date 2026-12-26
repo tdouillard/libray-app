@@ -96,6 +96,7 @@ export const en = {
 
   "collections.detail.card.unrated": "Unrated",
   "collections.detail.card.remove": "Remove {title} from collection",
+  "collections.detail.card.removeConfirm": "Remove “{title}” from this collection? The book stays in your library.",
   "collections.detail.card.select": "Select {title}",
   "collections.detail.bulk.selected": "{n} selected",
   "collections.detail.bulk.remove": "Remove {n}",
@@ -222,6 +223,7 @@ export const fr: Record<keyof typeof en, string> = {
 
   "collections.detail.card.unrated": "Non noté",
   "collections.detail.card.remove": "Retirer {title} de la collection",
+  "collections.detail.card.removeConfirm": "Retirer « {title} » de cette collection ? Le livre reste dans votre bibliothèque.",
   "collections.detail.card.select": "Sélectionner {title}",
   "collections.detail.bulk.selected": "{n} sélectionné(s)",
   "collections.detail.bulk.remove": "Retirer {n}",
@@ -348,6 +350,7 @@ export const de: Record<keyof typeof en, string> = {
 
   "collections.detail.card.unrated": "Nicht bewertet",
   "collections.detail.card.remove": "{title} aus der Sammlung entfernen",
+  "collections.detail.card.removeConfirm": "„{title}“ aus dieser Sammlung entfernen? Das Buch bleibt in Ihrer Bibliothek.",
   "collections.detail.card.select": "{title} auswählen",
   "collections.detail.bulk.selected": "{n} ausgewählt",
   "collections.detail.bulk.remove": "{n} entfernen",

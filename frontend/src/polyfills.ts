@@ -9,6 +9,15 @@ export function randomUuid(): ReturnType<Crypto["randomUUID"]> {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/* Safari 15.4 too. The Hub kit calls it to read the access of the user: without it the page stays white after the sign-in. */
+if (typeof Object.hasOwn !== "function") {
+  Object.defineProperty(Object, "hasOwn", {
+    value: (object: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(object, key),
+    configurable: true,
+    writable: true,
+  });
+}
+
 if (typeof crypto !== "undefined" && typeof crypto.randomUUID !== "function") {
   Object.defineProperty(crypto, "randomUUID", { value: randomUuid, configurable: true, writable: true });
 }

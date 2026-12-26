@@ -233,7 +233,7 @@ export function BatchScanPage() {
     }`;
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden pb-24">
+    <div className="w-full max-w-full overflow-x-hidden pb-24 lg:overflow-x-visible">
       {/* Outside the camera column: on a phone that column is hidden while the panels are shown, and the pickers must stay usable. */}
       <input
         ref={shelfInput}
@@ -358,7 +358,7 @@ export function BatchScanPage() {
           )}
 
           <div className="mt-2 flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1">
-            <span className="basis-full px-2 text-xs font-semibold text-slate-500 sm:basis-auto">New scans:</span>
+            <span className="basis-full px-2 text-xs font-semibold text-slate-500 sm:basis-auto lg:basis-full">New scans:</span>
             {BOOK_KINDS.map((k) => (
               <button
                 key={k}

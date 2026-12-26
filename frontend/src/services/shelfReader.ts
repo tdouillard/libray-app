@@ -12,6 +12,7 @@ import {
   type OcrWord,
   type ShelfEngine,
 } from "./shelfAnalysis";
+import { t } from "../i18n";
 import { noteStep } from "./breadcrumbs";
 import { photoToCanvas, type Rotation } from "./image";
 import { looksLikeTitle, type DetectedSpine } from "./shelfSearch";
@@ -59,6 +60,9 @@ const MIN_THICKNESS_SHARE = 0.35;
 /** The books must explain the photo this well turned one way, and this many times better than the other way. */
 const CLEAR_AXIS_SCORE = 1;
 const CLEAR_AXIS_RATIO = 2;
+
+/** How long the first reader may take to come up: about 10 MB to download the first time, on a slow connection. */
+const START_TIMEOUT_MS = 180_000;
 
 type PageSegMode = Parameters<Worker["setParameters"]>[0]["tessedit_pageseg_mode"];
 
@@ -187,11 +191,23 @@ class WorkerPool {
 /** Starts the workers in parallel; each one joins the pool as soon as it is ready. */
 function startWorkers(pool: WorkerPool, count: number): void {
   // Language data is downloaded on first use, then cached by the browser. French first: most titles are.
+  // A download that hangs would leave the scan on "Reading" for ever.
+  const timeout = setTimeout(() => pool.fail(new Error(t("scan.shelf.readerDownload"))), START_TIMEOUT_MS);
   import("tesseract.js")
     .then(({ createWorker }) =>
-      Promise.all(Array.from({ length: count }, () => createWorker(["fra", "eng"]).then((worker) => pool.add(worker))))
+      Promise.all(
+        Array.from({ length: count }, () =>
+          createWorker(["fra", "eng"]).then((worker) => {
+            clearTimeout(timeout);
+            pool.add(worker);
+          })
+        )
+      )
     )
-    .catch((error: unknown) => pool.fail(error));
+    .catch((error: unknown) => {
+      clearTimeout(timeout);
+      pool.fail(error);
+    });
 }
 
 const workerCount = () => Math.min(MAX_WORKERS, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)));

@@ -24,7 +24,16 @@ async function decodeWithImage(file: Blob): Promise<DecodedPhoto> {
     URL.revokeObjectURL(url);
     throw error;
   }
-  return { source: image, width: image.naturalWidth, height: image.naturalHeight, free: () => URL.revokeObjectURL(url) };
+  return {
+    source: image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+    free: () => {
+      URL.revokeObjectURL(url);
+      // Lets go of the decoded photo at once: 50 MB for 12 megapixels.
+      image.removeAttribute?.("src");
+    },
+  };
 }
 
 /** Decodes a photo, upright. Older Safari rejects the "from-image" option with a TypeError: an <img> does it there. */

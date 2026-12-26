@@ -151,7 +151,11 @@ describe("CollectionDetailPage", () => {
     });
 
     renderAt("/collections/c2");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Remove Dune from collection" }));
+    expect(lib.removeBooksFromCollection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Dune from collection" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
 
     expect(lib.removeBooksFromCollection).toHaveBeenCalledWith("c2", ["b9"]);
   });

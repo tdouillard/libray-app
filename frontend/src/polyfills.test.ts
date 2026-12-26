@@ -7,6 +7,18 @@ describe("polyfills", () => {
     expect(new Set(ids).size).toBe(50);
   });
 
+  it("gives Object.hasOwn to a browser without it", async () => {
+    const native = Object.getOwnPropertyDescriptor(Object, "hasOwn")!;
+    delete (Object as { hasOwn?: unknown }).hasOwn;
+    try {
+      vi.resetModules();
+      await import("./polyfills");
+      expect([Object.hasOwn({ a: 1 }, "a"), Object.hasOwn({}, "toString")]).toEqual([true, false]);
+    } finally {
+      Object.defineProperty(Object, "hasOwn", native);
+    }
+  });
+
   it("gives crypto.randomUUID to a browser without it", async () => {
     vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
     try {

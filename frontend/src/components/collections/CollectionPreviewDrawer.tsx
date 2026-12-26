@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { displayTitle } from "../../bookTitle";
@@ -28,6 +29,7 @@ export interface CollectionPreviewDrawerProps {
 export function CollectionPreviewDrawer({ collection, booksById, total, onClose }: CollectionPreviewDrawerProps) {
   const { t } = useI18n();
   const closeRef = useRef<HTMLButtonElement>(null);
+  useScrollLock();
   useEscapeKey(onClose);
 
   useEffect(() => {

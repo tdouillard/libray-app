@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n/I18nContext";
@@ -37,6 +38,7 @@ export function EditCollectionModal({ open, onClose, collection, onSave }: EditC
   const [busy, setBusy] = useState(false);
 
   // Each opening starts from the collection's current values.
+  useScrollLock();
   useEffect(() => {
     if (!open) return;
     setName(collection.name);

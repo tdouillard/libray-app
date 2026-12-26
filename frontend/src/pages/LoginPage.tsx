@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { isLanguage } from "../i18n";
@@ -10,6 +10,15 @@ export function LoginPage() {
   const { t, lang, languages, setLang } = useI18n();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Safari brings the page back as it was left when the user goes back from the Hub: the button would stay disabled.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   async function handleHub() {
     setError("");

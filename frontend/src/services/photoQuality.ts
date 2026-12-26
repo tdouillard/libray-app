@@ -93,17 +93,29 @@ export function grayOf(rgba: Uint8ClampedArray): Uint8ClampedArray {
   return gray;
 }
 
+/** One photo at a time: ten photos picked together would be decoded at once, more than an iPad has memory for. */
+let previous: Promise<unknown> = Promise.resolve();
+
 /**
  * The photo is blurry: too soft to read the spines. Never throws: a photo that cannot be decoded, or a browser
  * without canvas (the tests), is not called blurry.
  */
-export async function isBlurry(photo: Blob): Promise<boolean> {
+export function isBlurry(photo: Blob): Promise<boolean> {
+  const measured = previous.then(() => measureBlur(photo));
+  previous = measured;
+  return measured;
+}
+
+async function measureBlur(photo: Blob): Promise<boolean> {
   try {
     const canvas = await photoToCanvas(photo, SHARP_SIDE);
     const ctx = canvas.getContext("2d");
     if (!ctx) return false;
-    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return sharpness(grayOf(data), canvas.width, canvas.height) < BLUR_BELOW;
+    const { width, height } = canvas;
+    const { data } = ctx.getImageData(0, 0, width, height);
+    canvas.width = 0;
+    canvas.height = 0;
+    return sharpness(grayOf(data), width, height) < BLUR_BELOW;
   } catch {
     return false;
   }

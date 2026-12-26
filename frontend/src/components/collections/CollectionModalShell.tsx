@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useEscapeKey } from "./indexHelpers";
 
@@ -11,6 +12,7 @@ export interface CollectionModalShellProps {
 /** Centred dialog: closes on Esc and on a backdrop click, moves focus into the first field on open. */
 export function CollectionModalShell({ titleId, onClose, widthClass = "max-w-lg", children }: CollectionModalShellProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  useScrollLock();
   useEscapeKey(onClose);
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export function CollectionModalShell({ titleId, onClose, widthClass = "max-w-lg"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8 ${widthClass}`}
+        className={`max-h-[90vh] supports-[height:1dvh]:max-h-[90dvh] w-full overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8 ${widthClass}`}
       >
         {children}
       </div>

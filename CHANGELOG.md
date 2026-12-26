@@ -6,6 +6,18 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.44.2 - 2026-12-26
+
+### Patch Changes
+
+- iPad and iPhone: removing a book from a collection has a visible button and asks first.
+- iPad and iPhone: the page no longer zooms in when you tap a field, or scrolls behind an open window; ratings are shown on the covers.
+- Barcode scanner: the camera starts again after the device was locked, and large photos can be read.
+- Shelf photos: several photos picked together take less memory, and a text reader that cannot be downloaded says so instead of waiting for ever.
+- A page that cannot be displayed shows a message and a Reload button instead of staying white.
+- Sign-in: the button works again after going back from the Hub.
+- The app has its own icon, also on the home screen.
+
 ## 0.44.1 - 2026-12-26
 
 ### Patch Changes

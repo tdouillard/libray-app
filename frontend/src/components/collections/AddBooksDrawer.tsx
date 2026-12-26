@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n/I18nContext";
@@ -51,6 +52,7 @@ export function AddBooksDrawer({
   const members = useMemo(() => new Set(memberIds), [memberIds]);
 
   // Each opening starts fresh, pre-filtered by initialQuery.
+  useScrollLock();
   useEffect(() => {
     if (!open) return;
     setQuery(initialQuery);

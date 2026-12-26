@@ -44,7 +44,9 @@ export function BookCard({ book, onSelectBook, selectionMode = false, selected =
             ✓
           </span>
         )}
-        <span className="absolute bottom-2 right-2 rounded-full bg-slate-950/70 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+        <span className={`absolute bottom-2 right-2 rounded-full bg-slate-950/70 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition ${
+            book.rating > 0 ? "[@media(hover:none)]:opacity-100" : ""
+          } group-hover:opacity-100 group-focus-visible:opacity-100`}>
           ★ {book.rating.toFixed(1)}
         </span>
       </div>

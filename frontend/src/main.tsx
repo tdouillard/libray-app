@@ -12,6 +12,7 @@ import "shared-style-lib/pebble/src/css/menu.css";
 import "shared-style-lib/pebble/src/css/appbar.css";
 import "shared-style-lib/pebble/src/css/settings.css";
 import { App } from "./App.tsx";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { initAppSettings } from "./appSettings";
 import { startErrorLogs } from "./services/errorLogs";
 import { initTheme } from "./theme";
@@ -24,6 +25,8 @@ void initAppSettings();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

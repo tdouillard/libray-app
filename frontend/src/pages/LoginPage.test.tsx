@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { LoginPage } from "./LoginPage";
 import { I18nProvider } from "../i18n/I18nContext";
 import { setLanguage } from "../i18n";
@@ -51,6 +51,16 @@ describe("LoginPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in with your account" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Single sign-on is not configured.");
     expect((screen.getByRole("button", { name: "Sign in with your account" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("can be used again when Safari restores the page after going back from the Hub", async () => {
+    renderLogin();
+    const button = screen.getByRole("button", { name: "Sign in with your account" }) as HTMLButtonElement;
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(button.disabled).toBe(true);
+    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(button.disabled).toBe(false);
   });
 
   it("is translated, including the Hub button", () => {

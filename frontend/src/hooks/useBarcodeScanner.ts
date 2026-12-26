@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BarcodeDetector as BarcodeDetectorPonyfill, prepareZXingModule } from "barcode-detector/ponyfill";
 import zxingWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
 import { logError } from "../services/errorLogs";
+import { photoToCanvas } from "../services/image";
 import { normalizeIsbn } from "../services/isbn";
 
 const SCAN_INTERVAL_MS = 120;
 const HINT_AFTER_MS = 15000;
+/** Longest side a barcode photo is read at: the bars stay several pixels wide. */
+const PHOTO_MAX_SIDE = 2560;
 /** Batch mode: a barcode still in view must not be reported again for this long. */
 const REPEAT_COOLDOWN_MS = 2500;
 
@@ -242,6 +245,18 @@ export function useBarcodeScanner({ videoRef, active, onIsbn, continuous = false
 
   const restart = useCallback(() => setRestartToken((token) => token + 1), []);
 
+  // iOS ends the camera when the device is locked or another app is opened, and the picture stays frozen after that.
+  useEffect(() => {
+    if (!active) return;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (track && (track.readyState === "ended" || track.muted || videoRef.current?.paused)) restart();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [active, restart, videoRef]);
+
   const toggleTorch = useCallback(async () => {
     const [track] = streamRef.current?.getVideoTracks() ?? [];
     if (!track) {
@@ -259,11 +274,13 @@ export function useBarcodeScanner({ videoRef, active, onIsbn, continuous = false
   /** Decode a still picture (camera app photo, gallery image). Returns the ISBN-13 or null. */
   const decodeImageFile = useCallback(async (file: File): Promise<string | null> => {
     const detector = await getDetector();
-    const bitmap = await createImageBitmap(file);
+    // Made smaller first: a full-size photo is over the canvas limit of an iPad.
+    const canvas = await photoToCanvas(file, PHOTO_MAX_SIDE);
     try {
-      return firstIsbn(await detector.detect(bitmap));
+      return firstIsbn(await detector.detect(canvas));
     } finally {
-      bitmap.close();
+      canvas.width = 0;
+      canvas.height = 0;
     }
   }, []);
 

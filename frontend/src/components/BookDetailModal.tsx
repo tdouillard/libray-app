@@ -1,3 +1,4 @@
+import { useScrollLock } from "../hooks/useScrollLock";
 import { useEffect, useRef, useState } from "react";
 import { STATUS_META, STATUS_ORDER } from "../bookStatus";
 import { ALL_REFRESH_FIELDS, joinNames } from "../services/bookLookup";
@@ -133,15 +134,13 @@ function DetailDialog({
   const coverUrl = resolveCoverUrl(book);
   const bookCollections = collections.filter((collection) => book.collectionIds.includes(collection.id));
 
-  // Lock page scroll and restore focus to whatever opened the dialog.
+  useScrollLock();
+  // Restore focus to whatever opened the dialog.
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     dialogRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
 
     return () => {
-      document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus?.();
     };
   }, []);
@@ -200,7 +199,7 @@ function DetailDialog({
         aria-modal="true"
         aria-labelledby="book-detail-title"
         onKeyDown={handleKeyDown}
-        className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+        className="relative flex max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
       >
         {/* Blurred cover as a soft header background */}
         <div

@@ -291,7 +291,7 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
               <span
                 aria-hidden="true"
                 className="flex h-9 w-9 items-center justify-center rounded-xl text-lg"
-                style={{ backgroundColor: `color-mix(in srgb, ${meta.tint} 18%, transparent)` }}
+                style={{ backgroundColor: `${meta.tint}2e` }}
               >
                 {meta.icon}
               </span>

@@ -163,7 +163,10 @@ describe("BooksPage barcode scanner", () => {
   it("decodes a photo chosen from the camera or gallery", async () => {
     setupCamera();
     const close = vi.fn();
-    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close }));
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 4032, height: 3024, close }));
+    const context = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({ translate: vi.fn(), rotate: vi.fn(), drawImage: vi.fn() } as never);
     lookupBookByIsbnMock.mockResolvedValue({ title: "Goetz" });
 
     render(<BooksPage />);
@@ -178,6 +181,7 @@ describe("BooksPage barcode scanner", () => {
 
     await waitFor(() => expect(lookupBookByIsbnMock).toHaveBeenCalledWith("9782344059487"));
     expect(close).toHaveBeenCalled();
+    context.mockRestore();
     vi.unstubAllGlobals();
   });
 });

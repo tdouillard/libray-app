@@ -207,7 +207,11 @@ export function CollectionDetailPage() {
     }
   };
 
-  const removeOne = (bookId: string) => runAction(() => lib.removeBooksFromCollection(id, [bookId]));
+  const removeOne = async (bookId: string) => {
+    const title = members.find((book) => book.id === bookId)?.title ?? "";
+    if (!window.confirm(t(key("collections.detail.card.removeConfirm"), { title }))) return;
+    await runAction(() => lib.removeBooksFromCollection(id, [bookId]));
+  };
 
   const removeSelected = () =>
     runAction(async () => {
@@ -707,7 +711,7 @@ function BookCard({ book, accent, selectable, selected, onToggle, removable, onR
             onClick={onRemove}
             title={t(key("collections.detail.card.remove"), { title: book.title })}
             aria-label={t(key("collections.detail.card.remove"), { title: book.title })}
-            className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-slate-600 opacity-0 shadow transition hover:bg-red-600 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
+            className="absolute right-2 top-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-slate-600 opacity-0 [@media(hover:none)]:opacity-100 shadow transition hover:bg-red-600 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
           >
             ✕
           </button>
