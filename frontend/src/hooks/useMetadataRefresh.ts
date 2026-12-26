@@ -70,7 +70,7 @@ export function useMetadataRefresh(updateBook: (id: string, updates: Partial<Boo
       cancelRef.current = false;
       const state: RefreshProgress = { total: books.length, done: 0, refreshed: 0, changed: 0, failed: 0, providers: {}, cancelled: false, running: true };
       const publish = (extra: Partial<RefreshProgress> = {}) =>
-        setProgress({ ...state, ...extra, providers: structuredClone(state.providers) });
+        setProgress({ ...state, ...extra, providers: Object.fromEntries(Object.entries(state.providers).map(([name, stats]) => [name, { ...stats }])) });
       publish();
 
       let next = 0;

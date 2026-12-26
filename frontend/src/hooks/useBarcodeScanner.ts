@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BarcodeDetector as BarcodeDetectorPonyfill, prepareZXingModule } from "barcode-detector/ponyfill";
 import zxingWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
+import { logError } from "../services/errorLogs";
 import { normalizeIsbn } from "../services/isbn";
 
 const SCAN_INTERVAL_MS = 120;
@@ -218,6 +219,7 @@ export function useBarcodeScanner({ videoRef, active, onIsbn, continuous = false
       } catch (startError) {
         if (!cancelled) {
           console.error(startError);
+          logError("camera", startError);
           setError(getCameraErrorMessage(startError));
           stopStream();
         }

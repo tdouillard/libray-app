@@ -12,6 +12,7 @@ import {
   type OcrWord,
   type ShelfEngine,
 } from "./shelfAnalysis";
+import { noteStep } from "./breadcrumbs";
 import { photoToCanvas, type Rotation } from "./image";
 import { looksLikeTitle, type DetectedSpine } from "./shelfSearch";
 import { findSpines, findWindow, refineBands, type PixelImage, type SpineBand, type SpineWindow } from "./spineDetection";
@@ -625,9 +626,11 @@ async function readPhoto(file: Blob, events: ShelfReadEvents, pool: WorkerPool, 
     if (!signal?.aborted) send();
   };
 
+  noteStep("tesseract.start");
   startWorkers(pool, workerCount());
   const base = canvases.adopt(await photoToCanvas(file, SPINE_MAX_SIDE, 0));
   check();
+  noteStep("tesseract.axis");
   const { rotation: axis, window } = findAxis(canvases, base);
   // Only read to find the way up when the lines between the books do not tell.
   let passes = axis === null ? await readPasses(pool, canvases, base, null) : null;
@@ -639,10 +642,12 @@ async function readPhoto(file: Blob, events: ShelfReadEvents, pool: WorkerPool, 
   }
 
   // Turned once, at the size the spines are cut from; the small copies are derived from it.
+  noteStep("tesseract.bands");
   const large = rotation === 0 ? base : turnedCopy(canvases, base, rotation, SPINE_MAX_SIDE);
   const { photo, bands } = findBands(canvases, large, window);
   if (large !== base) canvases.free(large);
 
+  noteStep("tesseract.previews");
   const spines: SpineState[] = bands.map((band) => {
     const preview = previewOf(canvases, photo, band);
     const url = toJpeg(preview);
@@ -650,6 +655,7 @@ async function readPhoto(file: Blob, events: ShelfReadEvents, pool: WorkerPool, 
   });
   emit(() => events.onSpines(spines.map(({ id, url }) => ({ id, image: url }))));
 
+  noteStep("tesseract.read");
   // Photo order: the tasks are queued in that order, and the workers take them first come, first served.
   let preferred: 0 | 180 = 0;
   await Promise.all(
@@ -675,6 +681,7 @@ async function readPhoto(file: Blob, events: ShelfReadEvents, pool: WorkerPool, 
   );
 
   // Every spine is read: repair the spellings across the shelf, then decide the spines without a title.
+  noteStep("tesseract.decide");
   const fixed = repairSpellings(spines.flatMap((spine) => spine.texts));
   let at = 0;
   for (const spine of spines) {
@@ -692,6 +699,7 @@ async function readPhoto(file: Blob, events: ShelfReadEvents, pool: WorkerPool, 
   if (books.filter((book) => looksLikeTitle(book.title)).length >= MIN_TITLES) return;
 
   // Too few titles: the separation of the spines probably failed. Keep the first results unless the fallback finds more.
+  noteStep("tesseract.fallback");
   passes ??= await readPasses(pool, canvases, base, axis);
   check();
   const way = chooseRotation(passes);

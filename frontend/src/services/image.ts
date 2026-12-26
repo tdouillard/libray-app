@@ -1,3 +1,5 @@
+import { noteStep } from "./breadcrumbs";
+
 export type Rotation = 0 | 90 | 180 | 270;
 
 interface DecodedPhoto {
@@ -9,6 +11,7 @@ interface DecodedPhoto {
 
 /** Decodes with an <img>, which every browser turns upright (EXIF) when it is drawn. */
 async function decodeWithImage(file: Blob): Promise<DecodedPhoto> {
+  noteStep("photo.decode.img");
   const url = URL.createObjectURL(file);
   const image = new Image();
   try {
@@ -26,6 +29,7 @@ async function decodeWithImage(file: Blob): Promise<DecodedPhoto> {
 
 /** Decodes a photo, upright. Older Safari rejects the "from-image" option with a TypeError: an <img> does it there. */
 async function decodePhoto(file: Blob): Promise<DecodedPhoto> {
+  noteStep("photo.decode");
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     return { source: bitmap, width: bitmap.width, height: bitmap.height, free: () => bitmap.close() };
@@ -39,6 +43,7 @@ async function decodePhoto(file: Blob): Promise<DecodedPhoto> {
 export async function photoToCanvas(file: Blob, maxSide: number, rotation: Rotation = 0): Promise<HTMLCanvasElement> {
   const photo = await decodePhoto(file);
   try {
+    noteStep("photo.draw");
     const scale = Math.min(1, maxSide / Math.max(photo.width, photo.height));
     const w = Math.round(photo.width * scale);
     const h = Math.round(photo.height * scale);
@@ -78,5 +83,6 @@ async function turnsUpright(): Promise<boolean> {
  * createImageBitmap cannot turn it.
  */
 export async function uprightPhoto(file: Blob, maxSide: number): Promise<Blob> {
+  noteStep("photo.upright");
   return (await turnsUpright()) ? file : canvasToJpeg(await photoToCanvas(file, maxSide), 0.92);
 }
