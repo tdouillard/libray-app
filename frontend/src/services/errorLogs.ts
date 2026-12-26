@@ -114,7 +114,10 @@ export async function sendWaitingErrors(): Promise<void> {
       }
       // Read again: an error may have been added meanwhile. Only the entry just handled goes.
       const handled = JSON.stringify(entry);
-      writeQueue(readQueue().filter((other) => JSON.stringify(other) !== handled));
+      // Only one: the same error twice in one millisecond gives two equal entries.
+      const queue = readQueue();
+      const at = queue.findIndex((other) => JSON.stringify(other) === handled);
+      writeQueue(queue.filter((_, index) => index !== at));
     }
   } catch (error) {
     console.info("error log not sent", error);

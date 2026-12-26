@@ -54,6 +54,9 @@ describe("logError", () => {
   });
 
   it("ignores a scan the user stopped, and the same error after two times", async () => {
+    // Both in the same millisecond: two equal entries, and each one is sent.
+    vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-12-26T08:00:00.000Z");
+    vi.spyOn(performance, "now").mockReturnValue(1);
     logs.logError("shelf-photo", new DOMException("stopped", "AbortError"));
     const error = new Error("again");
     for (let i = 0; i < 5; i += 1) logs.logError("window", error);
