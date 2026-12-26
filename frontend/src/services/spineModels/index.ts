@@ -1,6 +1,7 @@
 import { booksOfSpine, usualThickness } from "../shelfReader";
 import { looksLikeTitle, type DetectedSpine } from "../shelfSearch";
 import type { ShelfReadEvents, ShelfReader } from "../shelfScanTypes";
+import { noteStep } from "../breadcrumbs";
 import { uprightPhoto } from "../image";
 import { MAX_PHOTO_SIDE } from "./canvasPicture";
 import { ensureModels } from "./modelFiles";
@@ -56,6 +57,14 @@ let epoch = 0;
 
 const abortError = () => new DOMException("The shelf scan was stopped", "AbortError");
 
+/** The error of the worker, with its own name and stack: they say more than those of the page (see errorLogs.ts). */
+function workerError({ message, name, stack, step }: Extract<WorkerReply, { type: "error" }>): Error {
+  const error = Object.assign(new Error(message), { workerStep: step });
+  if (name) error.name = name;
+  if (stack) error.stack = stack;
+  return error;
+}
+
 function spawn(): Slot {
   const worker = new Worker(new URL("./shelf.worker.ts", import.meta.url), { type: "module" });
   const slot: Slot = { worker, broken: false };
@@ -65,7 +74,7 @@ function spawn(): Slot {
     if (event.data.type === "error") {
       // A failed run can leave the models in a bad state: this worker is not given work again.
       slot.broken = true;
-      pending?.reject(new Error(event.data.message));
+      pending?.reject(workerError(event.data));
     } else {
       pending?.resolve(event.data);
     }
@@ -74,7 +83,9 @@ function spawn(): Slot {
     const pending = slot.pending;
     slot.pending = undefined;
     slot.broken = true;
-    pending?.reject(new Error(event.message || "The shelf reader stopped"));
+    pending?.reject(
+      Object.assign(new Error(event.message || "The shelf reader stopped"), { workerStep: `crash ${event.filename ?? ""}:${event.lineno ?? ""}:${event.colno ?? ""}` })
+    );
   };
   return slot;
 }
@@ -215,6 +226,7 @@ async function detectAndRead(original: Blob, events: ShelfReadEvents): Promise<v
   const size = sizeOfPool();
 
   const started = epoch;
+  noteStep("models.download");
   await ensureModels((percent) => say(() => events.onStage?.({ step: "download", percent })));
   // Stopped while the models were downloaded: no worker starts for a scan that is over.
   if (started !== epoch) return;
@@ -222,6 +234,7 @@ async function detectAndRead(original: Blob, events: ShelfReadEvents): Promise<v
   const photo = await uprightPhoto(original, MAX_PHOTO_SIDE);
   if (started !== epoch) return;
 
+  noteStep("models.detect");
   try {
     // One worker finds the spines, and it reads them once found: it is not warmed up (the others are, see growTo).
     // A pool warmed up before the photo leaves it as it is.
@@ -234,6 +247,7 @@ async function detectAndRead(original: Blob, events: ShelfReadEvents): Promise<v
     growTo(size);
     const { boxes, previews, photo: reduced } = await detection;
 
+    noteStep("models.read");
     const spines: Spine[] = boxes.map((box, index) => ({ id: crypto.randomUUID(), box, thickness: thicknessOf(box), image: previews[index] }));
     say(() => events.onSpines(spines.map(({ id, image }) => ({ id, image }))));
     if (spines.length > 0) await readSpines(reduced ?? photo, scan, spines, events, say);

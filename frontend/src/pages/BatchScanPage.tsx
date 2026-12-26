@@ -12,6 +12,7 @@ import { prepareShelfReader } from "../services/shelfDeviceReader";
 import { titledCount, useShelfQueue } from "../hooks/useShelfQueue";
 import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
+import { logError } from "../services/errorLogs";
 import { logScanFailure } from "../services/scanLogs";
 import { BOOK_KINDS, type BookKind } from "../types";
 
@@ -176,6 +177,7 @@ export function BatchScanPage() {
       showToast({ message: `✔ ${items.length} added to your library (${detail})` });
     } catch (error) {
       console.error(error);
+      logError("save-books", error, { books: items.length });
       setSaveError(error instanceof Error ? error.message : "Could not save the books. Your list is kept, try again.");
     } finally {
       setSaving(false);

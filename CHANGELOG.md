@@ -6,11 +6,24 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
-## 0.43.5 - 2026-12-26
+## 0.44.1 - 2026-12-26
 
 ### Patch Changes
 
 - The language chosen in the app is kept after a reload, instead of going back to the language of the Hub account.
+
+## 0.44.0 - 2026-12-26
+
+### Minor Changes
+
+- Settings: administrators see the errors of the app, for all users, with their details to copy.
+
+## 0.43.6 - 2026-12-26
+
+### Patch Changes
+
+- Shelf photos and added books work on iPads and iPhones older than iOS 15.4, which lack a function the app used.
+- Errors of the app are recorded with their technical details (never a photo or a file name), so that they can be fixed.
 
 ## 0.43.4 - 2026-12-26
 

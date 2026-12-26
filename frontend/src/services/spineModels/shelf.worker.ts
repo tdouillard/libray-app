@@ -29,7 +29,8 @@ export type WorkerReply =
   /** `photo`: the photo made smaller, when it was huge. The boxes are on it, and the spines are read on it. */
   | { type: "spines"; boxes: SpineBox[]; previews: string[]; photo?: Blob }
   | { type: "books"; books: DetectedSpine[] }
-  | { type: "error"; message: string };
+  /** `step`: what the worker was doing. */
+  | { type: "error"; message: string; name?: string; stack?: string; step?: string };
 
 /** Height and JPEG quality of the spine pictures sent with the list of spines: small, the phone is slow. */
 const PREVIEW_HEIGHT = 72;
@@ -149,6 +150,9 @@ async function pictureOf(scan: number, photo: Blob, reduce = false): Promise<Pic
   return decoded.picture;
 }
 
+/** What the worker is doing, sent with an error: Safari often gives an error without a stack. */
+let step = "";
+
 const reply = (message: WorkerReply) => self.postMessage(message);
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
@@ -164,12 +168,19 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   }
   try {
     if (message.type === "detect") {
-      const { boxes, previews } = await detect(await pictureOf(message.scan, message.photo, true));
+      step = "detect.decode";
+      const picture = await pictureOf(message.scan, message.photo, true);
+      step = "detect.spines";
+      const { boxes, previews } = await detect(picture);
       reply({ type: "spines", boxes, previews, photo: decoded?.reduced });
     } else {
-      reply({ type: "books", books: await read(await pictureOf(message.scan, message.photo), message.box) });
+      step = "read.decode";
+      const picture = await pictureOf(message.scan, message.photo);
+      step = "read.spine";
+      reply({ type: "books", books: await read(picture, message.box) });
     }
   } catch (error) {
-    reply({ type: "error", message: error instanceof Error ? error.message : String(error) });
+    const { name, message: text, stack } = error instanceof Error ? error : new Error(String(error));
+    reply({ type: "error", message: text, name, stack, step });
   }
 };

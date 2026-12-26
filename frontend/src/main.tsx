@@ -1,3 +1,4 @@
+import "./polyfills";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { defineHubElements } from "hub/kit";
@@ -12,9 +13,11 @@ import "shared-style-lib/pebble/src/css/appbar.css";
 import "shared-style-lib/pebble/src/css/settings.css";
 import { App } from "./App.tsx";
 import { initAppSettings } from "./appSettings";
+import { startErrorLogs } from "./services/errorLogs";
 import { initTheme } from "./theme";
 import "./index.css";
 
+startErrorLogs();
 defineHubElements();
 initTheme();
 void initAppSettings();

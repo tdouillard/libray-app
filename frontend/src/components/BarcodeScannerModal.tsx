@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
+import { logError } from "../services/errorLogs";
 import { normalizeIsbn } from "../services/isbn";
 
 interface BarcodeScannerModalProps {
@@ -35,6 +36,7 @@ export function BarcodeScannerModal({ onClose, onIsbn }: BarcodeScannerModalProp
       }
     } catch (error) {
       console.error(error);
+      logError("barcode-photo", error, { photo: { type: file.type, bytes: file.size } });
       setLocalMessage("This image could not be read. Try another photo or type the ISBN below.");
     } finally {
       setIsDecodingFile(false);

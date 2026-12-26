@@ -1,5 +1,6 @@
 import { readShelfWithModels, modelsSupported, warmReaders } from "./spineModels";
 import type { ShelfReadEvents, ShelfReader } from "./shelfScanTypes";
+import { logError } from "./errorLogs";
 import { readShelf } from "./shelfReader";
 
 /**
@@ -33,6 +34,8 @@ export const readShelfOnDevice: ShelfReader = async (photo, events) => {
   } catch (error) {
     if (events.signal?.aborted || books > 0) throw error;
     console.warn("The shelf models failed, reading with Tesseract", error);
+    // The user sees nothing of this failure: the log is the only trace of it.
+    logError("shelf-models", error, { spines, photo: { type: photo.type, bytes: photo.size } });
     events.onEngine?.("tesseract");
     return readShelf(photo, events);
   }

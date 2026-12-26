@@ -280,7 +280,7 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
       const seriesWords = tokensOf(first?.series).filter((t) => !STOPWORDS.has(t));
       if (!widened && seriesWords.length > 0 && (match.askVolume || ((volumesRead(spine).length === 0 || partRead(spine) !== undefined) && sameSeries) || (partRead(spine) !== undefined && first?.volume !== partRead(spine)))) {
         widened = true;
-        const surname = keywords(first?.author).at(-1);
+        const surname = keywords(first?.author).slice(-1)[0];
         const wholeSeries = `bib.title all "${seriesWords.join(" ")}"` + (surname ? ` and bib.author all "${surname}"` : "");
         if (await judge("series", ask(bnf(wholeSeries, 100)), true)) return settle(match);
       }

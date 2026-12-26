@@ -6,7 +6,7 @@ Libray lives in the same Supabase project as the other apps (see [Hub](https://g
 
 | Where | What |
 | --- | --- |
-| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `library_shares`, `ai_usage`, `catalogue_pages`. The client sends `Accept-Profile` / `Content-Profile: library`. |
+| schema `library` | `books`, `collections`, `collection_books`, `scan_logs`, `scan_timings`, `error_logs`, `library_shares`, `ai_usage`, `catalogue_pages`. The client sends `Accept-Profile` / `Content-Profile: library`. |
 | schema `ciam` (not exposed) | apps, groups, user rules, domains: who may use which app |
 | `public` | shared `profiles`, `delete_my_account()`, the `avatars` bucket, `has_app()` / `app_role()` |
 
@@ -120,6 +120,39 @@ from library.scan_timings t,
 where t.kind = 'photo' and t.created_at > now() - interval '30 days'
 group by s.key
 order by s.key;
+```
+
+## Error log
+
+`library.error_logs` has one row per error of the app, written by `services/errorLogs.ts`. Members add their own errors; only admins read or delete them.
+
+- `source`: where it was caught: `shelf-photo` (the message the user saw), `shelf-models` (the networks failed and Tesseract took over, the user saw nothing), `shelf-ai`, `camera`, `barcode-photo`, `save-books`, `window` and `promise` (nothing caught it).
+- `name`, `message`, `stack`, `page` (path only), `app_version`, `user_agent`, `occurred_at` (on the device) and `created_at` (received).
+- `context.steps`: the last 40 steps (`services/breadcrumbs.ts`), in ms since the page was opened. Safari often says only "Type error" with no stack: the last step then tells where. `context.workerStep`: the same for an error of the shelf worker.
+- `context.browser`: cores, memory, screen, and `has`: which functions the browser has. For a shelf photo, also its type and size, the engine, and the counts.
+- An error waits in `localStorage` (20 at most) while the device is offline or nobody is signed in. At most 30 rows per page load, and the same error twice.
+- Never stored: a photo, a file name, the query of a URL, a key, a token, an email address. A message is free text of the browser or a library, with those taken out.
+- Not seen: an error that stops the app's script from loading at all (a syntax the browser does not know).
+
+Administrators read the errors in the app: Settings, section Errors (`components/ErrorLogPanel.tsx`): filter, details, copy, delete.
+
+Or as the project owner, in the SQL editor:
+
+```sql
+-- The latest errors, with their last steps.
+select created_at, app_version, source, name, message, context ->> 'workerStep' as worker_step,
+  (select string_agg(s ->> 'step', ' > ' order by (s ->> 'at')::int) from jsonb_array_elements(context -> 'steps') s) as steps,
+  context -> 'browser' -> 'has' as browser_has, stack, user_agent
+from library.error_logs
+order by created_at desc
+limit 50;
+
+-- The most frequent ones, over the last 30 days.
+select source, name, message, count(*) as times, count(distinct user_id) as users, max(app_version) as version, max(created_at) as last
+from library.error_logs
+where created_at > now() - interval '30 days'
+group by source, name, message
+order by times desc;
 ```
 
 ## Catalogue cache

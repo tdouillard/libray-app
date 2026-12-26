@@ -6,6 +6,7 @@ import { readShelfOnDevice } from "../services/shelfDeviceReader";
 import { scanShelf, type ShelfItemStatus, type ShelfScanState } from "../services/shelfScan";
 import type { ShelfReader } from "../services/shelfScanTypes";
 import { createCatalogueGates, createShelfSearcher, type CatalogueGates, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
+import { logError } from "../services/errorLogs";
 import { createScanTimer } from "../services/scanTimer";
 import { logScanTiming, photoTiming, timeReader, timeSearcher, type ScanEngine } from "../services/scanTimings";
 import type { BookKind } from "../types";
@@ -253,6 +254,7 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
       } catch (error) {
         // Claude failed before anything was read: the device reads the photo instead.
         if (!job.useAi || !(error instanceof AiError) || signal.aborted || (latest?.read ?? 0) > 0) throw error;
+        logError("shelf-ai", error);
         update(id, { reader: "device", notice: `${tRef.current(`ai.error.${error.code}`)} ${tRef.current("scan.progress.fallback")}` });
         await scan(readShelfOnDevice, false);
       }
@@ -263,6 +265,18 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
     } catch (error) {
       failed = true;
       console.error(error);
+      logError("shelf-photo", error, {
+        engine,
+        useAi: job.useAi,
+        photo: { type: job.file.type, bytes: job.file.size, n: job.n },
+        phase: latest?.phase,
+        stage: latest?.stage?.step,
+        spines: latest?.total,
+        read: latest?.read,
+        counts: job.counts,
+        ms: Math.round(timer.now()),
+        hidden,
+      });
       update(id, { error: tRef.current("scan.shelf.failed", { error: error instanceof Error ? error.message : String(error) }) });
     } finally {
       document.removeEventListener("visibilitychange", onVisibility);
