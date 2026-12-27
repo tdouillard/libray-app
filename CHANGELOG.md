@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.44.5 - 2026-12-27
+
+### Patch Changes
+
+- Shelf photos: on a photo with many thin books, the app looks a second time at enlarged parts of the photo and finds more of them.
+
 ## 0.44.4 - 2026-12-27
 
 ### Patch Changes
