@@ -128,8 +128,10 @@ describe("c. a name alone: the books of that author, newest French editions firs
       return cql.includes("bib.anywhere") ? bnfXml(ROY, SAGE) : EMPTY;
     });
     const final = await searchCatalogues("ANNA STUART");
-    expect(final.candidates.map((candidate) => candidate.title)).toEqual(["L'orpheline d'Auschwitz", "La sage-femme de Berlin", "La sage-femme d'Auschwitz"]);
-    expect(final.candidates.every((candidate) => candidate.author === "Anna Stuart")).toBe(true);
+    expect(final.candidates.slice(0, 3).map((candidate) => candidate.title)).toEqual(["L'orpheline d'Auschwitz", "La sage-femme de Berlin", "La sage-femme d'Auschwitz"]);
+    expect(final.candidates.slice(0, 3).every((candidate) => candidate.author === "Anna Stuart")).toBe(true);
+    // The photo books of Roy Stuart only share a word: they may be listed, after the novels.
+    expect(final.candidates.findIndex((candidate) => candidate.author === "Roy Stuart")).toBeGreaterThan(2);
   });
 
   it("lists only the books of the author named by the authority file, with a misspelt name corrected", async () => {
@@ -138,9 +140,10 @@ describe("c. a name alone: the books of that author, newest French editions firs
     const final = await searchCatalogues("FRANK THILLIEZ", { authors });
     expect(authors).toHaveBeenCalledWith("frank thilliez", undefined);
     // Pocket and Fleuve are one book (the same title and author): one candidate, Pocket first, the other as its edition.
-    expect(final.candidates).toHaveLength(1);
     expect(final.candidates[0]).toMatchObject({ title: "Labyrinthes", author: "Franck Thilliez", publisher: "Pocket" });
     expect(final.candidates[0].editions?.map((edition) => edition.publisher)).toEqual(["Fleuve éditions"]);
+    // The other Labyrinthes of the answer (by Jeff Saward) are listed after the books of the author.
+    expect(final.candidates.slice(1).every((candidate) => candidate.author !== "Franck Thilliez")).toBe(true);
   });
 });
 
@@ -199,5 +202,76 @@ describe("the catalogues: each one answers on its own, a failed one is listed", 
     controller.abort();
     await expect(search).rejects.toMatchObject({ name: "AbortError" });
     await expect(searchCatalogues("ANNA STUART", { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+/** A volume of a series as the BnF answers it: its own title (200 $i) under the series (200 $a and 461), and its number. */
+const volume = (isbn: string, title: string, series: string, number: number, author: string, publisher: string, year: string): Fields => {
+  const space = author.lastIndexOf(" ");
+  return [
+    ["010", { a: isbn }],
+    ["101", { a: "fre" }],
+    ["200", { a: series, i: title }],
+    ["210", { c: publisher, d: `DL ${year}` }],
+    ["461", { t: series, v: String(number) }],
+    ["700", { a: author.slice(space + 1), b: author.slice(0, space) }],
+  ];
+};
+
+/** The same answer, with the number of records the catalogue holds for the query. */
+const withTotal = (total: number, xml: string) => xml.replace("<srw:records>", `<srw:numberOfRecords>${total}</srw:numberOfRecords><srw:records>`);
+
+describe("the text is a title, a series or an author: one ranking, the evidence decides which kind comes first", () => {
+  const HP1 = volume(isbn13("978207051111"), "à l'école des sorciers", "Harry Potter", 1, "J. K. Rowling", "Gallimard", "1998");
+  const HP2 = volume(isbn13("978207051128"), "La chambre des secrets", "Harry Potter", 2, "J. K. Rowling", "Gallimard", "1999");
+  const HP3 = volume(isbn13("978207051135"), "Le prisonnier d'Azkaban", "Harry Potter", 3, "J. K. Rowling", "Gallimard", "2000");
+  const LAW = book(isbn13("978273062222"), "Droit des affaires", "Harry Potter", "Ellipses", "2011");
+
+  it("'harry potter' lists the novels of the series first, not the law books by the historian of that name", async () => {
+    stubCatalogues((cql) => (cql.includes('"harry potter"') ? bnfXml(LAW, HP3, HP1, HP2) : EMPTY));
+    const final = await searchCatalogues("harry potter");
+    expect(final.candidates.map((candidate) => candidate.series ?? candidate.title)).toEqual(["Harry Potter", "Harry Potter", "Harry Potter"]);
+    expect(final.candidates.map((candidate) => candidate.volume)).toEqual([1, 2, 3]);
+    expect(final.candidates.some((candidate) => candidate.title === "Droit des affaires")).toBe(false);
+  });
+
+  it("'michel vaillant' lists the volumes of the series in order, the number of each volume first", async () => {
+    const vaillant = (number: number) => volume(isbn13(`978220${String(100000 + number)}`), `Titre ${number}`, "Michel Vaillant", number, "Jean Graton", "Dupuis", "1980");
+    stubCatalogues((cql) => (cql.includes('"michel vaillant"') ? bnfXml(vaillant(30), vaillant(4), vaillant(12)) : EMPTY));
+    const final = await searchCatalogues("michel vaillant");
+    expect(final.candidates.map((candidate) => candidate.volume)).toEqual([4, 12, 30]);
+  });
+
+  it("'largo winch' reads the other pages of its series, in parallel, and lists the volumes in order", async () => {
+    const winch = (number: number) => volume(isbn13(`978222${String(200000 + number)}`), `Tome ${number}`, "Largo Winch", number, "Jean Van Hamme", "Dupuis", "2000");
+    const fetchMock = stubCatalogues((cql, start) => {
+      if (!cql.includes('"largo winch"')) return EMPTY;
+      if (start === 1) return withTotal(120, bnfXml(winch(3), winch(1)));
+      if (start === 51) return withTotal(120, bnfXml(winch(2)));
+      return EMPTY;
+    });
+    const final = await searchCatalogues("largo winch");
+    const starts = fetchMock.mock.calls.map(([url]) => new URL(url).searchParams.get("startRecord") ?? "1");
+    expect(starts).toEqual(expect.arrayContaining(["1", "51", "101"]));
+    expect(final.candidates.map((candidate) => candidate.volume)).toEqual([1, 2, 3]);
+  });
+
+  it("'fred vargas' lists the novels of the author, when they are more than the books whose title has the words", async () => {
+    const titles = ["Pars vite et reviens tard", "L'homme aux cercles bleus", "Sous les vents de Neptune"];
+    const vargas = (title: string, i: number) => book(isbn13(`978202${String(300000 + i)}`), title, "Fred Vargas", "Viviane Hamy", String(2001 + i));
+    stubCatalogues((cql) => (cql.includes('"fred vargas"') ? bnfXml(...titles.map((title, i) => vargas(title, i)), LAW) : EMPTY));
+    const final = await searchCatalogues("fred vargas");
+    expect(final.candidates.slice(0, 3).map((candidate) => candidate.author)).toEqual(["Fred Vargas", "Fred Vargas", "Fred Vargas"]);
+    // Newest first among the novels of one score: the editions tie, the year decides.
+    expect(final.candidates.slice(0, 3).map((candidate) => candidate.title)).toEqual(["Sous les vents de Neptune", "L'homme aux cercles bleus", "Pars vite et reviens tard"]);
+  });
+});
+
+describe("a word alone that is also the name of a series: the series is listed in order only when it outnumbers the books", () => {
+  it("'LABYRINTHES': the novels with that title come first when two volumes of a series only share the name", async () => {
+    const tome = (number: number) => volume(isbn13(`978250${String(100000 + number)}`), `Tome ${number}`, "Labyrinthes", number, "Jean Dupont", "Glénat", "2010");
+    stubCatalogues((cql) => (cql.includes('"labyrinthes"') ? bnfXml(tome(2), tome(1), POCKET, FLEUVE, LIBRA) : EMPTY));
+    const final = await searchCatalogues("LABYRINTHES");
+    expect(final.candidates[0]).toMatchObject({ title: "Labyrinthes", author: "Franck Thilliez" });
   });
 });

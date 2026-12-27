@@ -1,15 +1,18 @@
 import { isbn13To10, normalizeIsbn } from "./isbn";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { Candidate, CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
-import { booksBy, groupEditions, scoreRecord, writtenBy } from "./shelfRank";
+import { AUTHORS_ONLY, SURE_SCORE, VOLUME_CAP, groupEditions, scoreRecord, writtenBy } from "./shelfRank";
 import { allWords, titleAuthorQuery, tolerantQuery } from "./shelfSearch";
 import { STOPWORDS, sameWord, tokensOf } from "./shelfText";
 import type { TextSource } from "./sources/types";
 
 /**
  * The search of a text typed by a person (not of a spine read on a photo): every catalogue is asked at once, and the
- * candidates are listed as the answers come. Nothing is selected here: the person chooses. Ranked by how well the
- * record fits the text, with the French editions first; a list of an author's books when the text is only a name.
+ * candidates are listed as the answers come. Nothing is selected here: the person chooses.
+ *
+ * One ranking holds the books whose title or series has the words of the text and the books whose author has them:
+ * which kind comes first depends on the evidence (how many records of each kind). A series named alone lists its
+ * volumes in order.
  */
 
 /** What is known so far of a search typed by the user: sent again each time a catalogue answers. */
@@ -37,8 +40,14 @@ export const LIST_SIZE = 20;
 const PAGE = 50;
 /** A one-word text has hundreds of books: its first pages are read in parallel (WORD_PAGES x PAGE records). */
 const WORD_PAGES = 3;
+/** A series named by the text: its pages are read, while the first one shows the series (SERIES_PAGES x PAGE). */
+const SERIES_PAGES = 3;
+/** Volumes of a series found on the first page before the text is taken for the name of the series. */
+const SERIES_MIN = 2;
 /** The most names resolved from the authority file for one text. */
 const MAX_NAMES = 2;
+/** The score of the books of an author the text names, when they are more than the books of its title. */
+const AUTHOR_FIRST = SURE_SCORE + 0.1;
 
 /** The words searched for: without the stopwords ("de", "le") when there are other words. */
 function wordsOf(text: string): string[] {
@@ -60,6 +69,13 @@ function nameSpans(words: string[]): string[][] {
 const sameNameAs = (span: string[], names: string[]) =>
   names.find((name) => tokensOf(name).some((token) => span.some((word) => sameWord(word, token, true))));
 
+/** Every word is a word of the tokens. */
+const allIn = (words: string[], tokens: string[]) => words.every((word) => tokens.some((token) => sameWord(word, token)));
+/** The title or the series of the record has every word of the text. */
+const titleHas = (words: string[], record: CatalogueRecord) => allIn(words, tokensOf(`${record.title} ${record.series ?? ""}`));
+/** The series of the record has every word of the text: the text is that series, and no other word. */
+const seriesIs = (words: string[], record: CatalogueRecord) => record.series !== undefined && allIn(words, tokensOf(record.series));
+
 const byYear = (a: CatalogueRecord, b: CatalogueRecord) => (b.year ?? 0) - (a.year ?? 0);
 
 /** One record per ISBN, the newest first: the order is kept by the grouping of the editions. */
@@ -72,6 +88,34 @@ function uniqueByIsbn(records: CatalogueRecord[]): CatalogueRecord[] {
     unique.push(record);
   }
   return unique;
+}
+
+/** The volumes of the series the text names, in order: the collected editions last. */
+function volumesInOrder(spine: DetectedSpine, records: CatalogueRecord[]): Candidate[] {
+  return groupEditions(
+    spine,
+    records.map((record) => ({ ...record, score: 1 }))
+  )
+    .sort((a, b) => Number(Boolean(a.collected)) - Number(Boolean(b.collected)) || (a.volume ?? 1e9) - (b.volume ?? 1e9))
+    .slice(0, VOLUME_CAP);
+}
+
+/**
+ * One ranking for the titles, the series and the authors. Records of an author the text names get the score of the
+ * kind that has the evidence: the author's books first when more records are by the author than have the words in
+ * their title or series; otherwise they follow the titles (a Harry Potter who wrote law books comes after the novels).
+ */
+function mergedRanking(spine: DetectedSpine, words: string[], unique: CatalogueRecord[], byAuthor: string[] | undefined): Candidate[] {
+  const byTitle = unique.filter((record) => titleHas(words, record)).length;
+  const byName = byAuthor ? unique.filter((record) => writtenBy(byAuthor, record)).length : 0;
+  const authorScore = byName > byTitle ? AUTHOR_FIRST : AUTHORS_ONLY;
+  const scored = unique.map((record) => {
+    const score = scoreRecord(spine, record);
+    if (!byAuthor || !writtenBy(byAuthor, record)) return { ...record, score };
+    // The French edition of the author's book first, as in the scan.
+    return { ...record, score: Math.max(score, authorScore) + (record.french ? 0.01 : 0) };
+  });
+  return groupEditions(spine, scored).slice(0, LIST_SIZE);
 }
 
 /** Searches every catalogue at once for a text typed by the user. Resolves with the last update; rejects only when aborted. */
@@ -116,10 +160,11 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
       .then(() => release(name));
   };
 
-  const bnf = (cql: string, limit = PAGE, start = 1): Promise<CatalogueRecord[]> =>
+  const bnfPage = (cql: string, limit = PAGE, start = 1) =>
     get(bnfUrl(cql, limit, start), signal, limit >= 100 ? LONG_TIMEOUT_MS : TIMEOUT_MS)
       .then((response) => response.text())
-      .then((body) => parseBnfPage(body).records);
+      .then((body) => parseBnfPage(body));
+  const bnf = (cql: string, limit = PAGE, start = 1): Promise<CatalogueRecord[]> => bnfPage(cql, limit, start).then((page) => page.records);
   const openLibrary = (query: string): Promise<CatalogueRecord[]> =>
     get(openLibraryUrl(query), signal)
       .then((response) => response.json() as Promise<{ docs?: OpenLibraryDoc[] }>)
@@ -136,7 +181,7 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
     list = () => groupEditions({ title: text }, uniqueByIsbn(records).map((record) => ({ ...record, score: 1 })));
     asks.push(ask("BnF", bnf(cql)), ask("Open Library", openLibrary(`isbn:${isbn}`)));
   } else if (words.length > 0) {
-    // The words the text names an author by, when it is a name: the whole text, or the name found on its words.
+    // The sets of words that may be an author's name: the text itself when it is short, then the names found for it.
     const authorSets: string[][] = [];
     /** Names of the authority file for the words of the text: the spine of the scoring reads them as the author. */
     const names: string[] = [];
@@ -145,7 +190,22 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
       // One word is a title or an author: the title index, read over the first pages (the anywhere index buries the books).
       for (let page = 0; page < WORD_PAGES; page++) asks.push(ask("BnF", bnf(`bib.title all "${words[0]}"`, PAGE, page * PAGE + 1)));
     } else {
-      asks.push(ask("BnF", bnf(allWords(words))));
+      const first = bnfPage(allWords(words));
+      asks.push(ask("BnF", first.then((page) => page.records)));
+      // A series named by the text ("largo winch"): its other pages are read too, in parallel, while the BnF is held.
+      hold("BnF");
+      asks.push(
+        first
+          .then(async (page) => {
+            const series = page.records.filter((record) => seriesIs(words, record)).length >= SERIES_MIN;
+            const total = page.total ?? 0;
+            if (!series || total <= PAGE) return;
+            const more: Promise<void>[] = [];
+            for (let p = 2; p <= SERIES_PAGES && (p - 1) * PAGE < total; p++) more.push(ask("BnF", bnf(allWords(words), PAGE, (p - 1) * PAGE + 1)));
+            await Promise.all(more);
+          }, () => undefined)
+          .finally(() => release("BnF"))
+      );
     }
     const titleAuthor = titleAuthorQuery(words);
     if (titleAuthor) asks.push(ask("BnF", bnf(titleAuthor)));
@@ -168,7 +228,7 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
             const spans = nameSpans(words);
             const [whole, ...parts] = await Promise.all([words.length <= 3 ? lookup(words.join(" ")) : Promise.resolve([] as string[]), ...spans.map((span) => lookup(span.join(" ")))]);
             const followUps: Promise<void>[] = [];
-            // The whole text is a name: its books are listed (`authorSets`), by the spelling the authority file gives.
+            // The whole text is a name: its books are listed by the spelling the authority file gives.
             const wholeName = whole.find((name) => words.some((word) => tokensOf(name).some((token) => sameWord(word, token, true))));
             if (wholeName && names.length < MAX_NAMES) {
               const nameWords = tokensOf(wholeName);
@@ -196,12 +256,14 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
     }
 
     list = () => {
-      // Books of an author when the text is only a name: the newest French editions first, no other book.
-      const authorOf = authorSets.find((set) => records.some((record) => writtenBy(set, record)));
       const spine: DetectedSpine = { title: text, author: names.length > 0 ? names.join(", ") : undefined };
-      if (authorOf) return booksBy(spine, authorOf, uniqueByIsbn(records), LIST_SIZE);
-      const scored = uniqueByIsbn(records).map((record) => ({ ...record, score: scoreRecord(spine, record) }));
-      return groupEditions(spine, scored).slice(0, LIST_SIZE);
+      const unique = uniqueByIsbn(records);
+      // The series named alone: its volumes, in order. Not when the words are also the title of many other books ("LABYRINTHES").
+      const volumes = unique.filter((record) => seriesIs(words, record));
+      const others = unique.filter((record) => !seriesIs(words, record) && titleHas(words, record)).length;
+      if (volumes.length >= SERIES_MIN && volumes.length >= others) return volumesInOrder(spine, volumes);
+      const byAuthor = authorSets.find((set) => unique.some((record) => writtenBy(set, record)));
+      return mergedRanking(spine, words, unique, byAuthor);
     };
   }
 
