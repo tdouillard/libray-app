@@ -1,6 +1,6 @@
 import { normalizeIsbn } from "../isbn";
 import type { CatalogueRecord } from "../shelfMatchTypes";
-import { CatalogueError, get, isFrenchIsbn } from "../shelfCatalogue";
+import { CatalogueError, abortError, get, isFrenchIsbn } from "../shelfCatalogue";
 import { coverage, keywords, tokensOf } from "../shelfText";
 import { withParams } from "./shared";
 import type { TextSource } from "./types";
@@ -23,6 +23,16 @@ const MAX_WORKS_RETRY = 1;
 const MAX_EDITIONS = 40;
 const RESULTS = 5;
 const FRENCH_LANGUAGE = "wd:Q150";
+/**
+ * After a 429 Inventaire asks for 30 minutes of silence (Retry-After: 1800). The browser cannot read that header unless
+ * the server exposes it, so the length is this constant. The end of the pause is kept in localStorage, so a reload keeps it.
+ */
+export const PAUSE_MS = 30 * 60 * 1000;
+const PAUSE_KEY = "inventaire.pausedUntil";
+/** Answers kept for the page load: the texts searched last, by their normalised words. */
+export const CACHE_SIZE = 50;
+/** A retry with fewer words is a search more: only for texts of this many words or more. */
+const RETRY_FROM_WORDS = 4;
 
 interface SearchHit {
   uri: string;
@@ -136,15 +146,14 @@ function recordOf(known: Known, { hit, work, edition, isbn }: Pending): Catalogu
   };
 }
 
-async function search(text: string, signal?: AbortSignal): Promise<CatalogueRecord[]> {
-  const words = keywords(text);
-  if (words.length === 0) return [];
+/** The records of a text, from the requests: throws when a request fails (a 429 included). */
+async function searchAnswer(words: string[], signal?: AbortSignal): Promise<CatalogueRecord[]> {
   const query = words.join(" ");
 
   let hits = await searchWorks(query, words, signal);
   let maxWorks = MAX_WORKS;
   // Nothing good: one retry with the first half of the words (the author is usually last on a spine).
-  if (hits.length === 0 && words.length >= 3) {
+  if (hits.length === 0 && words.length >= RETRY_FROM_WORDS) {
     const shorter = words.slice(0, Math.ceil(words.length / 2));
     hits = await searchWorks(shorter.join(" "), shorter, signal);
     maxWorks = MAX_WORKS_RETRY;
@@ -194,7 +203,139 @@ async function search(text: string, signal?: AbortSignal): Promise<CatalogueReco
   return [...records.values()];
 }
 
+/* Pause after a 429. In memory too, so that the pause holds when localStorage cannot be read or written. */
+
+let pausedUntilInMemory = 0;
+
+const readPausedUntil = (): number => {
+  try {
+    return Number(localStorage.getItem(PAUSE_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+const isPaused = () => Date.now() < Math.max(pausedUntilInMemory, readPausedUntil());
+
+function pause() {
+  const until = Date.now() + PAUSE_MS;
+  pausedUntilInMemory = until;
+  try {
+    localStorage.setItem(PAUSE_KEY, String(until));
+  } catch {
+    // Private mode or full storage: the pause holds for this page load only.
+  }
+}
+
+const isRateLimited = (error: unknown) => error instanceof CatalogueError && error.status === 429;
+
+/* Answers. The last CACHE_SIZE texts are kept; a search in flight is shared by the callers that ask for the same text. */
+
+interface InFlight {
+  key: string;
+  promise: Promise<CatalogueRecord[]>;
+  /** Aborts the request when no caller waits for it any more. */
+  controller: AbortController;
+  /** Callers still waiting: they leave one by one when they abort. */
+  waiting: number;
+}
+
+const answers = new Map<string, CatalogueRecord[]>();
+const inFlight = new Map<string, InFlight>();
+
+/** Leaves the in-flight table, unless a newer request of the same text has taken the place. */
+function forget(key: string, controller: AbortController) {
+  if (inFlight.get(key)?.controller === controller) inFlight.delete(key);
+}
+
+/** Starts the request of a text, shared by the callers that come next. Only a success is kept: a failure or an abort is forgotten. */
+function start(key: string, words: string[]): InFlight {
+  const controller = new AbortController();
+  const promise = searchAnswer(words, controller.signal).then(
+    (records) => {
+      forget(key, controller);
+      answers.set(key, records);
+      while (answers.size > CACHE_SIZE) answers.delete(answers.keys().next().value as string);
+      return records;
+    },
+    (error: unknown) => {
+      forget(key, controller);
+      throw error;
+    }
+  );
+  // Each caller handles the failure of its own wait: this only keeps the forgotten request from being reported twice.
+  promise.catch(() => undefined);
+  const entry: InFlight = { key, controller, promise, waiting: 0 };
+  inFlight.set(key, entry);
+  return entry;
+}
+
+/**
+ * Waits for the answer of a request for one caller. Its own abort leaves the request: the request itself is only
+ * aborted when no caller waits for it, so the other callers are not broken.
+ */
+function waitFor(entry: InFlight, signal?: AbortSignal): Promise<CatalogueRecord[]> {
+  if (!signal) return entry.promise;
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      signal.removeEventListener("abort", onAbort);
+      entry.waiting -= 1;
+      if (entry.waiting === 0) {
+        // Nobody waits any more: the request stops, and its text is searched again next time.
+        forget(entry.key, entry.controller);
+        entry.controller.abort();
+      }
+    };
+    const onAbort = () => {
+      leave();
+      reject(abortError());
+    };
+    signal.addEventListener("abort", onAbort);
+    entry.promise.then(
+      (records) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(records);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+/**
+ * Searches a text: nothing while paused, the kept answer of a text searched before, else the request (shared with the
+ * callers in flight). A 429 starts the pause and gives an empty list; the other failures reject.
+ */
+async function search(text: string, signal?: AbortSignal): Promise<CatalogueRecord[]> {
+  if (signal?.aborted) throw abortError();
+  const words = keywords(text);
+  if (words.length === 0 || isPaused()) return [];
+  const key = words.join(" ");
+
+  const known = answers.get(key);
+  if (known) {
+    // Most recent last: a text searched again is kept longer.
+    answers.delete(key);
+    answers.set(key, known);
+    return [...known];
+  }
+  const entry = inFlight.get(key) ?? start(key, words);
+  entry.waiting += 1;
+  try {
+    return [...(await waitFor(entry, signal))];
+  } catch (error) {
+    if (isRateLimited(error)) {
+      pause();
+      return [];
+    }
+    throw error;
+  }
+}
+
 export const inventaire: TextSource = {
   name: "Inventaire",
+  lastResort: true,
   search,
 };
