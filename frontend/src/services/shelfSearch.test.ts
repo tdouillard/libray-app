@@ -5,6 +5,7 @@ import {
   createShelfSearcher,
   findCandidates,
   looksLikeTitle,
+  tolerantQuery,
   parseBnfRecords,
   scoreRecord,
   spineLabel,
@@ -752,5 +753,84 @@ describe("the shared catalogue cache", () => {
     stubCatalogues({ bnf: new Error("down") });
     await expect(createShelfSearcher().quick(spine)).rejects.toThrow();
     expect(kept.keepPage).not.toHaveBeenCalled();
+  });
+});
+
+/** Answers each BnF request by its query (decoded) and its first record; an Error makes the request fail. */
+function stubByQuery(answer: (cql: string, start: number) => string | Error) {
+  const fetchMock = vi.fn(async (url: string) => {
+    const parsed = new URL(url);
+    const reply = answer(parsed.searchParams.get("query") ?? "", Number(parsed.searchParams.get("startRecord") ?? 1));
+    if (reply instanceof Error) throw reply;
+    return { ok: true, text: async () => reply, json: async () => ({ docs: [] }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+/** A valid ISBN-13 for a 12-digit stem. */
+const isbn13 = (stem: string) => {
+  const sum = [...stem].reduce((total, digit, i) => total + Number(digit) * (i % 2 === 0 ? 1 : 3), 0);
+  return stem + String((10 - (sum % 10)) % 10);
+};
+
+/** A French novel as the BnF answers it: its ISBN, title, author ("Anna Stuart"), publisher and year. */
+const novel = (isbn: string, title: string, author: string, publisher: string, year: string): Fields => {
+  const space = author.lastIndexOf(" ");
+  return [
+    ["010", { a: isbn }],
+    ["101", { a: "fre" }],
+    ["200", { a: title }],
+    ["210", { c: publisher, d: `DL ${year}` }],
+    ["700", { a: author.slice(space + 1), b: author.slice(0, space) }],
+  ];
+};
+
+describe("c. a name on the spine: the books of that author, as a question", () => {
+  const SAGE = novel(isbn13("978229041166"), "La sage-femme d'Auschwitz", "Anna Stuart", "J'ai lu", "2024");
+  const BERLIN = novel(isbn13("978229041142"), "La sage-femme de Berlin", "Anna Stuart", "J'ai lu", "2025");
+  const ROY = [
+    ["010", { a: isbn13("978382284501") }],
+    ["101", { a: "eng" }],
+    ["200", { a: "Roy Stuart V" }],
+    ["210", { c: "Taschen", d: "2008" }],
+    ["700", { a: "Stuart", b: "Roy" }],
+  ] as Fields;
+
+  it("offers the novels of Anna Stuart for 'ANNA STUART', never the photo books of Roy Stuart", async () => {
+    const fetchMock = stubByQuery((cql) => (cql === 'bib.author all "anna stuart"' ? bnfXml(SAGE, BERLIN) : cql.includes("bib.anywhere") ? bnfXml(ROY) : bnfXml()));
+    const match = await findCandidates({ title: "ANNA STUART" });
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url).searchParams.get("query") === 'bib.author all "anna stuart"')).toBe(true);
+    expect(match.confidence).toBe("unsure");
+    expect(match.candidates.map((candidate) => candidate.title)).toEqual(["La sage-femme de Berlin", "La sage-femme d'Auschwitz"]);
+    expect(match.candidates.every((candidate) => candidate.author === "Anna Stuart")).toBe(true);
+  });
+
+  it("asks for the author only when nothing convincing is found: a sure book is not replaced", async () => {
+    const fetchMock = stubByQuery((cql) => (cql.includes('"jeremiah"') ? bnfXml(STRIKE) : bnfXml()));
+    const match = await findCandidates({ title: "Strike", series: "Jeremiah", volume: 13, author: "Hermann" });
+    expect(match.confidence).toBe("sure");
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url).searchParams.get("query")?.startsWith("bib.author all"))).toBe(false);
+  });
+});
+
+describe("f. one misspelt word: the tolerant query finds the book", () => {
+  const POCKET = novel(isbn13("978226633257"), "Labyrinthes", "Franck Thilliez", "Pocket", "2023");
+  const LIBRA = novel(isbn13("978236111234"), "Labyrinthes", "Franck Thilliez", "Éditions Libra diffusio", "2023");
+
+  it("builds one query with all the words but one, each one in turn", () => {
+    const query = tolerantQuery(["labyrinthes", "frank", "thilliez"]);
+    expect(query).toContain('(bib.anywhere all "labyrinthes thilliez")');
+    expect(query).toContain('(bib.anywhere all "labyrinthes frank")');
+    expect(query).toContain('(bib.anywhere all "thilliez frank")');
+    expect(tolerantQuery(["labyrinthes"])).toBeUndefined();
+  });
+
+  it("finds 'labyrinthes frank thilliez' with the Pocket edition first, when the exact query finds nothing", async () => {
+    const fetchMock = stubByQuery((cql) => (cql.includes('"labyrinthes thilliez"') ? bnfXml(LIBRA, POCKET) : bnfXml()));
+    const match = await findCandidates({ title: "labyrinthes frank thilliez" });
+    expect(match).toMatchObject({ confidence: "likely", candidates: [{ title: "Labyrinthes", author: "Franck Thilliez", publisher: "Pocket" }] });
+    // The exact query, the spellings and the tolerant query: never more than the five extra requests of a spine.
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(20);
   });
 });

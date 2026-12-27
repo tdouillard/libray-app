@@ -1,9 +1,9 @@
 import { editSimilarity } from "./shelfAnalysis";
 import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
-import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
+import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { SURE_SCORE, fromPool, rank } from "./shelfRank";
+import { LIKELY_SCORE, SURE_SCORE, booksBy, fromPool, rank } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
 
@@ -38,7 +38,7 @@ const OPEN_LIBRARY_PRIORITY = THOROUGH_PRIORITY;
 /** Extra BnF requests per spine, spent on spellings the catalogue may not know, when nothing convincing was found. */
 const EXTRA_REQUESTS = 5;
 
-const allWords = (words: string[]) => `(bib.anywhere all "${words.join(" ")}")`;
+export const allWords = (words: string[]) => `(bib.anywhere all "${words.join(" ")}")`;
 
 /** "sure" and "likely" both settle a spine: the app selects the first candidate ("likely" says so, the user can change it). */
 const settled = (match: ShelfMatch) => match.confidence === "sure" || match.confidence === "likely";
@@ -70,6 +70,16 @@ function searchWords(title: string, spine: DetectedSpine, numbers = true): strin
   return words.filter((t) => isNumber(t) || core.includes(t)).slice(0, 8);
 }
 
+/**
+ * Two or three words that read as a name ("ANNA STUART"): every word is letters, none a publisher or a stopword.
+ * Undefined for a title ("Le Perche" has one word left, "Dragon Ball 12" a number).
+ */
+function nameWords(spine: DetectedSpine): string[] | undefined {
+  const words = [...new Set(tokensOf([spine.title, spine.series, spine.author].filter(Boolean).join(" ")).filter((t) => !STOPWORDS.has(t)))];
+  if (words.length < 2 || words.length > 3) return undefined;
+  return words.every((word) => /^[a-z]{3,}$/.test(word) && !PUBLISHERS.has(word)) ? words : undefined;
+}
+
 /** A request asked for one step: its answer, and `drop` for when the step turns out not to be needed. */
 export interface Asked<T> {
   promise: Promise<T>;
@@ -90,7 +100,7 @@ const SHORT_TEXT = 6;
  * every split, joined with "or": the author is the first or the last word (or two), or any one word of a short text,
  * the title the longest four other words, or only the longest two, since OCR cuts or mangles some words of a name.
  */
-function titleAuthorQuery(words: string[]): string | undefined {
+export function titleAuthorQuery(words: string[]): string | undefined {
   const clauses = new Set<string>();
   for (const author of [words.slice(0, 1), words.slice(0, 2), words.slice(-1), words.slice(-2), ...(words.length <= SHORT_TEXT ? words.map((word) => [word]) : [])]) {
     const rest = words.filter((word) => !author.includes(word));
@@ -101,6 +111,20 @@ function titleAuthorQuery(words: string[]): string | undefined {
     }
   }
   return clauses.size > 0 ? [...clauses].join(" or ") : undefined;
+}
+
+/** The most words one tolerant query holds: the longest ones, so that the query stays selective. */
+const TOLERANT_WORDS = 6;
+
+/**
+ * One word misspelt ("frank" for "Franck"): every word but one, joined with "or", so that the book is found from
+ * the others. Two words: each one alone, in the title or the author. Undefined when there is one word or none.
+ */
+export function tolerantQuery(words: string[]): string | undefined {
+  const unique = [...new Set(words)].sort(byLength).slice(0, TOLERANT_WORDS);
+  if (unique.length < 2) return undefined;
+  if (unique.length === 2) return unique.map((word) => `(bib.title all "${word}" or bib.author all "${word}")`).join(" or ");
+  return unique.map((_, i) => allWords(unique.filter((_, j) => j !== i))).join(" or ");
 }
 
 /** A word of 6+ letters cut in two words of 3+ letters: the catalogue indexes "Hoka Hey", not "hokahey". */
@@ -265,7 +289,10 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
 
       // Pairs and spellings, asked together. The spellings are the ones the step budget still allows.
       const pairsAhead = words.length >= 2 && match.confidence === "none" ? ask(bnf(pairQuery(words), 50)) : undefined;
-      const spellings = convincing() ? [] : variantQueries(words).slice(0, Math.max(0, EXTRA_REQUESTS - extra));
+      // The tolerant query (one word may be misspelt) comes last, and only when nothing likely is found yet.
+      const tolerant = tolerantQuery(words);
+      const wanted = [...variantQueries(words), ...(tolerant && topScore(match) < LIKELY_SCORE ? [tolerant] : [])];
+      const spellings = convincing() ? [] : wanted.slice(0, Math.max(0, EXTRA_REQUESTS - extra));
       const variantAheads = spellings.map((query) => ask(bnf(query, 50)));
       if (await judge("pairs", pairsAhead, words.length >= 2 && match.confidence === "none")) return settle(match);
       for (const variant of variantAheads) {
@@ -289,6 +316,18 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
       if (await judge("openLibrary", openLibraryAhead, !convincing() && words.length > 0)) return settle(match);
       if (topScore(match) > topScore(best)) best = match;
       if (best.candidates.length > 0) break;
+    }
+
+    // Nothing convincing and the spine reads as a name: the books of that author, as a question, never selected.
+    const name = nameWords(spine);
+    if (topScore(best) < SURE_SCORE && name) {
+      const written = await bnf(`bib.author all "${name.join(" ")}"`, 50).promise.catch((error: unknown) => {
+        if (signal?.aborted) throw error;
+        failure = error;
+        return [] as CatalogueRecord[];
+      });
+      const books = booksBy(spine, name, written);
+      if (books.length > 0) return { confidence: "unsure", candidates: books };
     }
   } finally {
     for (const request of pending) request.drop();
@@ -423,10 +462,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   }
 
   const bnfPage = (cql: string, limit: number, start = 1, priority = 0): Asked<BnfPage> => {
-    const url =
-      `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}` +
-      `&recordSchema=unimarcxchange&maximumRecords=${limit}` +
-      (start > 1 ? `&startRecord=${start}` : "");
+    const url = bnfUrl(cql, limit, start);
     const timeout = limit >= LONG_REQUEST ? LONG_TIMEOUT_MS : TIMEOUT_MS;
     return once("bnf", url, bnfGate, priority, async () => {
       // The shared database may hold the answer already. It keeps first pages only.

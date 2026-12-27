@@ -458,6 +458,24 @@ export function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMat
   return { confidence: confidenceOf(spine, first, second, records), candidates: groups.slice(0, MAX_CANDIDATES) };
 }
 
+/** The record is by an author (the first one) whose name has every one of these words, surname and first name in any order. */
+export const writtenBy = (words: string[], record: CatalogueRecord): boolean => {
+  const names = tokensOf(record.author);
+  return words.length > 0 && words.every((word) => names.some((other) => sameWord(word, other)));
+};
+
+/**
+ * The books of the author named by `words`, newest French editions first, one candidate per book. A question, never
+ * sure: the spine only names the author. Records by another author with the same surname are left out.
+ */
+export function booksBy(spine: DetectedSpine, words: string[], records: CatalogueRecord[], limit = MAX_CANDIDATES): Candidate[] {
+  const books = records
+    .filter((record) => writtenBy(words, record))
+    .sort((a, b) => Number(Boolean(b.french)) - Number(Boolean(a.french)) || (b.year ?? 0) - (a.year ?? 0))
+    .map((record) => ({ ...record, score: AUTHORS_ONLY }));
+  return groupEditions(spine, books).slice(0, limit);
+}
+
 /** What the pool alone can say: "sure" only when the pool holds every edition of the series. */
 export function fromPool(spine: DetectedSpine, pool: CatalogueRecord[], complete: boolean): ShelfMatch {
   const match = rank(spine, pool);
