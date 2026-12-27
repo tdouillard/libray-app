@@ -50,3 +50,5 @@ Work journal, started 2026-12-27 23:31. Times are local. An entry is written whe
 - 00:29 Checked in a phone-sized browser with the real catalogues: "labyrinthes frank thilliez" gives Pocket first, everything answered in 3.5 s, one tap replaces the book. 1420 tests pass. Version 0.46.0 goes to `dev`.
 - 00:33 0.46.0 is live on library.tdouillard.fr (CI and deployment passed, version read in the served script).
 - 00:32 Next round started: misread authors during the photo scan ("VALERIE PERRN"), Natation, the 100 planches, "Compostelle CHEMINS DE". The reading of blurred spines is still being measured.
+- 00:37 Reading of blurred text measured on 16 labelled photos (431 titles, 309 read). Splitting two rows, more contrast, sharpening, a bigger picture, lower thresholds: at most 3 titles more, within the noise, with more wrong letters or 2.7 times the time. Nothing kept. The cause is elsewhere: of 122 spines not read, 69 have a missing or badly placed box, 6 are blurred, 2 lack contrast.
+- 00:37 Next: train a better spine detector, judged only on photos it was not trained on.
