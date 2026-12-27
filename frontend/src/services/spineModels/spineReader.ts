@@ -320,12 +320,21 @@ function numberOf(text: string): [number, number] | undefined {
   return undefined;
 }
 
-/** The spine straightened and turned so that its text reads the way up: `height` pixels high, as the picture of a spine. */
-export function spineImage(photo: Picture, spine: SpineBox, turn: number, height: number): Pixels {
+/** How thick the spine is on the photo, in its pixels: the size across its text. */
+export function spineThickness(spine: SpineBox): number {
+  return straighten(spine.quad).height;
+}
+
+/**
+ * The spine straightened and turned so that its text reads the way up: `height` pixels high, as the picture of a spine.
+ * A spine longer than `maxLong` pixels is scaled down to it, height included.
+ */
+export function spineImage(photo: Picture, spine: SpineBox, turn: number, height: number, maxLong = Infinity): Pixels {
   const straight = straighten(spine.quad);
-  const scale = height / straight.height;
+  const scale = Math.min(height / straight.height, maxLong / straight.width);
   const scaledWidth = Math.max(1, pyRound(straight.width * scale));
-  const quarter = turned(turn, scaledWidth, height);
+  const scaledHeight = Math.max(1, pyRound(straight.height * scale));
+  const quarter = turned(turn, scaledWidth, scaledHeight);
   const matrix = then(then(straight.matrix, [scale, 0, 0, scale, 0, 0]), quarter.matrix);
   return photo.cut(matrix, quarter.width, quarter.height);
 }

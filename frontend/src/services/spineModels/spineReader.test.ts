@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readBooks, readSpine, spineResult, type Line, withMargin } from "./spineReader";
+import { pictureHeight } from "../spinePicture";
+import { readBooks, readSpine, spineImage, spineResult, spineThickness, type Line, withMargin } from "./spineReader";
 import { findLines, readLine } from "./textReader";
 import type { Matrix, Picture, Pixels, Point, SpineBox, ReadingModels } from "./types";
 
@@ -264,5 +265,31 @@ describe("withMargin", () => {
     const ys = quad.map(([, y]) => y);
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map((n) => Math.round(n * 10) / 10)).toEqual([92.5, 207.5, 90, 1110]);
     expect(score).toBe(0.9);
+  });
+});
+
+describe("spineImage: the picture kept with a book, at its size on the photo", () => {
+  it("is as thick as the spine is on the photo, and as long as it is", () => {
+    const out = spineImage(fakePicture(1000, 1000), spineAt(0, 300, 60), 0, pictureHeight(spineThickness(spineAt(0, 300, 60))));
+    expect(out.width).toBe(300);
+    expect(out.height).toBe(60);
+  });
+
+  it("is scaled down to the longest side allowed, its height with it", () => {
+    const out = spineImage(fakePicture(4000, 4000), spineAt(0, 3000, 100), 0, 100, 1600);
+    expect(out.width).toBe(1600);
+    expect(out.height).toBe(53);
+  });
+
+  it("keeps the picture of the spine as tall as the spine, within the minimum and the maximum", () => {
+    expect(pictureHeight(spineThickness(spineAt(0, 300, 20)))).toBe(44);
+    expect(pictureHeight(spineThickness(spineAt(0, 300, 90)))).toBe(90);
+    expect(pictureHeight(spineThickness(spineAt(0, 300, 400)))).toBe(160);
+  });
+
+  it("is turned the way its text runs, with its height and width exchanged", () => {
+    const out = spineImage(fakePicture(1000, 1000), spineAt(0, 300, 60), 1, 60, 1600);
+    expect(out.width).toBe(60);
+    expect(out.height).toBe(300);
   });
 });
