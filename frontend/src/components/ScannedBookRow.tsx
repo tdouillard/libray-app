@@ -24,8 +24,10 @@ interface ScannedBookRowProps {
   onRemove: (id: string) => void;
   /** Shelf photos: the user picks one of the possible books. */
   onChoose: (id: string, isbn: string) => void;
-  /** Shelf photos: search again with a corrected text. */
-  onSearchText: (id: string, text: string) => void;
+  /** Opens the dialog to replace the book, with its search, a barcode or a candidate. */
+  onReplace: (id: string) => void;
+  /** The search field of a row: opens the replace dialog, which searches the text at once. */
+  onSearch: (id: string, text: string) => void;
   /** Admins see which catalogue answered what (the same data is saved in the scan log). */
   showDiagnostics?: boolean;
 }
@@ -67,7 +69,8 @@ export function ScannedBookRow({
   onRelookup,
   onRemove,
   onChoose,
-  onSearchText,
+  onReplace,
+  onSearch,
   showDiagnostics = false,
 }: ScannedBookRowProps) {
   const { t } = useI18n();
@@ -214,6 +217,13 @@ export function ScannedBookRow({
               {t("scan.shelf.suggestions", { n: suggestions })} <span aria-hidden="true">{reopened ? "▴" : "▾"}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onReplace(book.id)}
+            className="min-h-[44px] whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            {t("scan.replace.button")}
+          </button>
         </div>
       </div>
 
@@ -352,7 +362,7 @@ export function ScannedBookRow({
             className="mt-1 flex gap-1"
             onSubmit={(event) => {
               event.preventDefault();
-              if (text.trim()) onSearchText(book.id, text.trim());
+              if (text.trim()) onSearch(book.id, text.trim());
             }}
           >
             <input

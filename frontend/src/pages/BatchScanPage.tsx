@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ReplaceBookDialog } from "../components/ReplaceBookDialog";
 import { ScannedBookRow } from "../components/ScannedBookRow";
 import { ScanRestoreNotice } from "../components/ScanRestoreNotice";
 import { ScanSaveBar } from "../components/ScanSaveBar";
 import { ScanToast, type ScanToastMessage } from "../components/ScanToast";
-import { isReady, isSavable, toBooks, useScanBatch, type ScannedBook } from "../hooks/useScanBatch";
+import { isReady, isSavable, toBooks, useScanBatch, type ReplaceResult, type ScannedBook } from "../hooks/useScanBatch";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useWakeLock } from "../hooks/useWakeLock";
 import { useLibraryData } from "../hooks/useLibraryData";
@@ -12,6 +13,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { normalizeIsbn } from "../services/isbn";
 import { prepareShelfReader } from "../services/shelfDeviceReader";
+import type { Candidate } from "../services/shelfSearch";
 import { titledCount, useShelfQueue } from "../hooks/useShelfQueue";
 import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
@@ -69,6 +71,10 @@ export function BatchScanPage() {
   /** The barcode just read: announced with its title, once its lookup has answered. */
   const awaitingIsbn = useRef("");
   const [toast, setToast] = useState<ScanToastMessage | null>(null);
+  /** The row whose book is being replaced, and the text its search starts with (from the row's search field). */
+  const [replacing, setReplacing] = useState<{ id: string; query?: string } | null>(null);
+  /** The barcode scanner of the replace dialog is open: the camera of this page stays off meanwhile. */
+  const [replaceCamera, setReplaceCamera] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   /** Books already in the library are not saved again, unless the user adds them for this batch. */
@@ -151,7 +157,19 @@ export function BatchScanPage() {
   });
 
   // Paused until the shelf photos are done: looking for barcodes takes the processor time the reading needs.
-  const scanner = useBarcodeScanner({ videoRef, active: !busy, continuous: true, onIsbn: handleIsbn });
+  // And while the barcode scanner of a replace dialog runs: two cameras must not run together.
+  const scanner = useBarcodeScanner({ videoRef, active: !busy && !replaceCamera, continuous: true, onIsbn: handleIsbn });
+
+  const replaceTarget = replacing ? [...batch.main, ...batch.rescan].find((b) => b.id === replacing.id) : undefined;
+  const replaceWith = (isbn: string, candidate?: Candidate): ReplaceResult => {
+    if (!replacing) return "invalid";
+    const result = batch.replaceBook(replacing.id, isbn, candidate);
+    if (result === "replaced") {
+      setMessage("");
+      setAnnouncement(t("scan.replace.replaced"));
+    }
+    return result;
+  };
 
   const handleManual = (event: React.FormEvent) => {
     event.preventDefault();
@@ -250,7 +268,8 @@ export function BatchScanPage() {
     onChoose: (id: string, isbn: string) => {
       setMessage(batch.chooseCandidate(id, isbn) ? "" : t("scan.shelf.alreadyInBatch"));
     },
-    onSearchText: (id: string, text: string) => void batch.searchText(id, text),
+    onReplace: (id: string) => setReplacing({ id }),
+    onSearch: (id: string, text: string) => setReplacing({ id, query: text }),
   };
 
   const renderList = (variant: "main" | "rescan") => {
@@ -523,6 +542,17 @@ export function BatchScanPage() {
         onShowAuto={showAuto}
         onAddOwned={() => setIncludeOwned(true)}
       />
+
+      {replacing && replaceTarget && (
+        <ReplaceBookDialog
+          key={replacing.id}
+          book={replaceTarget}
+          query={replacing.query}
+          onPick={replaceWith}
+          onClose={() => setReplacing(null)}
+          onCameraBusy={setReplaceCamera}
+        />
+      )}
 
       {toast && <ScanToast toast={toast} bottom={barHeight + 8} onDone={() => setToast(null)} />}
     </div>

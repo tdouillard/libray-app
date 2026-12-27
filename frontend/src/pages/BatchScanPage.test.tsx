@@ -38,8 +38,12 @@ const mocks = vi.hoisted(() => {
     /** The library: its books (by ISBN, title and volume) and the save. */
     library: { books: [] as Array<{ isbn: string; title: string; volume: string }>, addBooks: vi.fn() },
     auth: { isAdmin: false, user: undefined as { id: string } | undefined },
-    /** The barcode scanner's callback, kept so that a test can read a barcode. */
-    scan: { onIsbn: undefined as ((isbn: string) => void) | undefined },
+    /** The page's barcode scanner: its callback, and whether it runs at each render. */
+    scan: { onIsbn: undefined as ((isbn: string) => void) | undefined, active: [] as boolean[] },
+    /** The barcode scanner of the replace dialog: its callback. */
+    dialogScan: { onIsbn: undefined as ((isbn: string) => void) | undefined },
+    /** The catalogue search of the replace dialog. */
+    search: vi.fn(),
   };
 });
 
@@ -64,9 +68,16 @@ vi.mock("../services/shelfSearch", async (importOriginal) => ({
 }));
 vi.mock("../services/bookLookup", () => ({ lookupBookReport: mocks.lookup }));
 vi.mock("../hooks/useLibraryData", () => ({ useLibraryData: () => mocks.library }));
+vi.mock("../services/catalogueSearch", () => ({ searchCatalogues: (text: string, options: unknown) => mocks.search(text, options) }));
 vi.mock("../hooks/useBarcodeScanner", () => ({
-  useBarcodeScanner: (options: { onIsbn: (isbn: string) => void }) => {
-    mocks.scan.onIsbn = options.onIsbn;
+  useBarcodeScanner: (options: { active: boolean; continuous?: boolean; onIsbn: (isbn: string) => void }) => {
+    // The page's scanner is the continuous one; the scanner of a replace dialog is not.
+    if (options.continuous) {
+      mocks.scan.onIsbn = options.onIsbn;
+      mocks.scan.active.push(options.active);
+    } else {
+      mocks.dialogScan.onIsbn = options.onIsbn;
+    }
     return {
       error: "",
       hint: "",
@@ -111,6 +122,9 @@ describe("BatchScanPage (shelf photos)", () => {
     mocks.library.addBooks.mockResolvedValue(undefined);
     mocks.auth.user = undefined;
     mocks.scan.onIsbn = undefined;
+    mocks.scan.active = [];
+    mocks.dialogScan.onIsbn = undefined;
+    mocks.search.mockImplementation(() => new Promise(() => {}));
     mocks.ai.reset();
     mocks.available.value = true;
     mocks.readDevice.mockResolvedValue(undefined);
@@ -457,5 +471,106 @@ describe("BatchScanPage (the batch is kept)", () => {
     expect(screen.getByText("Already in this batch")).toHaveAttribute("aria-live", "polite");
     // Said once: the title is not repeated on the next render.
     expect(screen.queryByText("Goetz added")).toBeNull();
+  });
+});
+
+describe("BatchScanPage (replacing a book)", () => {
+  const OTHER = "9780306406157";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mocks.library.books = [];
+    mocks.auth.user = undefined;
+    mocks.scan.onIsbn = undefined;
+    mocks.scan.active = [];
+    mocks.dialogScan.onIsbn = undefined;
+    mocks.search.mockImplementation(() => new Promise(() => {}));
+    mocks.lookup.mockImplementation(async (isbn: string) => ({ result: { title: isbn === OTHER ? "Other book" : "Goetz" }, trace: [] }));
+  });
+
+  /** A batch as the draft of the page keeps it: here, a row of a shelf photo that waits for the user to choose. */
+  const keepChoiceRow = () =>
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        version: 1,
+        userId: null,
+        savedAt: Date.now(),
+        main: [
+          {
+            id: "c1",
+            isbn: "",
+            kind: "BD",
+            status: "choose",
+            owned: false,
+            confirmed: false,
+            source: "shelf",
+            title: "STRIKE",
+            detected: "STRIKE",
+            candidates: [{ isbn: ISBN, title: "Strike", french: true, score: 1 }],
+          },
+        ],
+        rescan: [],
+      })
+    );
+
+  it("replaces the book of a row with the barcode read in the dialog: the row takes it, and no row is added", async () => {
+    renderPage();
+    act(() => mocks.scan.onIsbn?.(ISBN));
+    expect(await screen.findByText("Goetz")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
+    act(() => mocks.dialogScan.onIsbn?.(OTHER));
+
+    expect(await screen.findByText("Other book")).toBeInTheDocument();
+    expect(screen.getAllByTestId("scanned-row")).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Replace this book" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("scanner-file-input")).not.toBeInTheDocument();
+    expect(mocks.lookup).toHaveBeenLastCalledWith(OTHER, expect.anything());
+  });
+
+  it("pauses the camera of the page while the barcode scanner of the dialog is open, and starts it again after", async () => {
+    renderPage();
+    act(() => mocks.scan.onIsbn?.(ISBN));
+    await screen.findByText("Goetz");
+    expect(mocks.scan.active.at(-1)).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+    // The dialog alone does not stop the camera: only its scanner does.
+    expect(mocks.scan.active.at(-1)).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
+    expect(mocks.scan.active.at(-1)).toBe(false);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("scanner-file-input")).not.toBeInTheDocument();
+    expect(mocks.scan.active.at(-1)).toBe(true);
+  });
+
+  it("the search field of a row opens the replace dialog with its text, and searches it at once; the row is kept", async () => {
+    keepChoiceRow();
+    renderPage();
+    const rowField = screen.getByRole("textbox", { name: "Text to search" });
+    await userEvent.clear(rowField);
+    await userEvent.type(rowField, "Strike Ross{Enter}");
+
+    const dialog = screen.getByRole("dialog", { name: "Replace this book" });
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Strike Ross");
+    expect(mocks.search).toHaveBeenCalledWith("Strike Ross", expect.anything());
+    expect(screen.getAllByTestId("scanned-row")).toHaveLength(1);
+    expect(mocks.lookup).not.toHaveBeenCalled();
+  });
+
+  it("the replace dialog of a choice row starts with the text read on its spine, and searches it when asked", async () => {
+    keepChoiceRow();
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+    const dialog = screen.getByRole("dialog", { name: "Replace this book" });
+    expect(within(dialog).getByRole("textbox")).toHaveValue("STRIKE");
+    expect(mocks.search).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Search" }));
+    expect(mocks.search).toHaveBeenCalledWith("STRIKE", expect.anything());
   });
 });
