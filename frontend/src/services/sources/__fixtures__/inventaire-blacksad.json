@@ -1,0 +1,254 @@
+{
+ "search": {
+  "results": [
+   {
+    "id": "Q96654108",
+    "type": "work",
+    "uri": "wd:Q96654108",
+    "label": "Âme Rouge",
+    "description": "album de bande dessinée",
+    "_score": 276297.72,
+    "_popularity": 52
+   },
+   {
+    "id": "Q192649",
+    "type": "work",
+    "uri": "wd:Q192649",
+    "label": "Le Rouge et le Noir",
+    "description": "roman de Stendhal, publié en 1830",
+    "_score": 493.16962,
+    "_popularity": 148
+   },
+   {
+    "id": "Q112062372",
+    "type": "work",
+    "uri": "wd:Q112062372",
+    "label": "Affinités révolutionnaires: Nos étoiles rouges et noires",
+    "description": "book by Olivier Besancenot and Michael Löwy",
+    "_score": 424.96112,
+    "_popularity": 20
+   },
+   {
+    "id": "Q3294969",
+    "type": "work",
+    "uri": "wd:Q3294969",
+    "label": "Mars la rouge",
+    "description": "roman de Kim Stanley Robinson (1992)",
+    "_score": 422.28662,
+    "_popularity": 71
+   },
+   {
+    "id": "Q774844",
+    "type": "work",
+    "uri": "wd:Q774844",
+    "label": "Le Trésor de Rackham le Rouge",
+    "description": "douzième album des Aventures de Tintin",
+    "_score": 407.30673,
+    "_popularity": 76
+   }
+  ],
+  "total": 10000
+ },
+ "reverse": {
+  "uris": [
+   "inv:5ff7506a618ed1f61bcf6d46400afaf3",
+   "inv:af24decad82f4699a4092ca6df40a89c",
+   "inv:d59e3e64f92c6340fbb10c5dcf2d10cf",
+   "inv:f9a53b24764e1e36129a0ea26250edea"
+  ]
+ },
+ "entities": {
+  "wd:Q96654108": {
+   "uri": "wd:Q96654108",
+   "type": "work",
+   "labels": {
+    "fr": "Âme Rouge"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q2831984"
+    ],
+    "wdt:P179": [
+     "wd:Q29626"
+    ],
+    "wdt:P577": [
+     "2005"
+    ],
+    "wdt:P50": [
+     "wd:Q598483",
+     "wd:Q2558737"
+    ],
+    "wdt:P1545": [
+     "3"
+    ]
+   }
+  },
+  "inv:5ff7506a618ed1f61bcf6d46400afaf3": {
+   "uri": "inv:5ff7506a618ed1f61bcf6d46400afaf3",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Blacksad - tome 3 - Ame rouge"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-205-14725-4"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Blacksad - tome 3 - Ame rouge"
+    ],
+    "wdt:P629": [
+     "wd:Q96654108"
+    ],
+    "wdt:P123": [
+     "wd:Q1165843"
+    ]
+   }
+  },
+  "inv:af24decad82f4699a4092ca6df40a89c": {
+   "uri": "inv:af24decad82f4699a4092ca6df40a89c",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Anima rossa (Blacksad, #3)"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P629": [
+     "wd:Q96654108"
+    ],
+    "wdt:P212": [
+     "978-88-88545-69-1"
+    ],
+    "wdt:P407": [
+     "wd:Q652"
+    ],
+    "wdt:P1476": [
+     "Anima rossa (Blacksad, #3)"
+    ]
+   }
+  },
+  "inv:d59e3e64f92c6340fbb10c5dcf2d10cf": {
+   "uri": "inv:d59e3e64f92c6340fbb10c5dcf2d10cf",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Blacksad - L'intégrale"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-205-07398-0"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Blacksad - L'intégrale"
+    ],
+    "wdt:P629": [
+     "wd:Q96654195",
+     "wd:Q96100227",
+     "wd:Q96654108",
+     "wd:Q96654110",
+     "wd:Q96654112"
+    ]
+   }
+  },
+  "inv:f9a53b24764e1e36129a0ea26250edea": {
+   "uri": "inv:f9a53b24764e1e36129a0ea26250edea",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Blacksad - Âme Rouge"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-205-05564-1"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Blacksad - Âme Rouge"
+    ],
+    "wdt:P629": [
+     "wd:Q96654108"
+    ],
+    "wdt:P577": [
+     "2005-11-18"
+    ]
+   }
+  },
+  "wd:Q1165843": {
+   "uri": "wd:Q1165843",
+   "type": "publisher",
+   "labels": {
+    "fr": "Dargaud",
+    "en": "Dargaud"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q1114515"
+    ]
+   }
+  },
+  "wd:Q2558737": {
+   "uri": "wd:Q2558737",
+   "type": "human",
+   "labels": {
+    "fr": "Juanjo Guarnido",
+    "en": "Juanjo Guarnido"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q5"
+    ]
+   }
+  },
+  "wd:Q29626": {
+   "uri": "wd:Q29626",
+   "type": "serie",
+   "labels": {
+    "fr": "Blacksad",
+    "en": "Blacksad"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q14406742"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P50": [
+     "wd:Q598483"
+    ],
+    "wdt:P1476": [
+     "Blacksad"
+    ]
+   }
+  },
+  "wd:Q598483": {
+   "uri": "wd:Q598483",
+   "type": "human",
+   "labels": {
+    "fr": "Juan Díaz Canales",
+    "en": "Juan Díaz Canales"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q5"
+    ]
+   }
+  }
+ }
+}

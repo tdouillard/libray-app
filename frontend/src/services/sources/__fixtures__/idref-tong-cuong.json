@@ -1,0 +1,26 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 0,
+  "params": {
+   "fl": "affcourt_z,ppn_z",
+   "q": "persname_t:(valerie~ AND tong~ AND cuong~)",
+   "wt": "json",
+   "rows": "100"
+  }
+ },
+ "response": {
+  "numFound": 2,
+  "start": 0,
+  "docs": [
+   {
+    "ppn_z": "034826661",
+    "affcourt_z": "Tong Cuong, Valérie (1964-.... ; romancière)"
+   },
+   {
+    "ppn_z": "234090901",
+    "affcourt_z": "Pham-Trong, Valérie (19..-.... ; auteur en mathématiques appliquées)"
+   }
+  ]
+ }
+}

@@ -88,6 +88,8 @@ interface BatchState {
 }
 
 export type AddResult = "added" | "duplicate" | "invalid";
+/** "invalid": not an ISBN, or the entry is gone. "duplicate": another entry of the batch has this ISBN. */
+export type ReplaceResult = "replaced" | "duplicate" | "invalid";
 export type DetectedResult = "added" | "likely" | "duplicate" | "choose" | "unmatched" | "ignored";
 
 /** A library book, as far as the scans need it: a book in the library is matched by ISBN, or else by its title and volume. */
@@ -516,6 +518,26 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     [patch, enqueue]
   );
 
+  /**
+   * Gives an entry another book, picked by the user (from a search, or from a barcode): the entry keeps its place, its
+   * id, its kind and what was read on its spine; the flags and the metadata of the old book go. A candidate fills the
+   * title and the author at once, the ISBN lookup completes the rest, as for chooseCandidate. The answer of the lookup
+   * of the old ISBN is ignored (see pump). Another entry of the batch with this ISBN: "duplicate", nothing changes.
+   */
+  const replaceBook = useCallback(
+    (id: string, rawIsbn: string, candidate?: Candidate): ReplaceResult => {
+      const isbn = normalizeIsbn(rawIsbn);
+      if (!isbn) return "invalid";
+      const all = [...stateRef.current.main, ...stateRef.current.rescan];
+      if (!all.some((b) => b.id === id)) return "invalid";
+      if (all.some((b) => b.id !== id && b.isbn === isbn)) return "duplicate";
+      patch(id, { ...NO_BOOK, title: undefined, isbn, status: "loading", confirmed: false, ...(candidate ? known(candidate) : {}) });
+      enqueue(id);
+      return "replaced";
+    },
+    [patch, enqueue]
+  );
+
   /** Searches again with a text corrected by the user, who then always picks the book. */
   const searchText = useCallback(
     async (id: string, text: string) => {
@@ -635,7 +657,7 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     add,
     addDetected,
     chooseCandidate,
-    searchText,
+    replaceBook,
     setKind,
     setAllKinds,
     toggleConfirmed,

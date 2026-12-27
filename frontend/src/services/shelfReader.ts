@@ -15,6 +15,7 @@ import {
 import { t } from "../i18n";
 import { noteStep } from "./breadcrumbs";
 import { photoToCanvas, type Rotation } from "./image";
+import { PICTURE_MAX_LONG, PICTURE_QUALITY, pictureHeight } from "./spinePicture";
 import { looksLikeTitle, type DetectedSpine } from "./shelfSearch";
 import { findSpines, findWindow, refineBands, type PixelImage, type SpineBand, type SpineWindow } from "./spineDetection";
 import { cutSpinePixels } from "./spineCut";
@@ -280,13 +281,15 @@ function previewOf(canvases: Canvases, photo: PixelImage, band: SpineBand): HTML
   return small;
 }
 
-const toJpeg = (canvas: HTMLCanvasElement) => canvas.toDataURL("image/jpeg", PREVIEW_QUALITY);
+const toJpeg = (canvas: HTMLCanvasElement, quality = PREVIEW_QUALITY) => canvas.toDataURL("image/jpeg", quality);
 
-/** The preview turned the way its text runs. */
-function turnedUrl(canvases: Canvases, preview: HTMLCanvasElement, rotation: Rotation): string {
-  const turned = turnedCopy(canvases, preview, rotation, Infinity);
-  const url = toJpeg(turned);
-  canvases.free(turned);
+/** The picture kept with a book: the spine as big as it is on the photo (see spinePicture.ts), turned the way its text runs. */
+function pictureUrl(canvases: Canvases, photo: PixelImage, band: SpineBand, rotation: Rotation): string {
+  const cut = cutCanvas(canvases, photo, band, pictureHeight(thicknessOf(band)));
+  const picture = turnedCopy(canvases, cut, rotation, PICTURE_MAX_LONG);
+  canvases.free(cut);
+  const url = toJpeg(picture, PICTURE_QUALITY);
+  canvases.free(picture);
   return url;
 }
 
@@ -682,7 +685,7 @@ async function readPhoto(file: Blob, events: ShelfReadEvents, pool: WorkerPool, 
         const read = await readBand(worker, photo, spine.band, preferred, canvases, () => pool.closed);
         check();
         spine.texts = read.texts;
-        spine.image = read.turn === 0 ? spine.url : turnedUrl(canvases, spine.preview, read.turn);
+        spine.image = pictureUrl(canvases, photo, spine.band, read.turn);
         // The next spines start with the direction that just worked.
         if (read.turn === 0 || read.turn === 180) preferred = read.turn;
         // A title is reported at once; the others wait for the usual thickness of the titled spines.

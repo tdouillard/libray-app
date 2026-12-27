@@ -12,7 +12,8 @@ import type { DetectedSpine } from "../shelfSearch";
 import { canvasPicture, reducePhoto } from "./canvasPicture";
 import { DICTIONARY, readModelFile, SPINE_DETECTOR, TEXT_DETECTOR, TEXT_READER } from "./modelFiles";
 import { detectSpines } from "./spineDetector";
-import { readBooks, readingTurn, spineImage, spineResult, withMargin, type Line } from "./spineReader";
+import { PICTURE_MAX_LONG, PICTURE_QUALITY, pictureHeight } from "../spinePicture";
+import { readBooks, readingTurn, spineImage, spineResult, spineThickness, withMargin, type Line } from "./spineReader";
 import type { Picture, Pixels, ReadingModels, RunModel, SpineBox, Tensor } from "./types";
 
 /**
@@ -35,8 +36,6 @@ export type WorkerReply =
 /** Height and JPEG quality of the spine pictures sent with the list of spines: small, the phone is slow. */
 const PREVIEW_HEIGHT = 72;
 const PREVIEW_QUALITY = 0.7;
-/** Height of the spine picture kept with each book, as in shelfReader.ts. */
-const IMAGE_HEIGHT = 44;
 /** Confidence that makes a line trustworthy enough to call the spine reliable. */
 const RELIABLE_CONF = 0.9;
 
@@ -91,7 +90,7 @@ async function findSpines(picture: Picture): Promise<SpineBox[]> {
   }
 }
 
-async function toDataUrl(pixels: Pixels, quality = 0.6): Promise<string> {
+async function toDataUrl(pixels: Pixels, quality: number): Promise<string> {
   const canvas = new OffscreenCanvas(pixels.width, pixels.height);
   canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
@@ -108,7 +107,8 @@ const letters = (text: string) => text.match(/\p{L}/gu)?.length ?? 0;
 async function describe(picture: Picture, spine: SpineBox, lines: Line[]): Promise<DetectedSpine> {
   const { title, volume } = spineResult(lines);
   const reliable = lines.some((l) => l.conf >= RELIABLE_CONF && letters(l.text) >= 4);
-  const image = await toDataUrl(spineImage(picture, spine, readingTurn(lines), IMAGE_HEIGHT));
+  // The picture of the book: its size on the photo, see spinePicture.ts.
+  const image = await toDataUrl(spineImage(picture, spine, readingTurn(lines), pictureHeight(spineThickness(spine)), PICTURE_MAX_LONG), PICTURE_QUALITY);
   return { title, ...(volume !== undefined ? { volume } : {}), image, reliable };
 }
 

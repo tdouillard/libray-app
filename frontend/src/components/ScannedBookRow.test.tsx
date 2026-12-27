@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LANG_KEY } from "hub/kit";
 import type { ScannedBook } from "../hooks/useScanBatch";
@@ -12,20 +12,21 @@ const entry: ScannedBook = {
   candidates: [{ isbn: "9782800115948", title: "Strike", series: "Jeremiah", volume: 13, publisher: "Dupuis", year: 1988, french: true, score: 1 }],
 };
 
-function setup(book: ScannedBook) {
+function setup(book: ScannedBook, variant: "main" | "rescan" = "main") {
   const onChoose = vi.fn();
-  const onSearchText = vi.fn();
+  const onSearch = vi.fn();
+  const onReplace = vi.fn();
   const { container } = render(
     <I18nProvider>
       <ul>
         <ScannedBookRow
-          book={book} variant="main" onCycleKind={noop} onConfirm={noop} onRescan={noop} onMoveBack={noop} onRelookup={noop} onRemove={noop}
-          onChoose={onChoose} onSearchText={onSearchText}
+          book={book} variant={variant} onCycleKind={noop} onConfirm={noop} onRescan={noop} onMoveBack={noop} onRelookup={noop} onRemove={noop}
+          onChoose={onChoose} onReplace={onReplace} onSearch={onSearch}
         />
       </ul>
     </I18nProvider>
   );
-  return { container, onChoose, onSearchText };
+  return { container, onChoose, onSearch, onReplace };
 }
 
 describe("ScannedBookRow (shelf photo)", () => {
@@ -36,11 +37,11 @@ describe("ScannedBookRow (shelf photo)", () => {
   });
 
   it("searches again with the corrected text", async () => {
-    const { onSearchText } = setup({ ...entry, status: "notFound", candidates: [] });
+    const { onSearch } = setup({ ...entry, status: "notFound", candidates: [] });
     const input = screen.getByRole("textbox");
     await userEvent.clear(input);
     await userEvent.type(input, "Jeremiah Strike{Enter}");
-    expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
+    expect(onSearch).toHaveBeenCalledWith("1", "Jeremiah Strike");
   });
 
   it("shows the photo of the spine, enlarged on tap", async () => {
@@ -52,14 +53,14 @@ describe("ScannedBookRow (shelf photo)", () => {
   });
 
   it("says the title could not be read, and takes the typed title", async () => {
-    const { onSearchText } = setup({
+    const { onSearch } = setup({
       ...entry, status: "notFound", isbn: "", detected: "", title: "", candidates: [], source: "shelf",
       spineImage: "data:image/jpeg;base64,AA",
     });
     expect(screen.getByTestId("scan-hint")).toHaveTextContent("The title could not be read. Type it, or scan the barcode.");
     const input = screen.getByRole("textbox", { name: "Text to search" });
     await userEvent.type(input, "Jeremiah Strike{Enter}");
-    expect(onSearchText).toHaveBeenCalledWith("1", "Jeremiah Strike");
+    expect(onSearch).toHaveBeenCalledWith("1", "Jeremiah Strike");
   });
 
   it("shows the text read on the spine once: in the search field, not above it", () => {
@@ -224,5 +225,26 @@ describe("ScannedBookRow: its texts follow the language", () => {
     window.localStorage.setItem(LANG_KEY, "fr");
     setup({ ...entry, status: "loading", isbn: "9782800115948", title: "", candidates: undefined, source: undefined, detected: undefined });
     expect(screen.getByText("Recherche…")).toBeInTheDocument();
+  });
+});
+
+describe("ScannedBookRow: replacing its book", () => {
+  it("has a Replace button, at least 44 px high, on every row whatever its status", async () => {
+    const statuses: ScannedBook[] = [
+      entry,
+      { ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, source: undefined, detected: undefined },
+      { ...entry, status: "notFound", isbn: "9782800115948", title: "", candidates: [] },
+      { ...entry, status: "loading", isbn: "9782800115948", title: "", candidates: undefined, source: undefined, detected: undefined },
+    ];
+    for (const book of statuses) {
+      for (const variant of ["main", "rescan"] as const) {
+        const { onReplace } = setup(book, variant);
+        const button = screen.getByRole("button", { name: "Replace" });
+        expect(button).toHaveClass("min-h-[44px]");
+        await userEvent.click(button);
+        expect(onReplace).toHaveBeenCalledWith("1");
+        cleanup();
+      }
+    }
   });
 });

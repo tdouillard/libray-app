@@ -1,0 +1,158 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 9,
+  "params": {
+   "fl": "affcourt_z,ppn_z",
+   "q": "persname_t:(frank~ AND thilliez~)",
+   "wt": "json",
+   "rows": "100"
+  }
+ },
+ "response": {
+  "numFound": 35,
+  "start": 0,
+  "docs": [
+   {
+    "ppn_z": "083985875",
+    "affcourt_z": "Thilliez, Franck (1973-....)"
+   },
+   {
+    "ppn_z": "194979180",
+    "affcourt_z": "Hillier, Frank"
+   },
+   {
+    "ppn_z": "188737995",
+    "affcourt_z": "Tillieu, France"
+   },
+   {
+    "ppn_z": "162369263",
+    "affcourt_z": "Thuillier, Franck"
+   },
+   {
+    "ppn_z": "185829341",
+    "affcourt_z": "Thuillier, Frank (19..-.... ; physicien)"
+   },
+   {
+    "ppn_z": "03025681X",
+    "affcourt_z": "Thille, Frantz"
+   },
+   {
+    "ppn_z": "196345782",
+    "affcourt_z": "Thille, Frantz"
+   },
+   {
+    "ppn_z": "274582988",
+    "affcourt_z": "Thielen, Frank"
+   },
+   {
+    "ppn_z": "149217412",
+    "affcourt_z": "Dhellier, Franck (1970-...)"
+   },
+   {
+    "ppn_z": "278764568",
+    "affcourt_z": "L'Huillier, Franck (19..-....)"
+   },
+   {
+    "ppn_z": "06085460X",
+    "affcourt_z": "Melliez, Franck"
+   },
+   {
+    "ppn_z": "156781166",
+    "affcourt_z": "Phillips, Guy Frank (1923-....)"
+   },
+   {
+    "ppn_z": "084719710",
+    "affcourt_z": "L'Huillier, Franck (19..-....)"
+   },
+   {
+    "ppn_z": "073383708",
+    "affcourt_z": "Phillips, Frank Coles (1902-....)"
+   },
+   {
+    "ppn_z": "144727080",
+    "affcourt_z": "Phillips, Frank M. (neurochirurgien)"
+   },
+   {
+    "ppn_z": "094667969",
+    "affcourt_z": "Mulliez, Frank (1971..-....)"
+   },
+   {
+    "ppn_z": "087098334",
+    "affcourt_z": "Crant, Phillip"
+   },
+   {
+    "ppn_z": "033555699",
+    "affcourt_z": "Hilliker, Grant (1921-.... ; politiste)"
+   },
+   {
+    "ppn_z": "08684718X",
+    "affcourt_z": "Lhuillier, Franck (1970-....)"
+   },
+   {
+    "ppn_z": "181282674",
+    "affcourt_z": "Thuillier, Marie-France (1987-....)"
+   },
+   {
+    "ppn_z": "244059829",
+    "affcourt_z": "Thuille, Franz Joseph (....-1789)"
+   },
+   {
+    "ppn_z": "160488397",
+    "affcourt_z": "Hollier, Franck (1958-....)"
+   },
+   {
+    "ppn_z": "061105090",
+    "affcourt_z": "Villier, Franz (19..-)"
+   },
+   {
+    "ppn_z": "127435514",
+    "affcourt_z": "Thiriet, Franck (19..-....)"
+   },
+   {
+    "ppn_z": "249824833",
+    "affcourt_z": "Reid, Phillip (1967-....)"
+   },
+   {
+    "ppn_z": "26525079X",
+    "affcourt_z": "Phillips, Frank McGinley (1874-1968)"
+   },
+   {
+    "ppn_z": "243324073",
+    "affcourt_z": "Dillier, Franz-Xaver (19..-....)"
+   },
+   {
+    "ppn_z": "078996066",
+    "affcourt_z": "Phillips, Frankie (19..-....)"
+   },
+   {
+    "ppn_z": "067132928",
+    "affcourt_z": "Morgan, Frank (1890-1949)"
+   },
+   {
+    "ppn_z": "234444665",
+    "affcourt_z": "Teillet, France"
+   },
+   {
+    "ppn_z": "084642440",
+    "affcourt_z": "Phillips, John Grant (1911-....)"
+   },
+   {
+    "ppn_z": "082334412",
+    "affcourt_z": "Phillips, Grant Lee (1963-....)"
+   },
+   {
+    "ppn_z": "146175794",
+    "affcourt_z": "Lefant, Marie-France (1953-....)"
+   },
+   {
+    "ppn_z": "268486611",
+    "affcourt_z": "Hollier-Larousse-Julia, France"
+   },
+   {
+    "ppn_z": "234577843",
+    "affcourt_z": "Godefroid, Marie-France"
+   }
+  ]
+ }
+}
