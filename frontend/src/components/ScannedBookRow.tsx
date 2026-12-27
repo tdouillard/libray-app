@@ -207,6 +207,13 @@ export function ScannedBookRow({
           >
             {book.kind} ▾
           </button>
+          <button
+            type="button"
+            onClick={() => onReplace(book.id)}
+            className="min-h-[44px] whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            {t("scan.replace.button")}
+          </button>
           {canChange && suggestions > 0 && (
             <button
               type="button"
@@ -217,13 +224,6 @@ export function ScannedBookRow({
               {t("scan.shelf.suggestions", { n: suggestions })} <span aria-hidden="true">{reopened ? "▴" : "▾"}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onReplace(book.id)}
-            className="min-h-[44px] whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            {t("scan.replace.button")}
-          </button>
         </div>
       </div>
 
