@@ -1,0 +1,418 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 987,
+  "params": {
+   "fl": "affcourt_z,ppn_z",
+   "q": "persname_t:(thiliez~)",
+   "wt": "json",
+   "rows": "100"
+  }
+ },
+ "response": {
+  "numFound": 6191,
+  "start": 0,
+  "docs": [
+   {
+    "ppn_z": "145413462",
+    "affcourt_z": "Toiliez, Albert"
+   },
+   {
+    "ppn_z": "187876967",
+    "affcourt_z": "Thuliez, Louise"
+   },
+   {
+    "ppn_z": "191467766",
+    "affcourt_z": "Thuliez (18..-)"
+   },
+   {
+    "ppn_z": "070036713",
+    "affcourt_z": "Truong, Thi-Lièu (1963-....)"
+   },
+   {
+    "ppn_z": "060315989",
+    "affcourt_z": "Le, Thi-Lien (1975-....)"
+   },
+   {
+    "ppn_z": "06772082X",
+    "affcourt_z": "Thilliez, Ernest"
+   },
+   {
+    "ppn_z": "071453989",
+    "affcourt_z": "Thilliez, Jacques"
+   },
+   {
+    "ppn_z": "118754157",
+    "affcourt_z": "Thilliez, Vincent"
+   },
+   {
+    "ppn_z": "171522370",
+    "affcourt_z": "Thilliez, Denis"
+   },
+   {
+    "ppn_z": "243646186",
+    "affcourt_z": "Thilliez, M."
+   },
+   {
+    "ppn_z": "273353497",
+    "affcourt_z": "Thilliez, Armel"
+   },
+   {
+    "ppn_z": "243507143",
+    "affcourt_z": "Thilliez, Alain"
+   },
+   {
+    "ppn_z": "128426225",
+    "affcourt_z": "Thilliez, Christiane"
+   },
+   {
+    "ppn_z": "273304070",
+    "affcourt_z": "Thilliez, Emma"
+   },
+   {
+    "ppn_z": "28309608X",
+    "affcourt_z": "Thilliez, Alain"
+   },
+   {
+    "ppn_z": "295064145",
+    "affcourt_z": "Thilliez, Luc"
+   },
+   {
+    "ppn_z": "296320919",
+    "affcourt_z": "Thilliez, Nadia"
+   },
+   {
+    "ppn_z": "165038314",
+    "affcourt_z": "Thulliez, Olivier (19..-....)"
+   },
+   {
+    "ppn_z": "029249562",
+    "affcourt_z": "Thiriez, Gilles"
+   },
+   {
+    "ppn_z": "035696036",
+    "affcourt_z": "Thiriez, Philippe"
+   },
+   {
+    "ppn_z": "057658005",
+    "affcourt_z": "Thiriez, Sophie"
+   },
+   {
+    "ppn_z": "137456190",
+    "affcourt_z": "Thiriez, Perrine"
+   },
+   {
+    "ppn_z": "185474578",
+    "affcourt_z": "Thiriez, Alfred"
+   },
+   {
+    "ppn_z": "19228200X",
+    "affcourt_z": "Thiriez, Pierre"
+   },
+   {
+    "ppn_z": "232630712",
+    "affcourt_z": "Thiriez, Natalie"
+   },
+   {
+    "ppn_z": "060803908",
+    "affcourt_z": "Thiriez, Gérard"
+   },
+   {
+    "ppn_z": "17437268X",
+    "affcourt_z": "Thiblier, Amandine"
+   },
+   {
+    "ppn_z": "177513187",
+    "affcourt_z": "Gunarathne, Thilina"
+   },
+   {
+    "ppn_z": "250688298",
+    "affcourt_z": "Thielitz, Klaus"
+   },
+   {
+    "ppn_z": "170323374",
+    "affcourt_z": "Toilier, Florence"
+   },
+   {
+    "ppn_z": "131834363",
+    "affcourt_z": "Thilliez, Louis Victor Joseph (1872-....)"
+   },
+   {
+    "ppn_z": "14698644X",
+    "affcourt_z": "Thuillier"
+   },
+   {
+    "ppn_z": "078009979",
+    "affcourt_z": "Bossier, Philiep"
+   },
+   {
+    "ppn_z": "127617736",
+    "affcourt_z": "Thilliez, Henri F. (19..-....)"
+   },
+   {
+    "ppn_z": "135405149",
+    "affcourt_z": "Thilliez, Emilie (1983-....)"
+   },
+   {
+    "ppn_z": "202885232",
+    "affcourt_z": "Thilliez, Natacha (1992-....)"
+   },
+   {
+    "ppn_z": "20379687X",
+    "affcourt_z": "Ramillon-Thilliez, Pauline"
+   },
+   {
+    "ppn_z": "240818482",
+    "affcourt_z": "Thilliez, Jérôme (1989-....)"
+   },
+   {
+    "ppn_z": "243637357",
+    "affcourt_z": "Thilliez, Pierre (1920)"
+   },
+   {
+    "ppn_z": "244313431",
+    "affcourt_z": "Hafid Thilliez, Malika"
+   },
+   {
+    "ppn_z": "264623835",
+    "affcourt_z": "Thilliez, Denys (19..-....)"
+   },
+   {
+    "ppn_z": "275624676",
+    "affcourt_z": "Thilliez, Sarah (1995-....)"
+   },
+   {
+    "ppn_z": "292667868",
+    "affcourt_z": "Thilliez, Thomas (1990-....)"
+   },
+   {
+    "ppn_z": "088628205",
+    "affcourt_z": "Thilliez, Marie (1978-....)"
+   },
+   {
+    "ppn_z": "083985875",
+    "affcourt_z": "Thilliez, Franck (1973-....)"
+   },
+   {
+    "ppn_z": "027160726",
+    "affcourt_z": "Thiriez, Hervé (1944-....)"
+   },
+   {
+    "ppn_z": "061747572",
+    "affcourt_z": "Thiriez, Patrick (1974-....)"
+   },
+   {
+    "ppn_z": "091973414",
+    "affcourt_z": "Thiriez, Igor (1978-...)"
+   },
+   {
+    "ppn_z": "147292689",
+    "affcourt_z": "Thiriez, Aline (1983-....)"
+   },
+   {
+    "ppn_z": "150399200",
+    "affcourt_z": "Thiriez, Igor (19..-....)"
+   },
+   {
+    "ppn_z": "166375985",
+    "affcourt_z": "Thiriez, Sylvain (1983-....)"
+   },
+   {
+    "ppn_z": "175887586",
+    "affcourt_z": "Thiriez, François (1981-....)"
+   },
+   {
+    "ppn_z": "178062847",
+    "affcourt_z": "Thiriez, Florence (1948-....)"
+   },
+   {
+    "ppn_z": "179505807",
+    "affcourt_z": "Thiriez, Coralie (1988-....)"
+   },
+   {
+    "ppn_z": "189678224",
+    "affcourt_z": "Thiriez, Clément (1984-....)"
+   },
+   {
+    "ppn_z": "250673096",
+    "affcourt_z": "Thiriez, Bénédicte (19..-....)"
+   },
+   {
+    "ppn_z": "269038329",
+    "affcourt_z": "Thiriez-Arjangi, Azadeh"
+   },
+   {
+    "ppn_z": "028582713",
+    "affcourt_z": "Thiriez, Frédéric (1952-....)"
+   },
+   {
+    "ppn_z": "270598278",
+    "affcourt_z": "Thiriez, Léa (1991-....)"
+   },
+   {
+    "ppn_z": "271021780",
+    "affcourt_z": "Thiriez, Hubert (1924-.... ; Médecin)"
+   },
+   {
+    "ppn_z": "066957427",
+    "affcourt_z": "Thiriez, Régine (19..-....)"
+   },
+   {
+    "ppn_z": "280684932",
+    "affcourt_z": "Thiriez, Aude (1997-....)"
+   },
+   {
+    "ppn_z": "281839751",
+    "affcourt_z": "Thiriez, Claire (1997-....)"
+   },
+   {
+    "ppn_z": "285476661",
+    "affcourt_z": "Richaud-Thiriez, Bénédicte"
+   },
+   {
+    "ppn_z": "148322166",
+    "affcourt_z": "Thiriez, Claire (1980 ; médecin)"
+   },
+   {
+    "ppn_z": "029996104",
+    "affcourt_z": "Thériez, Michel"
+   },
+   {
+    "ppn_z": "127908110",
+    "affcourt_z": "Thériez, Christiane"
+   },
+   {
+    "ppn_z": "274868059",
+    "affcourt_z": "Thériez, Claude"
+   },
+   {
+    "ppn_z": "176598464",
+    "affcourt_z": "Thibier, Fabrice"
+   },
+   {
+    "ppn_z": "193829894",
+    "affcourt_z": "Thibier, Lucien"
+   },
+   {
+    "ppn_z": "20167436X",
+    "affcourt_z": "Thibier, Sophie"
+   },
+   {
+    "ppn_z": "076652270",
+    "affcourt_z": "Thibier, Michel"
+   },
+   {
+    "ppn_z": "245165584",
+    "affcourt_z": "Tholliez, Olivier (?)"
+   },
+   {
+    "ppn_z": "029489512",
+    "affcourt_z": "Thiolier, Hubert"
+   },
+   {
+    "ppn_z": "16773413X",
+    "affcourt_z": "Taillez, Patrick"
+   },
+   {
+    "ppn_z": "057302391",
+    "affcourt_z": "Thiolier, Charles"
+   },
+   {
+    "ppn_z": "092046576",
+    "affcourt_z": "Thilliez-Amoudru, Natalie (19..-....)"
+   },
+   {
+    "ppn_z": "197207863",
+    "affcourt_z": "Thilliez, Auguste-Léonce (1868-1942)"
+   },
+   {
+    "ppn_z": "27112816X",
+    "affcourt_z": "Baumann-Thiriez, Amélie (19..-....)"
+   },
+   {
+    "ppn_z": "180915185",
+    "affcourt_z": "Thélier, Yves"
+   },
+   {
+    "ppn_z": "257060405",
+    "affcourt_z": "Theilliez, Élise (19..-....)"
+   },
+   {
+    "ppn_z": "298130378",
+    "affcourt_z": "Thoilliez, Anaïs (1999-....)"
+   },
+   {
+    "ppn_z": "276682866",
+    "affcourt_z": "Thiriez, Alain-Nicolas (19..-....)"
+   },
+   {
+    "ppn_z": "030248795",
+    "affcourt_z": "Thuilier, Pâquerette"
+   },
+   {
+    "ppn_z": "075134616",
+    "affcourt_z": "Thuilier, Odile"
+   },
+   {
+    "ppn_z": "297380141",
+    "affcourt_z": "Thuilier, Philippe"
+   },
+   {
+    "ppn_z": "057238030",
+    "affcourt_z": "Thulliez, Thierry"
+   },
+   {
+    "ppn_z": "176035583",
+    "affcourt_z": "Thuilliez, Maurice"
+   },
+   {
+    "ppn_z": "179304119",
+    "affcourt_z": "Thuilliez, Laurent  (-....)"
+   },
+   {
+    "ppn_z": "026701308",
+    "affcourt_z": "Bailly, Othilie"
+   },
+   {
+    "ppn_z": "070753989",
+    "affcourt_z": "Thillet, Joëlle"
+   },
+   {
+    "ppn_z": "188619208",
+    "affcourt_z": "Thillet, François"
+   },
+   {
+    "ppn_z": "190020555",
+    "affcourt_z": "Mougey, Othilie"
+   },
+   {
+    "ppn_z": "195767381",
+    "affcourt_z": "Thillet, L."
+   },
+   {
+    "ppn_z": "228166535",
+    "affcourt_z": "Thillet, Catherine"
+   },
+   {
+    "ppn_z": "234756608",
+    "affcourt_z": "Thillet, Stéphanie"
+   },
+   {
+    "ppn_z": "240594908",
+    "affcourt_z": "Moussard, Othilie"
+   },
+   {
+    "ppn_z": "26577618X",
+    "affcourt_z": "Cachard, Othilie"
+   },
+   {
+    "ppn_z": "276140753",
+    "affcourt_z": "Thillet, Claude"
+   },
+   {
+    "ppn_z": "276686225",
+    "affcourt_z": "Wolff, Othilie"
+   }
+  ]
+ }
+}
