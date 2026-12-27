@@ -1,0 +1,39 @@
+V 0 0 35 1398 118 160 | Les chemins de Compostelle | Servais
+V 0 37 75 1400 163 198 | Afrikakorps | Speltens
+V 120 220 275 1400 317 352 | La nuit des rapaces | Hermann
+V 142 278 322 1398 354 388 | Les héritiers sauvages | Hermann
+V 144 326 368 1398 390 425 | La nuit des rapaces | Hermann
+V 144 371 410 1396 427 462 | Du sable plein les dents | Hermann
+V 144 413 441 1394 464 485 | Les yeux de fer rouge | Hermann
+V 142 444 483 1393 487 522 | Un cobaye pour l'éternité | Hermann
+V 144 486 523 1392 523 557 | La secte | Hermann
+V 146 526 560 1390 559 592 | Afromerica | Hermann
+V 144 563 602 1388 594 626 | Les eaux de colère | Hermann
+V 146 605 643 1386 628 660 | Un hiver de clown | Hermann
+V 146 646 683 1384 661 695 | Boomerang | Hermann
+V 148 686 724 1381 697 730 | Delta | Hermann
+V 150 727 760 1378 731 757 | Julius et Roméa | Hermann
+V 128 764 795 1373 758 795 | Strike | Hermann
+V 125 797 838 1371 797 831 | Simon est de retour | Hermann
+V 125 842 880 1371 833 866 | Alex | Hermann
+V 125 884 920 1366 869 899 | La ligne rouge | Hermann
+V 125 924 965 1364 903 943 | Trois motos ou quatre | Hermann
+V 125 968 1006 1364 945 980 | Ave Caesar | Hermann
+V 125 1010 1048 1363 983 1016 | Mercenaires | Hermann
+V 125 1052 1092 1361 1018 1054 | Le cousin Lindford | Hermann
+V 125 1095 1135 1357 1056 1090 | Le fusil dans l'eau | Hermann
+V 125 1139 1177 1353 1092 1128 | Qui est Renard Bleu | Hermann
+V 125 1180 1218 1352 1130 1168 | Et si un jour la Terre | Hermann
+V 125 1228 1273 1351 1169 1206 | Un gros chien avec une blonde | Hermann
+V 125 1274 1311 1347 1208 1244 | Kurdy Malloy et Mama Olga | Hermann
+V 125 1313 1350 1345 1246 1282 | Et puis merde | Hermann
+V 125 1352 1388 1342 1284 1318 | La bête | Hermann
+V 125 1390 1425 1340 1320 1355 | Tu piges | Hermann
+V 125 1428 1464 1337 1357 1396 | Rancune | Hermann
+V 125 1467 1503 1334 1398 1433 | Celui qui manque | Hermann
+V 125 1506 1545 1332 1435 1472 | Jungle City | Hermann
+V 75 1553 1597 1325 1480 1522 | ? | Hermann
+V 130 1597 1643 1326 1522 1565 | Une nuit à Rome | Jim
+V 132 1650 1702 1320 1585 1628 | Une nuit à Rome | Jim
+I 0 0 115 1440
+I 1760 140 1920 1310

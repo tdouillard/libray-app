@@ -1,0 +1,35 @@
+H 0 15 45 730 22 60 | Bug | Enki Bilal
+H 0 50 135 697 65 150 | 1984 | Orwell
+H 0 143 200 690 155 210 | Grand prix | Will Buxton
+H 0 205 243 655 212 247 | Miséricorde | Van Hamme
+H 655 338 357 1200 342 358 | Salut et liberté | Fred Vargas
+H 656 360 397 1125 360 400 | Un peu plus loin sur la droite | Fred Vargas
+H 656 403 495 1200 403 500 | Sur la dalle | Fred Vargas
+H 656 507 590 1178 512 597 | Quand sort la recluse | Fred Vargas
+H 656 595 660 1172 598 664 | Sous les vents de Neptune | Fred Vargas
+H 656 664 720 1172 665 726 | Un lieu incertain | Fred Vargas
+H 656 725 785 1168 729 790 | Dans les bois éternels | Fred Vargas
+H 656 795 833 1105 796 835 | L'homme à l'envers | Fred Vargas
+H 656 842 877 1110 843 880 | L'homme aux cercles bleus | Fred Vargas
+H 656 884 926 1110 885 928 | Debout les morts | Fred Vargas
+H 656 935 967 1113 935 970 | L'homme aux cercles bleus | Fred Vargas
+H 656 969 996 1107 970 997 | Coule la Seine | Fred Vargas
+H 656 998 1016 1107 997 1018 | Coule la Seine | Fred Vargas
+H 656 1018 1060 1108 1018 1063 | Sans feu ni lieu | Fred Vargas
+H 656 1064 1095 1107 1062 1095 | Les jeux de l'amour et de la mort | Fred Vargas
+H 656 1100 1146 1107 1097 1147 | Vernon Subutex | Despentes
+H 656 1153 1200 1107 1149 1198 | Vernon Subutex | Despentes
+H 656 1208 1279 1178 1205 1275 | Vernon Subutex | Despentes
+H 656 1286 1343 1181 1278 1337 | L'anomalie | Le Tellier
+H 656 1350 1428 1178 1342 1420 | Cupidité | Deon Meyer
+V 703 1175 1238 1195 1108 1160 | L'armée furieuse | Fred Vargas
+H 0 1530 1612 863 1515 1590 | Silent Jenny | Mathieu Bablet
+H 0 1615 1688 866 1598 1665 | Hoka Hey | Neyef
+H 0 1690 1746 867 1668 1725 | La belle mort | Mathieu Bablet
+H 0 1752 1800 868 1725 1775 | Le grand jeu | Pécau
+H 0 1808 1862 868 1780 1840 | Les trois voyages de Léna | Christin
+H 0 1867 1900 866 1845 1878 | Njinga | Pécau
+H 0 1905 1920 865 1884 1905 | Rue de la Grande Truanderie | Morvan
+I 0 0 890 14
+I 700 0 890 250
+I 0 1900 870 1920

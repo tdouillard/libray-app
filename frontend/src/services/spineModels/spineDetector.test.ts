@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestSupported, convexIntersectionArea, corners, detectSpines, joinPieces, overlap, pyRound, settle, suppress, type Box } from "./spineDetector";
+import { bestSupported, convexIntersectionArea, corners, detectSpines, isBeside, joinPieces, overlap, pyRound, settle, suppress, type Box } from "./spineDetector";
 import type { Matrix, Picture, Point, RunModel } from "./types";
 
 const SIZE = 1024;
@@ -38,23 +38,27 @@ interface FakeSpine {
   height: number;
   score: number;
   angle?: number;
+  /** Only found when the picture is enlarged at least this much. */
+  fromScale?: number;
 }
 
 function scene(width: number, height: number, spines: FakeSpine[]) {
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
-  const photo: Picture = {
+  const looks: Matrix[] = [];
+  const pictureAt = (x: number, y: number, width: number, height: number): Picture => ({
     width,
     height,
     cut(m, w, h) {
-      matrix = m;
+      // From the pixels of the whole photo, also on a part of it.
+      matrix = [m[0], 0, 0, m[3], m[4] - m[0] * x, m[5] - m[3] * y];
+      looks.push(matrix);
       const data = new Uint8ClampedArray(w * h * 4);
       for (let p = 0; p < w * h; p += 1) data.set([255, 51, 0, 255], p * 4);
       return { width: w, height: h, data };
     },
-    cutPicture() {
-      throw new Error("not used");
-    },
-  };
+    cutPicture: (m, w, h) => pictureAt(x - m[4], y - m[5], w, h),
+  });
+  const photo = pictureAt(0, 0, width, height);
   const anchors = GRID * GRID;
   const run: RunModel = async (input) => {
     expect(input.dims).toEqual([1, 3, SIZE, SIZE]);
@@ -66,6 +70,7 @@ function scene(width: number, height: number, spines: FakeSpine[]) {
     // Channel-major output: like the network, the cells in the middle of a spine answer with its box.
     const data = new Float32Array(6 * anchors);
     for (const spine of spines) {
+      if (matrix[0] < (spine.fromScale ?? 0)) continue;
       const cx = matrix[0] * spine.at[0] + matrix[4];
       const cy = matrix[3] * spine.at[1] + matrix[5];
       const [w, h, angle] = [spine.width * matrix[0], spine.height * matrix[0], spine.angle ?? 0];
@@ -81,7 +86,7 @@ function scene(width: number, height: number, spines: FakeSpine[]) {
     }
     return { data, dims: [1, 6, anchors] };
   };
-  return { photo, run };
+  return { photo, run, looks };
 }
 
 function bounds(quad: Point[]) {
@@ -155,6 +160,24 @@ describe("joinPieces", () => {
   });
 });
 
+describe("isBeside", () => {
+  const book: Box = [100, 100, 200, 10, 0];
+
+  it("accepts a parallel book of about the same length next to it", () => {
+    expect(isBeside(book, [[105, 112, 190, 12, 0.02]])).toBe(true);
+    // The same book, its angle given the other way round.
+    expect(isBeside(book, [[105, 112, 190, 12, Math.PI]])).toBe(true);
+  });
+
+  it("refuses a box that is far, crossed, much shorter, or alone", () => {
+    expect(isBeside(book, [[100, 160, 200, 10, 0]])).toBe(false);
+    expect(isBeside(book, [[100, 112, 200, 10, Math.PI / 2]])).toBe(false);
+    expect(isBeside(book, [[100, 112, 80, 10, 0]])).toBe(false);
+    expect(isBeside(book, [[320, 100, 200, 10, 0]])).toBe(false);
+    expect(isBeside(book, [])).toBe(false);
+  });
+});
+
 describe("pyRound", () => {
   it("rounds halves to the even neighbour, like Python", () => {
     expect([pyRound(2.5), pyRound(3.5), pyRound(-0.1), pyRound(266.4), pyRound(2.6)]).toEqual([2, 4, 0, 266, 3]);
@@ -201,6 +224,49 @@ describe("detectSpines", () => {
     const box = bounds(found[0].quad);
     expect(box.minY).toBeCloseTo(50, 3);
     expect(box.maxY).toBeCloseTo(420, 3);
+  });
+
+  it("keeps two books on the same line of two shelves apart", async () => {
+    const { photo, run } = scene(500, 700, [
+      { at: [250, 170], width: 30, height: 240, score: 0.9 },
+      { at: [250, 420], width: 30, height: 240, score: 0.9 },
+    ]);
+    const found = await detectSpines(photo, run);
+    const ends = found.map((spine) => bounds(spine.quad)).sort((a, b) => a.minY - b.minY);
+    expect(ends).toHaveLength(2);
+    expect(ends[0].minY).toBeCloseTo(50, 3);
+    expect(ends[0].maxY).toBeCloseTo(290, 3);
+    expect(ends[1].minY).toBeCloseTo(300, 3);
+    expect(ends[1].maxY).toBeCloseTo(540, 3);
+  });
+
+  describe("on a shelf of thin books", () => {
+    /** Thirty books 10 pixels thick on a photo of 1000 x 1000: 8.5 pixels for the network, 14 on an enlarged part. */
+    const pile = (changes: (i: number) => Partial<FakeSpine> = () => ({})) =>
+      Array.from({ length: 30 }, (_, i): FakeSpine => ({ at: [250, 100 + 25 * i], width: 300, height: 10, score: 0.9, ...changes(i) }));
+    const middles = async ({ photo, run }: ReturnType<typeof scene>) =>
+      (await detectSpines(photo, run)).map(({ quad }) => bounds(quad)).map((b) => Math.round((b.minY + b.maxY) / 2)).sort((a, b) => a - b);
+    const all = pile().map((spine) => spine.at[1]);
+
+    it("finds the books that only show once enlarged, each one once", async () => {
+      const shelf = scene(1000, 1000, pile((i) => (i % 3 === 1 ? { fromScale: 1.2 } : {})));
+      expect(await middles(shelf)).toEqual(all);
+      expect(shelf.looks).toHaveLength(5);
+    });
+
+    it("does not take the slats of a piece of furniture for books", async () => {
+      const slats = [300, 325, 350].map((y): FakeSpine => ({ at: [800, y], width: 200, height: 10, score: 0.9, fromScale: 1.2 }));
+      expect(await middles(scene(1000, 1000, [...pile(), ...slats]))).toEqual(all);
+    });
+
+    it("looks once only when the books are thick enough", async () => {
+      const shelf = scene(1000, 1000, [
+        { at: [300, 300], width: 400, height: 40, score: 0.9 },
+        { at: [300, 350], width: 400, height: 40, score: 0.9, fromScale: 1.2 },
+      ]);
+      expect(await middles(shelf)).toEqual([300]);
+      expect(shelf.looks).toHaveLength(1);
+    });
   });
 
   it("drops scores under minScore", async () => {

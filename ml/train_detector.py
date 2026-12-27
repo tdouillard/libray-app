@@ -1,13 +1,15 @@
 """Train our own spine detector (no AGPL code or weights): MobileNetV3 (torchvision, BSD-3) + a small dense head.
 
 Data: Zenodo Book Spine Dataset (10.5281/zenodo.21755243, CC BY 4.0), train split only, the val split only measures;
-plus drawn shelves of thin look-alike books (fake_shelves.py).
+plus drawn shelves of thin look-alike books (fake_shelves.py) and our own shelf photos (own_photos.py), when they are there.
 Each cell near the middle of a book predicts its distances to the four sides and the angle. The exported network
 returns (1, 6, cells): cx, cy, w, h, score, angle in radians, in input pixels.
 
 Run: .venv/bin/python train_detector.py <minutes> [start.pt]   -> models/own/detector.pt, detector.onnx
+OUT=<folder> writes elsewhere. HOLD=<stem,stem> leaves own photos out, to measure on photos the network never saw.
 """
 import math
+import os
 import random
 import sys
 import time
@@ -21,10 +23,14 @@ import torch.nn.functional as F
 import torchvision
 
 from fake_shelves import shelf
+from own_photos import labelled, read_labels
 
 HERE = Path(__file__).resolve().parent
 DATA = Path("/tmp/opencode/zenodo/x/obbdatasetxuanzhuan")
-OUT = HERE / "models/own"
+OUT = Path(os.environ.get("OUT", HERE / "models/own"))
+HOLD = set(filter(None, os.environ.get("HOLD", "").split(",")))
+# Share of the examples drawn, and taken from our own photos.
+FAKE, OWN = 0.2, 0.4
 CROP, STRIDE, BATCH = 704, 8, 4
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
@@ -110,6 +116,7 @@ def long_box(points):
 class Shelves(torch.utils.data.Dataset):
     def __init__(self):
         self.files = sorted((DATA / "images/train").glob("*.jpg"))
+        self.own = [pair for pair in labelled() if pair[0].stem not in HOLD]
 
     def __len__(self):
         return len(self.files) * 1000
@@ -117,10 +124,16 @@ class Shelves(torch.utils.data.Dataset):
     def __getitem__(self, i):
         rng = random.Random()
         path = self.files[i % len(self.files)]
-        fake = rng.random() < 0.3
+        pick, ignored = rng.random(), []
+        fake = pick < FAKE
         if fake:
             img, quads = shelf(rng)
             H, W = img.shape[:2]
+        elif self.own and pick < FAKE + OWN:
+            photo, label = rng.choice(self.own)
+            img = cv2.imread(str(photo))
+            H, W = img.shape[:2]
+            quads, ignored, _ = read_labels(label)
         else:
             img = cv2.imread(str(path))
             H, W = img.shape[:2]
@@ -156,7 +169,10 @@ class Shelves(torch.utils.data.Dataset):
             kept.append((*long_box(poly.reshape(-1, 2)), inside > 0.3 * area))
         out = self.colours(out, rng)
         x = torch.from_numpy(cv2.cvtColor(out, cv2.COLOR_BGR2RGB)).permute(2, 0, 1).float() / 255
-        return (x, *targets(kept))
+        hidden = np.zeros((CROP, CROP), np.uint8)
+        for q in ignored:
+            cv2.fillConvexPoly(hidden, np.round(q @ A.T + M[:, 2]).astype(np.int32), 1)
+        return (x, *targets(kept, hidden[STRIDE // 2::STRIDE, STRIDE // 2::STRIDE] > 0))
 
     @staticmethod
     def colours(img, rng):
@@ -175,7 +191,7 @@ class Shelves(torch.utils.data.Dataset):
         return np.clip(f, 0, 255).astype(np.uint8)
 
 
-def targets(boxes):
+def targets(boxes, hidden=None):
     n = CROP // STRIDE
     g = (np.arange(n) + 0.5) * STRIDE
     gx, gy = np.meshgrid(g, g)
@@ -197,6 +213,8 @@ def targets(boxes):
         for k, d in enumerate((w / 2 + x, w / 2 - x, h / 2 + y, h / 2 - y)):
             dist[k][near] = d[near]
         turn[0][near], turn[1][near] = math.cos(2 * a), math.sin(2 * a)
+    if hidden is not None:
+        state[hidden & (state == 0)] = -1
     return torch.from_numpy(state), torch.from_numpy(dist), torch.from_numpy(turn)
 
 
@@ -231,6 +249,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(8)
     net = Detector()
+    # A network that already finds books is only adjusted.
+    top = 7e-4 if len(sys.argv) > 2 else 2e-3
     if len(sys.argv) > 2:
         net.load_state_dict(torch.load(sys.argv[2], weights_only=True))
     net = net.to(memory_format=torch.channels_last).train()
@@ -250,7 +270,7 @@ def main():
         if done >= 1:
             break
         for group in opt.param_groups:
-            group["lr"] = 2e-3 * group["k"] * min(1, step / 100) * (0.02 + 0.98 * (1 + math.cos(math.pi * done)) / 2)
+            group["lr"] = top * group["k"] * min(1, step / 100) * (0.02 + 0.98 * (1 + math.cos(math.pi * done)) / 2)
         # The statistics of the pretrained layers are kept: the batches are small.
         for m in net.body.modules():
             if isinstance(m, nn.BatchNorm2d):
@@ -265,9 +285,9 @@ def main():
             for k, v in net.state_dict().items():
                 average[k].lerp_(v, 1 - keep) if v.is_floating_point() else average[k].copy_(v)
         seen.append(parts)
-        if time.time() - said > 60:
+        if time.time() - said > 30:
             said = time.time()
-            print(f"{(said - begin) / 60:.0f} min, step {step}: score, box, angle =", np.mean(seen, 0).round(3), flush=True)
+            print(f"{(said - begin) / 60:.1f} of {minutes:.0f} min, step {step}: score, box, angle =", np.mean(seen, 0).round(3), flush=True)
             seen = []
         if time.time() - saved > 300:
             saved = time.time()

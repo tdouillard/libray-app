@@ -329,3 +329,31 @@ describe("6. unsure lists, the incomplete pool and isGoodChoice", () => {
     expect(isGoodChoice({ confidence: "unsure", candidates: [{ ...dupuis(), score: 0.9 }] })).toBe(true);
   });
 });
+
+describe("7. a spine where only the author is read", () => {
+  const monograph = record({ title: "Enki Bilal", author: "Enki Bilal", publisher: "Casterman" });
+
+  it("does not select the book titled by the name of its author", () => {
+    const match = rank({ title: "casterman ENKI BILAL 1" }, [monograph]);
+    expect(match.confidence).toBe("unsure");
+    expect(isGoodChoice(match)).toBe(false);
+  });
+
+  it("does not select a book titled by the name of another author of the answers", () => {
+    const books = [record({ title: "Malte", author: "Hans Lajta", publisher: "Marcus" }), record({ title: "Garden of love", author: "Marcus Malte" })];
+    expect(rank({ title: "MARCUS MALTE Ams" }, books).confidence).toBe("unsure");
+  });
+
+  it("puts a book of the author whose title is read before the book about the author", () => {
+    const match = rank({ title: "ENKI BILAL Bug" }, [monograph, record({ title: "Bug", author: "Enki Bilal", publisher: "Casterman" })]);
+    expect(match.candidates[0].title).toBe("Bug");
+    expect(match.confidence).not.toBe("unsure");
+  });
+
+  it("still selects a biography when its own author is on the spine", () => {
+    const books = [record({ title: "Frida Kahlo", author: "Rauda Jamis", publisher: "Actes Sud" }), record({ title: "Journal", author: "Frida Kahlo" })];
+    const match = rank({ title: "Frida Kahlo Rauda Jamis" }, books);
+    expect(match.candidates[0].title).toBe("Frida Kahlo");
+    expect(match.confidence).not.toBe("unsure");
+  });
+});

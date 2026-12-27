@@ -1,0 +1,33 @@
+scale 1.024
+V 418 88 155 985 90 157 | L'amie prodigieuse | Elena Ferrante
+V 436 163 248 985 163 250 | Le nouveau nom | Elena Ferrante
+V 448 255 328 986 255 331 | Celle qui fuit et celle qui reste | Elena Ferrante
+V 446 334 415 986 332 414 | L'enfant perdue | Elena Ferrante
+V 449 422 470 988 417 467 | Le mage du Kremlin | Giuliano da Empoli
+V 449 478 545 989 470 541 | Une histoire d'ours | Eowyn Ivey
+V 465 819 878 992 865 916 | Suite inoubliable | Akira Mizubayashi
+V 457 880 940 995 919 975 | Les oubliés du dimanche | Valérie Perrin
+V 455 977 1070 997 983 1081 | Le festin du serpent | Ghislain Gilberti
+V 455 1083 1155 998 1084 1157 | Le bal des ardentes | Ghislain Gilberti
+V 480 1173 1268 1000 1168 1264 | Sa majesté des ombres | Ghislain Gilberti
+V 475 1272 1355 1001 1268 1352 | Le baptême des ténèbres | Ghislain Gilberti
+V 480 1362 1410 1003 1356 1404 | Dynamique du chaos | Ghislain Gilberti
+V 1188 82 190 1752 78 190 | L'année du lion | Deon Meyer
+V 1185 200 284 1747 195 278 | La proie | Deon Meyer
+V 1185 288 324 1738 283 319 | La femme au manteau bleu | Deon Meyer
+V 1185 328 364 1733 323 362 | Mon traître | Sorj Chalandon
+V 1185 371 416 1732 367 411 | Le parfum | Patrick Süskind
+V 1205 433 496 1728 425 496 | Dernière station avant l'autoroute | Hugues Pagan
+V 1188 505 587 1724 499 585 | Rêver | Franck Thilliez
+V 1187 594 672 1724 588 669 | Sharko | Franck Thilliez
+V 1187 680 733 1724 673 726 | La forêt des ombres | Franck Thilliez
+V 1182 737 785 1722 729 782 | Sukkwan Island | David Vann
+V 1182 790 862 1721 786 858 | My absolute darling | Gabriel Tallent
+V 1181 867 917 1720 862 914 | Désert solitaire | Edward Abbey
+V 1182 923 1031 1720 930 1036 | Shibumi | Trevanian
+V 1184 1035 1098 1722 1041 1106 | L'expert | Trevanian
+V 1185 1102 1182 1725 1109 1187 | The Main | Trevanian
+V 1187 1188 1248 1730 1192 1250 | Incident à Twenty-Mile | Trevanian
+V 1192 1256 1328 1743 1254 1326 | La sanction | Trevanian
+V 1196 1332 1400 1755 1328 1396 | Le retour du gang | Edward Abbey
+I 80 1090 1400 1180

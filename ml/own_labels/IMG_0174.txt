@@ -1,0 +1,12 @@
+scale 1.024
+V 348 92 235 1612 45 210 | New York Vertigo | Michel Setboun
+V 617 235 387 1612 213 385 | Txistorra muxus et tortilla | Darroze
+V 540 394 572 1612 390 577 | On va déguster le monde | Gaudry
+V 542 580 736 1612 579 748 | On va déguster l'Italie | Gaudry
+V 535 743 888 1610 752 918 | On va déguster la France | Gaudry
+V 578 893 1010 1610 920 1047 | ? |
+V 585 1015 1105 1612 1052 1157 | Le grand livre de la cuisine asiatique |
+V 683 1127 1197 1612 1170 1238 | Pierre Gagnaire |
+V 685 1210 1272 1610 1257 1330 | Les copains d'abord | Pierre Gagnaire
+V 738 1280 1367 1610 1335 1438 | ? |
+I 1435 270 1500 1100

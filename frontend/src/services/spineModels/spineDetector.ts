@@ -10,8 +10,17 @@ const CHANNELS = 6;
 /** Least score of a cell. Low: what counts is how many cells agree on a box. */
 const MIN_SCORE = 0.15;
 /** Least agreement of the cells inside a box, and share of a box that better boxes may cover together. */
-const MIN_SUPPORT = 0.3;
+const MIN_SUPPORT = 0.4;
 const MAX_COVERED = 0.5;
+/** Share of the shorter of two boxes, along the spine, that lies on the other when they are the same book. */
+const MIN_SHARED = 0.5;
+/**
+ * Books that look thinner than this to the network (pixels) are looked at again on enlarged parts of the photo:
+ * ZOOM_PARTS x ZOOM_PARTS parts, each this share of its width and height.
+ */
+const THIN = 20;
+const ZOOM_PARTS = 2;
+const ZOOM_SHARE = 0.6;
 
 /** Rotated box: centre x, centre y, width, height, angle in radians. */
 export type Box = [number, number, number, number, number];
@@ -155,8 +164,12 @@ export function settle(boxes: Box[], scores: number[], cells: Point[], kept: num
         const along = mx * c + my * s;
         const across = -mx * s + my * c;
         const ratio = h2 / h;
-        if (Math.abs(c2 * s - s2 * c) < 0.2 && Math.abs(across) < 0.3 * h && ratio > 0.6 && ratio < 1.6 && Math.abs(along) < 0.75 * w)
-          rows.push({ along, across, thick: h2, low: along - t - w2 / 2, high: along - t + w2 / 2, weight: scores[i] });
+        const low = along - t - w2 / 2;
+        const high = along - t + w2 / 2;
+        // A book on the shelf above or below can lie on the same line: its box does not share the length of this one.
+        const shared = Math.min(w / 2, high) - Math.max(-w / 2, low);
+        const sameLine = Math.abs(c2 * s - s2 * c) < 0.2 && Math.abs(across) < 0.3 * h && ratio > 0.6 && ratio < 1.6;
+        if (sameLine && Math.abs(along) < 0.75 * w && shared > MIN_SHARED * Math.min(w, w2)) rows.push({ along, across, thick: h2, low, high, weight: scores[i] });
       });
       agreeing = rows.reduce((sum, row) => sum + row.weight, 0);
       if (rows.length < 3) break;
@@ -222,7 +235,14 @@ function toTensorData(pixels: Pixels): Float32Array {
   return data;
 }
 
-export async function detectSpines(photo: Picture, run: RunModel, minScore = MIN_SCORE): Promise<SpineBox[]> {
+/** Spines in photo pixels, and how well the cells agree on each. */
+interface Found {
+  boxes: Box[];
+  support: number[];
+}
+
+/** One look of the network at a picture. `scale`: picture pixels to network pixels. */
+async function findBoxes(photo: Picture, run: RunModel, minScore: number): Promise<Found & { scale: number }> {
   // The grey border and the letterbox (fit to the square, centred) become one matrix: photo pixels to the square.
   const border = pyRound(Math.max(photo.width, photo.height) * BORDER);
   const boxWidth = photo.width + 2 * border;
@@ -262,10 +282,73 @@ export async function detectSpines(photo: Picture, run: RunModel, minScore = MIN
   );
   // Two pieces of one spine are both stretched over it: keep it once.
   const once = bestSupported(joined, support);
-  const spines = once.map((k) => {
-    const quad = corners(joined[k]).map(([x, y]): Point => [(x - left) / r - border, (y - top) / r - border]);
-    return { quad: quad as Quad, score: support[k] };
+  return {
+    boxes: once.map((k) => {
+      const [cx, cy, w, h, angle] = joined[k];
+      return [(cx - left) / r - border, (cy - top) / r - border, w / r, h / r, angle];
+    }),
+    support: once.map((k) => support[k]),
+    scale: r,
+  };
+}
+
+/**
+ * A book of the same pile or row: parallel, side by side, one book between them at most. Slats of furniture look like
+ * books once enlarged, but have none beside them.
+ */
+export function isBeside([cx, cy, w, h, angle]: Box, others: Box[]): boolean {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return others.some(([x, y, w2, h2, a2]) => {
+    const along = (x - cx) * c + (y - cy) * s;
+    const across = -(x - cx) * s + (y - cy) * c;
+    const shared = Math.min(w / 2, along + w2 / 2) - Math.max(-w / 2, along - w2 / 2);
+    return Math.abs(Math.sin(a2 - angle)) < 0.15 && shared > 0.6 * Math.max(w, w2) && Math.abs(across) < 1.5 * (h + h2);
   });
+}
+
+/** Books found on enlarged parts of the photo, beside a book already known. */
+async function zoom(photo: Picture, run: RunModel, minScore: number, known: Box[]): Promise<Found> {
+  const width = pyRound(photo.width * ZOOM_SHARE);
+  const height = pyRound(photo.height * ZOOM_SHARE);
+  const edge = 0.01 * Math.max(width, height);
+  const found: Found = { boxes: [], support: [] };
+  for (let part = 0; part < ZOOM_PARTS ** 2; part += 1) {
+    const x = pyRound(((part % ZOOM_PARTS) * (photo.width - width)) / (ZOOM_PARTS - 1));
+    const y = pyRound((Math.floor(part / ZOOM_PARTS) * (photo.height - height)) / (ZOOM_PARTS - 1));
+    // Cut by a side of the part that is not a side of the photo: another part shows it whole.
+    const isCut = ([px, py]: Point) =>
+      (x > 0 && px < edge) || (x + width < photo.width && px > width - edge) || (y > 0 && py < edge) || (y + height < photo.height && py > height - edge);
+    const { boxes, support } = await findBoxes(photo.cutPicture([1, 0, 0, 1, -x, -y], width, height), run, minScore);
+    boxes.forEach((box, k) => {
+      const [cx, cy, w, h, angle] = box;
+      const placed: Box = [cx + x, cy + y, w, h, angle];
+      if (corners(box).some(isCut) || !isBeside(placed, known)) return;
+      found.boxes.push(placed);
+      found.support.push(support[k]);
+    });
+  }
+  return found;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+export async function detectSpines(photo: Picture, run: RunModel, minScore = MIN_SCORE): Promise<SpineBox[]> {
+  const first = await findBoxes(photo, run, minScore);
+  let { boxes, support } = first;
+  if (boxes.length > 0 && median(boxes.map(([, , w, h]) => Math.min(w, h))) * first.scale < THIN) {
+    const more = await zoom(photo, run, minScore, boxes);
+    const all = [...boxes, ...more.boxes];
+    const allSupport = [...support, ...more.support];
+    const kept = bestSupported(all, allSupport);
+    boxes = kept.map((k) => all[k]);
+    support = kept.map((k) => allSupport[k]);
+  }
+  const spines = boxes.map((box, k) => ({ quad: corners(box) as Quad, score: support[k] }));
   const meanX = (quad: Quad) => (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) / 4;
   return spines.sort((a, b) => meanX(a.quad) - meanX(b.quad));
 }

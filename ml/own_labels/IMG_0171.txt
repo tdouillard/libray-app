@@ -1,0 +1,28 @@
+scale 1.024
+H 490 458 508 1448 345 405 | Le chant du monde | Ferrandez
+H 506 510 585 1405 408 492 | Deux filles nues | Luz
+H 497 592 680 1440 495 585 | Les ignorants | Etienne Davodeau
+H 466 688 768 1395 590 680 | L'escamoteur | Philippe Collin
+H 432 780 830 1370 688 745 | Fan Man | Monier
+V 535 42 82 1775 62 100 | Un flic sous l'occupation | Richelle
+V 637 137 190 1755 157 203 | Les gorilles du général | Dorison
+V 830 221 292 1745 234 304 | Sapiens La naissance de l'humanité | Harari
+V 830 306 385 1755 316 390 | Sapiens Les piliers de la civilisation | Harari
+V 840 421 483 1755 423 490 | Le dernier atlas | Vehlmann
+V 840 507 580 1752 507 582 | Le dernier atlas | Vehlmann
+V 840 596 680 1755 600 682 | Le dernier atlas | Vehlmann
+V 873 702 744 1752 706 748 | RIP Derrick | Monier
+V 873 756 800 1750 757 803 | RIP Maurice | Monier
+V 873 808 857 1750 810 860 | RIP Ahmed | Monier
+V 875 862 913 1750 863 917 | RIP Albert | Monier
+V 873 920 965 1750 920 968 | RIP Fanette | Monier
+V 875 970 1022 1752 972 1025 | RIP Eugène | Monier
+V 870 1030 1077 1762 1031 1080 | Bug | Enki Bilal
+V 870 1083 1130 1765 1083 1131 | Bug | Enki Bilal
+V 870 1135 1180 1768 1136 1182 | Bug | Enki Bilal
+V 872 1185 1232 1770 1186 1236 | Bug | Enki Bilal
+V 905 1237 1333 1785 1238 1334 | 1984 | Orwell
+V 918 1342 1405 1790 1336 1407 | Grand prix | Will Buxton
+V 955 1411 1462 1800 1409 1462 | Miséricorde | Van Hamme
+I 925 755 1465 890
+I 525 0 790 130

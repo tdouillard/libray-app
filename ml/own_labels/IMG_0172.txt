@@ -1,0 +1,22 @@
+scale 1.024
+H 505 428 508 1145 490 557 | L'armée furieuse | Fred Vargas
+V 500 97 116 1148 97 116 | Salut et liberté | Fred Vargas
+V 590 117 143 1148 117 141 | Un peu plus loin sur la droite | Fred Vargas
+V 495 147 262 1155 143 264 | Sur la dalle | Fred Vargas
+V 514 290 378 1155 287 373 | Quand sort la recluse | Fred Vargas
+V 515 383 455 1153 378 455 | Sous les vents de Neptune | Fred Vargas
+V 512 460 522 1153 457 524 | Un lieu incertain | Fred Vargas
+V 513 531 607 1155 530 612 | Dans les bois éternels | Fred Vargas
+V 587 634 683 1152 632 683 | L'homme à l'envers | Fred Vargas
+V 580 688 728 1152 688 728 | L'homme aux cercles bleus | Fred Vargas
+V 575 738 788 1152 736 789 | Debout les morts | Fred Vargas
+V 568 795 835 1153 794 836 | L'homme aux cercles bleus | Fred Vargas
+V 568 843 870 1153 842 870 | Coule la Seine | Fred Vargas
+V 572 874 900 1153 874 903 | Coule la Seine | Fred Vargas
+V 568 905 957 1157 907 960 | Sans feu ni lieu | Fred Vargas
+V 566 962 1003 1158 967 1005 | Les jeux de l'amour et de la mort | Fred Vargas
+V 563 1012 1077 1158 1011 1078 | Vernon Subutex | Despentes
+V 560 1084 1145 1160 1084 1145 | Vernon Subutex | Despentes
+V 457 1157 1254 1162 1157 1255 | Vernon Subutex | Despentes
+V 447 1258 1342 1162 1257 1345 | L'anomalie | Le Tellier
+V 445 1345 1460 1165 1357 1463 | Cupidité | Deon Meyer

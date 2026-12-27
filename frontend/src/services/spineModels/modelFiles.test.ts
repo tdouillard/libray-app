@@ -72,10 +72,10 @@ describe("ensureModels", () => {
   });
 
   it("deletes the caches of the older versions of the models only", async () => {
-    names = ["shelf-models-v1", "other-cache", "shelf-models-v2"];
+    names = ["shelf-models-v1", "other-cache", "shelf-models-v3"];
     await ensureModels();
     expect(caches.delete).toHaveBeenCalledWith("shelf-models-v1");
-    expect(caches.delete).not.toHaveBeenCalledWith("shelf-models-v2");
+    expect(caches.delete).not.toHaveBeenCalledWith("shelf-models-v3");
     expect(caches.delete).not.toHaveBeenCalledWith("other-cache");
   });
 

@@ -1,0 +1,21 @@
+H 940 37 125 1440 22 115 | Cupidité | Deon Meyer
+H 100 212 328 1190 198 315 | Silent Jenny | Mathieu Bablet
+H 108 330 427 1187 318 415 | Hoka Hey | Neyef
+H 112 432 493 1177 417 482 | La belle mort | Mathieu Bablet
+H 113 497 550 1182 485 545 | Le grand jeu | Pécau
+H 116 560 622 1172 547 615 | Les trois voyages de Léna | Christin
+H 117 628 662 1170 620 655 | Njinga | Pécau
+H 119 667 698 1168 660 693 | Rue de la Grande Truanderie | Morvan
+H 121 703 735 1168 697 727 | Zheng Shi | Delitte
+H 122 740 795 1136 729 785 | Le réveil du tigre | Le Tendre
+H 117 800 853 1095 792 846 | Quai d'Orsay | Blain
+H 119 857 905 1094 852 900 | Quai d'Orsay | Blain
+H 128 910 960 1095 906 956 | Valérian et Laureline | Christin
+H 130 963 1011 1093 960 1007 | Malgré tout | Lafebre
+H 131 1035 1083 1093 1034 1081 | Leave them alone | Seiter
+H 132 1090 1135 1077 1088 1135 | Tananarive | Eacersall
+H 122 1165 1215 1060 1170 1217 | Le chant du monde | Ferrandez
+H 117 1228 1268 1062 1232 1270 | Les sirènes de Bagdad | Winoc
+H 118 1278 1358 1010 1285 1362 | L'escamoteur | Philippe Collin
+H 118 1375 1448 1010 1378 1453 | Les ignorants | Etienne Davodeau
+H 118 1468 1550 978 1470 1553 | Deux filles nues | Luz

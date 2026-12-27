@@ -24,6 +24,26 @@ Versions before 0.39.0 were numbered afterwards from the commit history: the app
 - When the library cannot be loaded, the app says so and offers to try again, instead of showing an empty library.
 - Books without a cover get a coloured one with their title; dark mode and small screens are easier to read.
 
+## 0.44.5 - 2026-12-27
+
+### Patch Changes
+
+- Shelf photos: on a photo with many thin books, the app looks a second time at enlarged parts of the photo and finds more of them.
+
+## 0.44.4 - 2026-12-27
+
+### Patch Changes
+
+- Shelf photos: far more books are found, above all thin comics and photos that show two shelves; the titles of two shelves are no longer mixed.
+- Shelf photos: when only the author could be read, a book named after the author is no longer selected.
+
+## 0.44.3 - 2026-12-26
+
+### Patch Changes
+
+- Signing out ends the session on this device only, no longer on every device.
+- Several open tabs no longer end each other's session when they renew it.
+
 ## 0.44.2 - 2026-12-26
 
 ### Patch Changes

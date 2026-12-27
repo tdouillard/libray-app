@@ -18,12 +18,18 @@ OWN = os.environ.get("DETECTOR") != "stairscutter"
 if not OWN:
     MODEL, SIZE = os.path.join(HERE, "models/stairscutter/stairscutter.onnx"), 1280
 else:
-    MODEL, SIZE = os.path.join(HERE, "models/own/detector.onnx"), 1024
+    MODEL, SIZE = os.environ.get("SPINES", os.path.join(HERE, "models/own/detector.onnx")), 1024
 # Boxes that share this much of the smaller one are the same spine found twice (rule and value of the model's author).
 MAX_OVERLAP = 0.35
 # Share of a box that better boxes may cover together, and least agreement of the cells inside it (own network).
 MAX_COVERED = 0.5
-MIN_SUPPORT = 0.3
+MIN_SUPPORT = 0.4
+# Share of the shorter of two boxes, along the spine, that lies on the other when they are the same book.
+MIN_SHARED = 0.5
+# Books that look thinner than this to the network (pixels) are looked at again on enlarged parts of the photo:
+# ZOOM_PARTS x ZOOM_PARTS parts, each this share of its width and height.
+THIN = 20
+ZOOM_PARTS, ZOOM_SHARE = 2, 0.6
 MIN_SCORE = 0.15 if OWN else 0.25
 
 # Grey border added around the photo, as a share of its longest side: books that run from edge to edge are cut wrongly without it.
@@ -106,7 +112,10 @@ def _settle(boxes, scores, cells, kept, step):
                 # The cell brought onto the middle line of its own box, seen from the spine.
                 mx, my = x + t * c2 - cx, y + t * s2 - cy
                 along, across = mx * c + my * s, -mx * s + my * c
-                if abs(c2 * s - s2 * c) < 0.2 and abs(across) < 0.3 * h and 0.6 < h2 / h < 1.6 and abs(along) < 0.75 * w:
+                # A book on the shelf above or below can lie on the same line: its box does not share the length of this one.
+                shared = min(w / 2, along - t + w2 / 2) - max(-w / 2, along - t - w2 / 2)
+                if (abs(c2 * s - s2 * c) < 0.2 and abs(across) < 0.3 * h and 0.6 < h2 / h < 1.6 and abs(along) < 0.75 * w
+                        and shared > MIN_SHARED * min(w, w2)):
                     rows.append((along, across, h2, along - t - w2 / 2, along - t + w2 / 2, score))
             if len(rows) < 3:
                 break
@@ -164,7 +173,8 @@ def _join_pieces(boxes, kept):
     return joined
 
 
-def detect(image_bgr, conf=MIN_SCORE):
+def _find(image_bgr, conf):
+    # One look of the network: (boxes in photo pixels, scores, photo to network scale).
     session = _load()
     border = round(max(image_bgr.shape[:2]) * BORDER)
     image_bgr = cv2.copyMakeBorder(image_bgr, border, border, border, border, cv2.BORDER_CONSTANT, value=(114, 114, 114))
@@ -180,7 +190,6 @@ def detect(image_bgr, conf=MIN_SCORE):
     boxes = out[:, [0, 1, 2, 3, 5]].astype(np.float64)  # cx, cy, w, h, angle (radians)
     scores = out[:, 4].astype(np.float64)
 
-    results = []
     kept = _nms(boxes, scores)
     if OWN:
         settled, support = _settle(boxes, scores, cells, kept, SIZE / side)
@@ -189,14 +198,54 @@ def detect(image_bgr, conf=MIN_SCORE):
         kept = list(range(len(solid)))
     found = _join_pieces(boxes, kept)
     # Two pieces of one spine are both stretched over it: keep it once.
-    for k in _best(found, scores[kept]) if OWN else _nms(found, scores[kept]):
-        i, box = kept[k], found[k]
-        quad = _corners(*box).astype(np.float64)
-        # Undo the letterbox: photo pixels = (square pixels - padding) / scale.
-        quad[:, 0] = (quad[:, 0] - left) / r - border
-        quad[:, 1] = (quad[:, 1] - top) / r - border
-        results.append({"quad": quad, "score": float(scores[i])})
+    once = _best(found, scores[kept]) if OWN else _nms(found, scores[kept])
+    # Undo the letterbox: photo pixels = (square pixels - padding) / scale.
+    spines = [((cx - left) / r - border, (cy - top) / r - border, w / r, h / r, angle) for cx, cy, w, h, angle in (found[k] for k in once)]
+    return spines, [float(scores[kept[k]]) for k in once], r
 
+
+def _beside(box, others):
+    # A book of the same pile or row: parallel, side by side, one book between them at most. Slats of furniture look like
+    # books once enlarged, but have none beside them.
+    cx, cy, w, h, angle = box
+    c, s = math.cos(angle), math.sin(angle)
+    for x, y, w2, h2, a2 in others:
+        along, across = (x - cx) * c + (y - cy) * s, -(x - cx) * s + (y - cy) * c
+        shared = min(w / 2, along + w2 / 2) - max(-w / 2, along - w2 / 2)
+        if abs(math.sin(a2 - angle)) < 0.15 and shared > 0.6 * max(w, w2) and abs(across) < 1.5 * (h + h2):
+            return True
+    return False
+
+
+def _zoom(image_bgr, conf, known):
+    # Books found on enlarged parts of the photo, beside a book already known.
+    height, width = image_bgr.shape[:2]
+    h, w = round(height * ZOOM_SHARE), round(width * ZOOM_SHARE)
+    edge = 0.01 * max(h, w)
+    boxes, scores = [], []
+    for row in range(ZOOM_PARTS):
+        for column in range(ZOOM_PARTS):
+            x, y = round(column * (width - w) / (ZOOM_PARTS - 1)), round(row * (height - h) / (ZOOM_PARTS - 1))
+            for box, score in zip(*_find(image_bgr[y:y + h, x:x + w], conf)[:2]):
+                (x0, y0), (x1, y1) = _corners(*box).min(0), _corners(*box).max(0)
+                # Cut by a side of the part that is not a side of the photo: another part shows it whole.
+                if (x > 0 and x0 < edge) or (x + w < width and x1 > w - edge) or (y > 0 and y0 < edge) or (y + h < height and y1 > h - edge):
+                    continue
+                box = (box[0] + x, box[1] + y, *box[2:])
+                if _beside(box, known):
+                    boxes.append(box)
+                    scores.append(score)
+    return boxes, scores
+
+
+def detect(image_bgr, conf=MIN_SCORE):
+    boxes, scores, scale = _find(image_bgr, conf)
+    if OWN and boxes and np.median([min(w, h) for _, _, w, h, _ in boxes]) * scale < THIN:
+        more, more_scores = _zoom(image_bgr, conf, boxes)
+        boxes, scores = boxes + more, scores + more_scores
+        kept = _best(boxes, np.array(scores))
+        boxes, scores = [boxes[k] for k in kept], [scores[k] for k in kept]
+    results = [{"quad": _corners(*box).astype(np.float64), "score": score} for box, score in zip(boxes, scores)]
     results.sort(key=lambda d: d["quad"][:, 0].mean())
     return results
 

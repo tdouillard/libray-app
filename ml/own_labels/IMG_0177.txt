@@ -1,0 +1,15 @@
+scale 1.024
+V 910 48 202 1757 92 230 | Le moine et le philosophe | Ricard
+V 940 213 357 1752 235 360 | L'art de perdre | Alice Zeniter
+V 968 362 512 1718 366 503 | Il était deux fois | Franck Thilliez
+V 965 516 625 1700 514 614 | Labyrinthes | Franck Thilliez
+V 950 635 747 1698 624 730 | Les fantômes du vieux pays | Nathan Hill
+V 910 760 866 1685 735 838 | L'homme des mille détours | Agnès Martin-Lugand
+V 907 873 950 1672 843 915 | La datcha | Agnès Martin-Lugand
+V 912 970 1048 1665 927 1003 | À la lumière du petit matin | Agnès Martin-Lugand
+V 907 1053 1118 1645 1008 1073 | La déraison | Agnès Martin-Lugand
+V 893 1118 1172 1605 1077 1130 | ? | Agnès Martin-Lugand
+V 847 1203 1280 1605 1150 1228 | La sage-femme de Berlin | Anna Stuart
+V 955 1275 1385 1615 1230 1330 | Aires | Marcus Malte
+V 852 1393 1500 1600 1333 1452 | L'art de la joie | Goliarda Sapienza
+I 500 1860 1270 2000

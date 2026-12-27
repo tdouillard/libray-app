@@ -1,0 +1,39 @@
+H 115 252 348 635 250 350 | L'année du lion | Deon Meyer
+H 120 352 435 635 355 435 | La proie | Deon Meyer
+H 125 438 472 635 437 472 | La femme au manteau bleu | Deon Meyer
+H 133 478 508 637 476 510 | Mon traître | Sorj Chalandon
+H 140 518 558 637 518 558 | Le parfum | Patrick Süskind
+H 143 577 630 620 575 630 | Dernière station avant l'autoroute | Hugues Pagan
+H 146 640 715 633 640 715 | Rêver | Franck Thilliez
+H 152 720 790 635 719 790 | Sharko | Franck Thilliez
+H 155 796 842 637 797 844 | La forêt des ombres | Franck Thilliez
+H 158 846 890 642 848 892 | Sukkwan Island | David Vann
+H 161 898 958 644 898 960 | My absolute darling | Gabriel Tallent
+H 165 962 1010 645 962 1012 | Désert solitaire | Edward Abbey
+H 168 1024 1117 645 1013 1100 | Shibumi | Trevanian
+H 169 1122 1177 645 1107 1165 | L'expert | Trevanian
+H 170 1183 1246 645 1169 1233 | The Main | Trevanian
+H 170 1250 1300 645 1240 1293 | Incident à Twenty-Mile | Trevanian
+H 166 1306 1366 645 1297 1357 | La sanction | Trevanian
+H 157 1370 1427 645 1360 1417 | Le retour du gang | Edward Abbey
+H 820 258 318 1325 250 312 | L'amie prodigieuse | Elena Ferrante
+H 818 322 398 1303 322 398 | Le nouveau nom | Elena Ferrante
+H 817 403 472 1288 403 472 | Celle qui fuit et celle qui reste | Elena Ferrante
+H 816 478 550 1288 478 550 | L'enfant perdue | Elena Ferrante
+H 815 555 600 1286 555 597 | Le mage du Kremlin | Giuliano da Empoli
+H 814 605 662 1285 602 668 | Une histoire d'ours | Eowyn Ivey
+H 812 955 1000 1268 908 958 | Suite inoubliable | Akira Mizubayashi
+H 812 1003 1055 1274 962 1018 | Les oubliés du dimanche | Valérie Perrin
+H 812 1063 1143 1277 1035 1123 | Le festin du serpent | Ghislain Gilberti
+H 812 1145 1207 1276 1133 1195 | Le bal des ardentes | Ghislain Gilberti
+H 812 1210 1296 1255 1208 1287 | Sa majesté des ombres | Ghislain Gilberti
+H 812 1298 1370 1265 1290 1362 | Le baptême des ténèbres | Ghislain Gilberti
+H 812 1372 1412 1268 1367 1412 | Dynamique du chaos | Ghislain Gilberti
+H 170 1500 1555 1145 1500 1540 | Un flic sous l'occupation | Richelle
+H 167 1558 1603 1072 1553 1597 | Les gorilles du général | Dorison
+H 162 1607 1683 920 1605 1677 | Sapiens La naissance de l'humanité | Harari
+H 153 1688 1768 923 1687 1762 | Sapiens Les piliers de la civilisation | Harari
+H 155 1775 1855 917 1772 1850 | Le dernier atlas | Vehlmann
+H 150 1862 1920 917 1857 1920 | Le dernier atlas | Vehlmann
+I 920 1600 1010 1920
+I 645 560 710 1415

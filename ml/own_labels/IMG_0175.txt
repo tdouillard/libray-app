@@ -1,0 +1,22 @@
+scale 1.024
+V 478 25 190 1402 5 187 | ? | Bernard Minier
+V 497 207 393 1392 195 393 | Atlas l'histoire de Pa Salt | Lucinda Riley
+V 518 414 532 1380 418 553 | Sapiens | Harari
+V 520 555 718 1378 568 740 | Le sacre des impies | Ghislain Gilberti
+V 535 722 870 1365 755 915 | Les anges de Babylone | Ghislain Gilberti
+V 485 875 997 1363 920 1043 | Horror humanum est | Cédric Villain
+V 508 1000 1060 1360 1047 1110 | À plein souffle | Guillaume Néry
+V 560 1083 1170 1358 1113 1217 | Dictionnaire | Tomasi
+V 607 1180 1293 1355 1222 1342 | Tata | Valérie Perrin
+V 608 1302 1415 1350 1347 1472 | Les promises | Jean-Christophe Grangé
+V 675 1424 1468 1345 1477 1500 | ? |
+V 1605 103 280 2000 65 270 | ? |
+V 1740 345 397 2000 310 372 | ? |
+V 1665 403 470 2000 372 432 | ? | Marion Lesage
+V 1865 497 540 2000 483 525 | ? |
+V 1735 580 645 2000 532 620 | ? |
+V 1778 650 712 2000 623 690 | ? | Hannu Hautala
+V 1720 1328 1395 2000 1322 1390 | ? |
+V 1668 1405 1480 2000 1395 1475 | ? | Jancovici
+I 440 1850 500 2000
+I 950 1740 1330 2000
