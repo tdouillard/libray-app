@@ -48,3 +48,5 @@ Work journal, started 2026-12-27 23:31. Times are local. An entry is written whe
 - 00:19 Replacing a book and sharp labels joined to `feat/french-sources` (1388 tests pass). The dialog needs the new search before it can go to `dev`.
 - 00:29 Search corrected and joined, new sources plugged in. `ml/search_eval.ts`: 9 selected right, 0 wrong (1 before), 3 first in the list (LABYRINTHES and ANNA STUART were missing), 1 offered, 1 missing (the 100 planches, badly misread). Replay of 93 spines: 74 right, 1 wrong, as before.
 - 00:29 Checked in a phone-sized browser with the real catalogues: "labyrinthes frank thilliez" gives Pocket first, everything answered in 3.5 s, one tap replaces the book. 1420 tests pass. Version 0.46.0 goes to `dev`.
+- 00:33 0.46.0 is live on library.tdouillard.fr (CI and deployment passed, version read in the served script).
+- 00:32 Next round started: misread authors during the photo scan ("VALERIE PERRN"), Natation, the 100 planches, "Compostelle CHEMINS DE". The reading of blurred spines is still being measured.
