@@ -42,6 +42,8 @@ const en = {
   "notFound.title": "Page not found",
   "notFound.body": "This address does not lead anywhere in your library.",
   "notFound.back": "Back to the books",
+  "error.loadTitle": "Your library could not be loaded",
+  "error.loadHint": "Your books are safe. Check your connection, then try again.",
   "error.saveFailed": "The change could not be saved: {message}",
 
   "app.tagline": "Personal library",

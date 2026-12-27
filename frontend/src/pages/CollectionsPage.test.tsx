@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   addCollection: vi.fn().mockResolvedValue(undefined),
   deleteCollection: vi.fn().mockResolvedValue(undefined),
   kind: "all" as string,
+  loadError: { current: null as string | null },
+  refreshLibrary: vi.fn(),
 }));
 
 const fixtures = vi.hoisted(() => {
@@ -85,6 +87,8 @@ vi.mock("../hooks/useLibraryData", () => ({
     books: fixtures.books,
     collections: fixtures.saved,
     isLoading: false,
+    loadError: mocks.loadError.current,
+    refreshLibrary: mocks.refreshLibrary,
     addCollection: mocks.addCollection,
     deleteCollection: mocks.deleteCollection,
   }),
@@ -134,6 +138,16 @@ describe("CollectionsPage", () => {
     mocks.hide.mockReset();
     mocks.addCollection.mockClear();
     mocks.kind = "all";
+  });
+
+  it("says that the library could not be loaded instead of showing nothing, and tries again", () => {
+    mocks.loadError.current = "Network error";
+    renderPage();
+    mocks.loadError.current = null;
+
+    expect(within(screen.getByRole("alert")).getByText("Network error")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.refreshLibrary).toHaveBeenCalledTimes(1);
   });
 
   it("shows the view tabs with counts and switching a view saves it", () => {

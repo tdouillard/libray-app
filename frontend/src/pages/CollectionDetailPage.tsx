@@ -5,6 +5,7 @@ import { accentForKey } from "../components/collections/accent";
 import { AddBooksDrawer } from "../components/collections/AddBooksDrawer";
 import { DesignedCover } from "../components/collections/DesignedCover";
 import { EditCollectionModal } from "../components/collections/EditCollectionModal";
+import { LoadError } from "../components/LoadError";
 import { VolumeTracker } from "../components/collections/VolumeTracker";
 import { useAutoCollections } from "../hooks/useAutoCollections";
 import { useLibraryData } from "../hooks/useLibraryData";
@@ -86,7 +87,7 @@ export function CollectionDetailPage() {
   const id = decodeId(rawId);
 
   const lib = useLibraryData();
-  const auto = useAutoCollections(lib.books, lib.collections, lib.isLoading);
+  const auto = useAutoCollections(lib.books, lib.collections, lib.isLoading || Boolean(lib.loadError));
   const saved = lib.collections.find((collection) => collection.id === id);
   const autoCol = saved ? undefined : auto.findById(id);
   const current = saved ?? autoCol;
@@ -169,6 +170,8 @@ export function CollectionDetailPage() {
         </p>
       );
     }
+    // Not "not found": the collection may well be there.
+    if (lib.loadError) return <LoadError message={lib.loadError} onRetry={() => void lib.refreshLibrary()} />;
     return (
       <section className="mx-auto mt-8 max-w-xl rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
         <h1 className="text-xl font-bold">{t(key("collections.detail.notFound.title"))}</h1>

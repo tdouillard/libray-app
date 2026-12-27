@@ -42,6 +42,8 @@ const de: Dictionary = {
   "notFound.title": "Seite nicht gefunden",
   "notFound.body": "Diese Adresse führt nirgendwohin in Ihrer Bibliothek.",
   "notFound.back": "Zurück zu den Büchern",
+  "error.loadTitle": "Ihre Bibliothek konnte nicht geladen werden",
+  "error.loadHint": "Ihre Bücher sind sicher. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "error.saveFailed": "Die Änderung konnte nicht gespeichert werden: {message}",
 
   "app.tagline": "Persönliche Bibliothek",

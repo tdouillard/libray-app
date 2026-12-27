@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { AuthGate } from "./App";
+import { MemoryRouter } from "react-router-dom";
+import { AuthGate, NotFoundPage } from "./App";
 import { I18nProvider } from "./i18n/I18nContext";
 
 const auth = {
@@ -37,5 +38,13 @@ describe("AuthGate", () => {
     auth.recovering = true;
     renderGate();
     expect(screen.getByText("reset page")).not.toBeNull();
+  });
+});
+
+describe("NotFoundPage", () => {
+  it("leads back to the books", () => {
+    render(<I18nProvider><MemoryRouter><NotFoundPage /></MemoryRouter></I18nProvider>);
+    expect(screen.getByRole("heading", { name: "Page not found" })).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Back to the books" }).getAttribute("href")).toBe("/");
   });
 });

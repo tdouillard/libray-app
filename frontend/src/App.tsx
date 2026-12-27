@@ -120,14 +120,14 @@ function Shell() {
 
               <nav
                 aria-label={t("nav.label")}
-                className="order-last flex w-full min-w-0 items-center gap-1 overflow-x-auto rounded-full border border-slate-200 bg-slate-50 p-1 sm:order-none sm:w-auto sm:gap-2 sm:p-1.5"
+                className="order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200 bg-slate-50 p-1 sm:order-none sm:w-auto sm:gap-2 sm:p-1.5"
               >
                 {navItems.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     className={({ isActive }) =>
-                      `flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-center text-sm font-medium transition sm:flex-none sm:px-4 sm:py-2 ${
+                      `flex-1 whitespace-nowrap rounded-full px-2 py-2 text-center text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 sm:flex-none sm:px-4 sm:text-sm ${
                         isActive
                           ? "bg-slate-900 text-white shadow-sm"
                           : "text-slate-600 hover:bg-white hover:text-slate-900"
