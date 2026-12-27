@@ -104,7 +104,7 @@ export const publisherOnSpine = (spine: DetectedSpine, record: CatalogueRecord) 
  * Large print publishers ("Libra diffusio" for "Labyrinthes") are named as the tokens of their name.
  */
 const BOOK_CLUB =
-  /france loisirs|grand livre du mois|a vue d oeil|audiolib|livre audio|noyelles|feryane|voir de pres|succes du livre|libra diffusio|gabelire|corps 16|de la loupe/;
+  /france loisirs|grand livre du mois|a vue d oeil|audiolib|lizzie|livre audio|noyelles|feryane|voir de pres|succes du livre|libra diffusio|gabelire|corps 16|de la loupe/;
 export const isBookClub = (record: CatalogueRecord) => BOOK_CLUB.test(tokensOf(`${record.publisher ?? ""} ${record.extra ?? ""}`).join(" "));
 
 /** A book in another language: not French, or a series with English words ("The adventures of Tintin"). */

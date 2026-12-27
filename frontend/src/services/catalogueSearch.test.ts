@@ -275,3 +275,24 @@ describe("a word alone that is also the name of a series: the series is listed i
     expect(final.candidates[0]).toMatchObject({ title: "Labyrinthes", author: "Franck Thilliez" });
   });
 });
+
+describe("last resort sources", () => {
+  const answer = (record: object) => vi.fn(async () => [record as never]);
+  const book = { isbn: "9782266332576", title: "Labyrinthes", author: "Franck Thilliez", authors: ["Franck Thilliez"], french: true };
+  const quiet = () => vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+
+  it("are not asked when another catalogue has the book", async () => {
+    quiet();
+    const last = answer(book);
+    await searchCatalogues("labyrinthes franck thilliez", { sources: [{ name: "last", lastResort: true, search: last }, { name: "first", search: answer(book) }] });
+    expect(last).not.toHaveBeenCalled();
+  });
+
+  it("are asked when the others have nothing good", async () => {
+    quiet();
+    const last = answer(book);
+    const { candidates } = await searchCatalogues("labyrinthes franck thilliez", { sources: [{ name: "last", lastResort: true, search: last }] });
+    expect(last).toHaveBeenCalledOnce();
+    expect(candidates[0].isbn).toBe(book.isbn);
+  });
+});

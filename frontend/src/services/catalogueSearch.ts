@@ -217,7 +217,7 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
       asks.push(ask("BnF", bnf(`bib.author all "${words.join(" ")}"`)));
     }
     asks.push(ask("Open Library", openLibrary(words.join(" "))));
-    for (const source of sources) asks.push(ask(source.name, Promise.resolve().then(() => source.search(text, signal))));
+    for (const source of sources.filter((one) => !one.lastResort)) asks.push(ask(source.name, Promise.resolve().then(() => source.search(text, signal))));
 
     // The authority file knows the spellings of the names: a misspelt one ("frank thilliez") is asked again, corrected.
     if (authors) {
@@ -268,6 +268,12 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
   }
 
   await Promise.all(asks);
+  // The catalogues that allow few searches are asked only when the others have nothing good.
+  const nothingGood = () => (current().candidates[0]?.score ?? 0) < SURE_SCORE;
+  if (!isbn && words.length > 0 && !signal?.aborted && nothingGood()) {
+    const last = sources.filter((source) => source.lastResort);
+    await Promise.all(last.map((source) => ask(source.name, Promise.resolve().then(() => source.search(text, signal)))));
+  }
   if (signal?.aborted) throw abortError();
   return current();
 }
