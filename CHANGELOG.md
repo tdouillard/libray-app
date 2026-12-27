@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.44.4 - 2026-12-27
+
+### Patch Changes
+
+- Shelf photos: far more books are found, above all thin comics and photos that show two shelves; the titles of two shelves are no longer mixed.
+- Shelf photos: when only the author could be read, a book named after the author is no longer selected.
+
 ## 0.44.3 - 2026-12-26
 
 ### Patch Changes

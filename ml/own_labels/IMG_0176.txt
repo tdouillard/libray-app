@@ -1,0 +1,29 @@
+scale 1.024
+V 0 0 130 218 0 135 | ? | Bernard Minier
+V 0 140 325 232 143 333 | ? | Lucinda Riley
+V 0 340 462 245 345 465 | ? | Harari
+V 0 490 635 262 493 640 | ? |
+V 0 643 780 272 650 790 | ? |
+V 0 785 890 288 800 905 | ? |
+V 0 893 960 292 908 963 | ? |
+V 0 966 1055 297 968 1060 | ? |
+V 0 1060 1165 305 1065 1168 | ? |
+V 0 1170 1275 310 1173 1278 | ? |
+V 0 1272 1315 318 1282 1322 | ? |
+V 380 78 225 1668 10 165 | Les 50 voyages à faire dans sa vie |
+V 510 294 343 1650 165 217 | Tout le Quai Branly | 
+V 475 345 413 1633 219 275 | L'Inde à fleur d'âmes | Marion Lesage
+V 655 395 430 1615 280 315 | Icons | Steve McCurry
+V 678 432 470 1600 317 360 | Van Dongen et le Bateau-Lavoir |
+V 555 497 558 1608 360 425 | Fidji | Pinchuk
+V 600 562 615 1598 430 490 | Quand l'hiver s'empare de la Taïga finlandaise | Hannu Hautala
+V 845 588 660 1578 496 585 | ? |
+V 843 663 722 1570 586 648 | La Fontaine | Erik Orsenna
+V 873 724 783 1558 650 722 | Un tesson d'éternité | Valérie Tong Cuong
+V 876 787 840 1545 723 775 | La commode aux tiroirs de couleurs | Olivia Ruiz
+V 865 853 930 1558 777 865 | L'art du cocktail | Frank Meier
+V 740 950 1030 1560 873 955 | Un peu de bois et d'acier | Chabouté
+V 725 1040 1115 1545 972 1060 | Maus | Spiegelman
+V 597 1133 1195 1532 1063 1117 | Natation ce rêve d'or |
+V 562 1200 1270 1525 1125 1198 | Le monde sans fin | Jancovici
+V 463 1283 1355 1520 1282 1368 | Les 100 plus belles planches de la bande dessinée |

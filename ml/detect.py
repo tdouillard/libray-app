@@ -18,12 +18,14 @@ OWN = os.environ.get("DETECTOR") != "stairscutter"
 if not OWN:
     MODEL, SIZE = os.path.join(HERE, "models/stairscutter/stairscutter.onnx"), 1280
 else:
-    MODEL, SIZE = os.path.join(HERE, "models/own/detector.onnx"), 1024
+    MODEL, SIZE = os.environ.get("SPINES", os.path.join(HERE, "models/own/detector.onnx")), 1024
 # Boxes that share this much of the smaller one are the same spine found twice (rule and value of the model's author).
 MAX_OVERLAP = 0.35
 # Share of a box that better boxes may cover together, and least agreement of the cells inside it (own network).
 MAX_COVERED = 0.5
-MIN_SUPPORT = 0.3
+MIN_SUPPORT = 0.4
+# Share of the shorter of two boxes, along the spine, that lies on the other when they are the same book.
+MIN_SHARED = 0.5
 MIN_SCORE = 0.15 if OWN else 0.25
 
 # Grey border added around the photo, as a share of its longest side: books that run from edge to edge are cut wrongly without it.
@@ -106,7 +108,10 @@ def _settle(boxes, scores, cells, kept, step):
                 # The cell brought onto the middle line of its own box, seen from the spine.
                 mx, my = x + t * c2 - cx, y + t * s2 - cy
                 along, across = mx * c + my * s, -mx * s + my * c
-                if abs(c2 * s - s2 * c) < 0.2 and abs(across) < 0.3 * h and 0.6 < h2 / h < 1.6 and abs(along) < 0.75 * w:
+                # A book on the shelf above or below can lie on the same line: its box does not share the length of this one.
+                shared = min(w / 2, along - t + w2 / 2) - max(-w / 2, along - t - w2 / 2)
+                if (abs(c2 * s - s2 * c) < 0.2 and abs(across) < 0.3 * h and 0.6 < h2 / h < 1.6 and abs(along) < 0.75 * w
+                        and shared > MIN_SHARED * min(w, w2)):
                     rows.append((along, across, h2, along - t - w2 / 2, along - t + w2 / 2, score))
             if len(rows) < 3:
                 break

@@ -10,8 +10,10 @@ const CHANNELS = 6;
 /** Least score of a cell. Low: what counts is how many cells agree on a box. */
 const MIN_SCORE = 0.15;
 /** Least agreement of the cells inside a box, and share of a box that better boxes may cover together. */
-const MIN_SUPPORT = 0.3;
+const MIN_SUPPORT = 0.4;
 const MAX_COVERED = 0.5;
+/** Share of the shorter of two boxes, along the spine, that lies on the other when they are the same book. */
+const MIN_SHARED = 0.5;
 
 /** Rotated box: centre x, centre y, width, height, angle in radians. */
 export type Box = [number, number, number, number, number];
@@ -155,8 +157,12 @@ export function settle(boxes: Box[], scores: number[], cells: Point[], kept: num
         const along = mx * c + my * s;
         const across = -mx * s + my * c;
         const ratio = h2 / h;
-        if (Math.abs(c2 * s - s2 * c) < 0.2 && Math.abs(across) < 0.3 * h && ratio > 0.6 && ratio < 1.6 && Math.abs(along) < 0.75 * w)
-          rows.push({ along, across, thick: h2, low: along - t - w2 / 2, high: along - t + w2 / 2, weight: scores[i] });
+        const low = along - t - w2 / 2;
+        const high = along - t + w2 / 2;
+        // A book on the shelf above or below can lie on the same line: its box does not share the length of this one.
+        const shared = Math.min(w / 2, high) - Math.max(-w / 2, low);
+        const sameLine = Math.abs(c2 * s - s2 * c) < 0.2 && Math.abs(across) < 0.3 * h && ratio > 0.6 && ratio < 1.6;
+        if (sameLine && Math.abs(along) < 0.75 * w && shared > MIN_SHARED * Math.min(w, w2)) rows.push({ along, across, thick: h2, low, high, weight: scores[i] });
       });
       agreeing = rows.reduce((sum, row) => sum + row.weight, 0);
       if (rows.length < 3) break;

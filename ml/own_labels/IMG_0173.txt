@@ -1,0 +1,24 @@
+scale 1.024
+H 0 137 222 1060 45 140 | Descender | Lemire
+H 212 617 665 973 638 692 | Francis Cabrel 50 ans de chansons | 
+H 55 658 700 1018 700 742 | Le mètre des Caraïbes | 
+H 52 702 735 1003 737 768 | Les vieux fourneaux | Lupano
+V 767 68 165 1745 92 182 | Silent Jenny | Mathieu Bablet
+V 765 170 243 1742 190 268 | Hoka Hey | Neyef
+V 765 248 302 1742 271 327 | La belle mort | Mathieu Bablet
+V 770 310 357 1742 330 383 | Le grand jeu | Pécau
+V 768 363 427 1743 387 448 | Les trois voyages de Léna | Christin
+V 765 432 466 1745 448 482 | Njinga | Pécau
+V 765 468 488 1745 485 513 | Rue de la Grande Truanderie | Morvan
+V 765 492 522 1748 514 547 | Zheng Shi | Delitte
+V 790 527 578 1750 550 604 | Le réveil du tigre | Le Tendre
+V 825 583 632 1755 607 656 | Quai d'Orsay | Blain
+V 823 636 684 1755 659 706 | Quai d'Orsay | Blain
+V 823 689 735 1755 709 757 | Valérian et Laureline | Christin
+V 822 739 790 1750 763 814 | Malgré tout | Lafebre
+V 823 808 855 1755 818 875 | Leave them alone | Seiter
+V 823 860 897 1753 880 922 | Les sirènes de Bagdad | Winoc
+V 825 902 958 1776 930 973 | Tananarive | Eacersall
+V 812 976 1060 1783 1000 1083 | Les plus beaux voyages à vélo | 
+V 775 1075 1213 1788 1087 1233 | Traite atlantique | 
+V 543 1238 1346 1803 1235 1366 | La mer Avenir de la Terre | Philip Plisson

@@ -203,6 +203,20 @@ describe("detectSpines", () => {
     expect(box.maxY).toBeCloseTo(420, 3);
   });
 
+  it("keeps two books on the same line of two shelves apart", async () => {
+    const { photo, run } = scene(500, 700, [
+      { at: [250, 170], width: 30, height: 240, score: 0.9 },
+      { at: [250, 420], width: 30, height: 240, score: 0.9 },
+    ]);
+    const found = await detectSpines(photo, run);
+    const ends = found.map((spine) => bounds(spine.quad)).sort((a, b) => a.minY - b.minY);
+    expect(ends).toHaveLength(2);
+    expect(ends[0].minY).toBeCloseTo(50, 3);
+    expect(ends[0].maxY).toBeCloseTo(290, 3);
+    expect(ends[1].minY).toBeCloseTo(300, 3);
+    expect(ends[1].maxY).toBeCloseTo(540, 3);
+  });
+
   it("drops scores under minScore", async () => {
     const make = () => scene(500, 500, [{ at: [250, 250], width: 40, height: 100, score: 0.5 }]);
     const strict = make();

@@ -1,0 +1,27 @@
+H 893 18 68 1350 8 62 | Vernon Subutex | Despentes
+H 893 73 125 1345 69 120 | Vernon Subutex | Despentes
+H 893 130 205 1413 125 200 | Vernon Subutex | Despentes
+H 892 210 270 1411 205 265 | L'anomalie | Le Tellier
+H 892 278 360 1395 270 355 | Cupidité | Deon Meyer
+H 283 422 500 1080 416 495 | Silent Jenny | Mathieu Bablet
+H 290 505 573 1080 500 570 | Hoka Hey | Neyef
+H 294 577 622 1077 572 617 | La belle mort | Mathieu Bablet
+H 296 625 666 1076 620 662 | Le grand jeu | Pécau
+H 294 672 718 1070 668 715 | Les trois voyages de Léna | Christin
+H 298 721 748 1068 719 746 | Njinga | Pécau
+H 299 751 774 1068 748 771 | Rue de la Grande Truanderie | Morvan
+H 300 776 799 1068 773 796 | Zheng Shi | Delitte
+H 300 802 842 1046 800 838 | Le réveil du tigre | Le Tendre
+H 297 848 887 1015 845 885 | Quai d'Orsay | Blain
+H 300 889 924 1014 886 922 | Quai d'Orsay | Blain
+H 303 927 964 1014 925 962 | Valérian et Laureline | Christin
+H 304 967 1002 1013 965 1000 | Malgré tout | Lafebre
+H 304 1018 1054 1012 1018 1054 | Leave them alone | Seiter
+H 306 1060 1095 1000 1058 1094 | Tananarive | Eacersall
+H 305 1114 1152 988 1115 1152 | Le chant du monde | Ferrandez
+H 306 1158 1184 993 1158 1186 | Les sirènes de Bagdad | Winoc
+H 305 1203 1262 956 1207 1266 | L'escamoteur | Philippe Collin
+H 305 1275 1328 955 1275 1330 | Les ignorants | Etienne Davodeau
+H 304 1343 1400 931 1345 1400 | Deux filles nues | Luz
+I 890 0 1440 15
+I 1345 0 1420 122

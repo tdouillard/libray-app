@@ -2,7 +2,7 @@
  * The model files of the shelf reader and the cache that keeps them on the device. Used by the page (download
  * and progress) and by the workers (reading). Bump the cache version when the models change.
  */
-export const MODEL_CACHE = "shelf-models-v2";
+export const MODEL_CACHE = "shelf-models-v3";
 export const SPINE_DETECTOR = "spines.onnx";
 export const TEXT_DETECTOR = "text-detector.onnx";
 export const TEXT_READER = "text-reader.onnx";

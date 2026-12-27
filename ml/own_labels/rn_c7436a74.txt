@@ -1,0 +1,42 @@
+H 40 75 118 720 5 42 | Les voyages clos | Servais
+H 40 120 167 1200 0 45 | Les chemins de Compostelle | Servais
+H 35 167 197 1425 22 72 | Afrikakorps | Speltens
+H 37 320 352 1322 218 270 | La nuit des rapaces | Hermann
+H 38 354 383 1298 280 320 | Les héritiers sauvages | Hermann
+H 40 385 420 1298 323 365 | La nuit des rapaces | Hermann
+H 42 422 460 1297 368 410 | Du sable plein les dents | Hermann
+H 43 461 483 1295 412 443 | Les yeux de fer rouge | Hermann
+H 44 485 520 1296 445 484 | Un cobaye pour l'éternité | Hermann
+H 46 522 556 1296 488 525 | La secte | Hermann
+H 48 557 590 1295 527 561 | Afromerica | Hermann
+H 50 592 624 1294 564 602 | Les eaux de colère | Hermann
+H 52 626 658 1293 605 643 | Un hiver de clown | Hermann
+H 55 660 693 1293 645 683 | Boomerang | Hermann
+H 60 696 727 1293 687 724 | Delta | Hermann
+H 65 731 757 1293 727 760 | Julius et Roméa | Hermann
+H 66 758 795 1310 763 795 | Strike | Hermann
+H 68 798 833 1313 800 842 | Simon est de retour | Hermann
+H 66 834 866 1315 846 882 | Alex | Hermann
+H 77 870 903 1316 886 924 | La ligne rouge | Hermann
+H 76 906 944 1316 928 968 | Trois motos ou quatre | Hermann
+H 77 948 983 1316 972 1013 | Ave Caesar | Hermann
+H 80 985 1017 1316 1015 1052 | Mercenaires | Hermann
+H 82 1019 1055 1316 1058 1098 | Le cousin Lindford | Hermann
+H 83 1057 1090 1315 1101 1141 | Le fusil dans l'eau | Hermann
+H 87 1094 1130 1315 1146 1184 | Qui est Renard Bleu | Hermann
+H 90 1132 1168 1315 1188 1227 | Et si un jour la Terre | Hermann
+H 91 1170 1206 1316 1231 1272 | Un gros chien avec une blonde | Hermann
+H 93 1208 1245 1315 1274 1311 | Kurdy Malloy et Mama Olga | Hermann
+H 96 1248 1284 1316 1313 1350 | Et puis merde | Hermann
+H 98 1286 1320 1317 1352 1388 | La bête | Hermann
+H 100 1322 1357 1317 1390 1425 | Tu piges | Hermann
+H 103 1360 1396 1317 1430 1466 | Rancune | Hermann
+H 105 1398 1432 1317 1470 1506 | Celui qui manque | Hermann
+H 107 1436 1472 1315 1510 1546 | Jungle City | Hermann
+H 110 1480 1515 1365 1550 1595 | ? | Hermann
+H 112 1517 1565 1308 1592 1643 | Une nuit à Rome | Jim
+H 118 1583 1630 1308 1645 1702 | Une nuit à Rome | Jim
+H 145 1768 1797 1287 1830 1861 | Pieds nus sous les rhododendrons | Cosey
+H 155 1798 1826 1287 1862 1895 | Le berceau du Bodhisattva | Cosey
+I 0 0 1440 120
+I 130 1820 1300 1920
