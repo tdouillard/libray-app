@@ -99,8 +99,12 @@ export const publisherOnSpine = (spine: DetectedSpine, record: CatalogueRecord) 
   return read.some((word) => PUBLISHERS.has(word)) || (read.length > 0 && coverage(keywords(record.publisher), printed) >= 0.5);
 };
 
-/** Book clubs, large print and audio books: they come after the other editions, unless their publisher is on the spine. */
-const BOOK_CLUB = /france loisirs|grand livre du mois|a vue d oeil|audiolib|livre audio|noyelles|feryane|voir de pres|succes du livre/;
+/**
+ * Book clubs, large print and audio books: they come after the other editions, unless their publisher is on the spine.
+ * Large print publishers ("Libra diffusio" for "Labyrinthes") are named as the tokens of their name.
+ */
+const BOOK_CLUB =
+  /france loisirs|grand livre du mois|a vue d oeil|audiolib|livre audio|noyelles|feryane|voir de pres|succes du livre|libra diffusio|gabelire|corps 16|de la loupe/;
 export const isBookClub = (record: CatalogueRecord) => BOOK_CLUB.test(tokensOf(`${record.publisher ?? ""} ${record.extra ?? ""}`).join(" "));
 
 /** A book in another language: not French, or a series with English words ("The adventures of Tintin"). */
@@ -371,9 +375,23 @@ const namesLast = (spine: DetectedSpine, groups: Candidate[], records: Catalogue
     .map((record) => (titleIsAuthor(spine, record, records) ? { ...record, score: Math.min(record.score, MIN_SCORE) } : record))
     .sort((a, b) => b.score - a.score);
 
+/**
+ * A title of one keyword ("Le Perche") beside another long word of the spine that neither the record nor its
+ * publisher explains ("CAnt"): the spine may show another book with the same word, so it is never sure nor likely.
+ */
+const lonelyKeyword = (spine: DetectedSpine, record: CatalogueRecord, everything: string[]) => {
+  // A volume, its series or its author read beside the title confirms the book: "NERRE LES AVENTURES DE TINTIN" is
+  // still Tintin. A publisher does not ("Amis du Perche" shares the word "perche" with the title of the book).
+  const confirmed = volumeRead(spine, record) || seriesRead(spine, record) || coverage(keywords(record.author), readWords(spine)) >= 0.4;
+  if (ownWords(record).length !== 1 || confirmed) return false;
+  const publishers = new Set([...PUBLISHERS, ...tokensOf(spine.publisher)]);
+  return readWords(spine).some((word) => /^[a-z]{4,}$/.test(word) && !publishers.has(word) && !everything.some((other) => sameWord(word, other, true)));
+};
+
 /** Sure, likely or unsure for the first book, against the next different book. */
 function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined, records: CatalogueRecord[]): ShelfMatch["confidence"] {
   if (titleIsAuthor(spine, first, records)) return "unsure";
+  if (lonelyKeyword(spine, first, everythingIn(first))) return "unsure";
   const enoughText = tokensOf(spineLabel(spine)).filter((t) => !STOPWORDS.has(t)).length >= 2;
   // The sure check reads the spine strictly: a cut, glued or rough word is only proposed, for the user to confirm.
   const strictName = nameFit(spine, first, false) >= SURE_SCORE;
