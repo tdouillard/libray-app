@@ -351,8 +351,29 @@ const otherPart = (spine: DetectedSpine, record: CatalogueRecord) => partRead(sp
 const seriesRead = (spine: DetectedSpine, record: CatalogueRecord) =>
   record.series !== undefined && coverage(keywords(record.series), tokensOf(readText(spine)), true) >= 0.5;
 
+/**
+ * The title is only the name of an author ("Enki Bilal", a book about him): the spine then most likely shows the author
+ * of a book whose title was not read. `records` are all the answers: they tell who is an author. Another author read
+ * beside the name ("Frida Kahlo" by Rauda Jamis) says it really is the title.
+ */
+function titleIsAuthor(spine: DetectedSpine, record: CatalogueRecord, records: CatalogueRecord[]): boolean {
+  const title = keywords(record.title);
+  const within = (name: string[]) => title.every((word) => name.some((other) => sameWord(word, other)));
+  if (authorWords(record).some(within)) return true;
+  if (authorRead(spine, record, true)) return false;
+  const read = readWords(spine);
+  return records.some((other) => authorWords(other).some((name) => name.length >= 2 && within(name) && coverage(name, read) === 1));
+}
+
+/** The books titled by the name of an author go last, too low to be selected or to stop the search. */
+const namesLast = (spine: DetectedSpine, groups: Candidate[], records: CatalogueRecord[]): Candidate[] =>
+  groups
+    .map((record) => (titleIsAuthor(spine, record, records) ? { ...record, score: Math.min(record.score, MIN_SCORE) } : record))
+    .sort((a, b) => b.score - a.score);
+
 /** Sure, likely or unsure for the first book, against the next different book. */
-function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined): ShelfMatch["confidence"] {
+function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined, records: CatalogueRecord[]): ShelfMatch["confidence"] {
+  if (titleIsAuthor(spine, first, records)) return "unsure";
   const enoughText = tokensOf(spineLabel(spine)).filter((t) => !STOPWORDS.has(t)).length >= 2;
   // The sure check reads the spine strictly: a cut, glued or rough word is only proposed, for the user to confirm.
   const strictName = nameFit(spine, first, false) >= SURE_SCORE;
@@ -411,12 +432,12 @@ export function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMat
     if (!known || candidate.score > known.score) byIsbn.set(record.isbn, candidate);
   }
   const scored = [...byIsbn.values()];
-  const groups = genericLast(spine, groupEditions(spine, scored.filter((candidate) => candidate.score >= MIN_SCORE)));
+  const groups = namesLast(spine, genericLast(spine, groupEditions(spine, scored.filter((candidate) => candidate.score >= MIN_SCORE))), records);
   const [first, second] = groups;
   if (!first) return { confidence: "none", candidates: [] };
   const volumes = volumesToAsk(spine, first, scored);
   if (volumes) return { confidence: "unsure", askVolume: true, candidates: volumes };
-  return { confidence: confidenceOf(spine, first, second), candidates: groups.slice(0, MAX_CANDIDATES) };
+  return { confidence: confidenceOf(spine, first, second, records), candidates: groups.slice(0, MAX_CANDIDATES) };
 }
 
 /** What the pool alone can say: "sure" only when the pool holds every edition of the series. */
