@@ -99,8 +99,12 @@ export const publisherOnSpine = (spine: DetectedSpine, record: CatalogueRecord) 
   return read.some((word) => PUBLISHERS.has(word)) || (read.length > 0 && coverage(keywords(record.publisher), printed) >= 0.5);
 };
 
-/** Book clubs, large print and audio books: they come after the other editions, unless their publisher is on the spine. */
-const BOOK_CLUB = /france loisirs|grand livre du mois|a vue d oeil|audiolib|livre audio|noyelles|feryane|voir de pres|succes du livre/;
+/**
+ * Book clubs, large print and audio books: they come after the other editions, unless their publisher is on the spine.
+ * Large print publishers ("Libra diffusio" for "Labyrinthes") are named as the tokens of their name.
+ */
+const BOOK_CLUB =
+  /france loisirs|grand livre du mois|a vue d oeil|audiolib|livre audio|noyelles|feryane|voir de pres|succes du livre|libra diffusio|gabelire|corps 16|de la loupe/;
 export const isBookClub = (record: CatalogueRecord) => BOOK_CLUB.test(tokensOf(`${record.publisher ?? ""} ${record.extra ?? ""}`).join(" "));
 
 /** A book in another language: not French, or a series with English words ("The adventures of Tintin"). */
@@ -263,13 +267,16 @@ export function groupEditions(spine: DetectedSpine, records: Candidate[]): Candi
       books.push(group);
     }
   }
-  return books.map((group) => {
-    // The score of a book is that of its best record: the first one, as the list is sorted by score.
-    const [best, ...others] = [...group].sort(editionOrder(spine, group));
-    const candidate: Candidate = { ...best, score: group[0].score };
-    if (others.length > 0) candidate.editions = others;
-    return candidate;
-  });
+  return books
+    .map((group) => {
+      // The score of a book is that of its best record: the first one, as the list is sorted by score.
+      const [best, ...others] = [...group].sort(editionOrder(spine, group));
+      const candidate: Candidate = { ...best, score: group[0].score };
+      if (others.length > 0) candidate.editions = others;
+      return candidate;
+    })
+    // Among equal scores, the book with the most editions is the widespread one, then the newest.
+    .sort((a, b) => b.score - a.score || (b.editions?.length ?? 0) - (a.editions?.length ?? 0) || (b.year ?? 0) - (a.year ?? 0));
 }
 
 /** A volume number that was read matches the record. */
@@ -371,9 +378,24 @@ const namesLast = (spine: DetectedSpine, groups: Candidate[], records: Catalogue
     .map((record) => (titleIsAuthor(spine, record, records) ? { ...record, score: Math.min(record.score, MIN_SCORE) } : record))
     .sort((a, b) => b.score - a.score);
 
+/**
+ * A title of one keyword ("Le Perche") beside another long word of the spine that neither the record nor its
+ * publisher explains ("CAnt"): the spine may show another book with the same word, so it is never sure nor likely.
+ */
+const lonelyKeyword = (spine: DetectedSpine, record: CatalogueRecord, everything: string[]) => {
+  // A volume, its series or its author read beside the title confirms the book: "NERRE LES AVENTURES DE TINTIN" is
+  // still Tintin. A publisher does not ("Amis du Perche" shares the word "perche" with the title of the book).
+  // Any author's surname read strictly: spines print surnames only ("CANO" for "Jean-Luc Cano").
+  const confirmed = volumeRead(spine, record) || seriesRead(spine, record) || authorRead(spine, record, false);
+  if (ownWords(record).length !== 1 || confirmed) return false;
+  const publishers = new Set([...PUBLISHERS, ...tokensOf(spine.publisher)]);
+  return readWords(spine).some((word) => /^[a-z]{4,}$/.test(word) && !publishers.has(word) && !everything.some((other) => sameWord(word, other, true)));
+};
+
 /** Sure, likely or unsure for the first book, against the next different book. */
 function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined, records: CatalogueRecord[]): ShelfMatch["confidence"] {
   if (titleIsAuthor(spine, first, records)) return "unsure";
+  if (lonelyKeyword(spine, first, everythingIn(first))) return "unsure";
   const enoughText = tokensOf(spineLabel(spine)).filter((t) => !STOPWORDS.has(t)).length >= 2;
   // The sure check reads the spine strictly: a cut, glued or rough word is only proposed, for the user to confirm.
   const strictName = nameFit(spine, first, false) >= SURE_SCORE;
@@ -438,6 +460,24 @@ export function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMat
   const volumes = volumesToAsk(spine, first, scored);
   if (volumes) return { confidence: "unsure", askVolume: true, candidates: volumes };
   return { confidence: confidenceOf(spine, first, second, records), candidates: groups.slice(0, MAX_CANDIDATES) };
+}
+
+/** The record is by an author (the first one) whose name has every one of these words, surname and first name in any order. */
+export const writtenBy = (words: string[], record: CatalogueRecord): boolean => {
+  const names = tokensOf(record.author);
+  return words.length > 0 && words.every((word) => names.some((other) => sameWord(word, other)));
+};
+
+/**
+ * The books of the author named by `words`, newest French editions first, one candidate per book. A question, never
+ * sure: the spine only names the author. Records by another author with the same surname are left out.
+ */
+export function booksBy(spine: DetectedSpine, words: string[], records: CatalogueRecord[], limit = MAX_CANDIDATES): Candidate[] {
+  const books = records
+    .filter((record) => writtenBy(words, record))
+    .sort((a, b) => Number(Boolean(b.french)) - Number(Boolean(a.french)) || (b.year ?? 0) - (a.year ?? 0))
+    .map((record) => ({ ...record, score: AUTHORS_ONLY }));
+  return groupEditions(spine, books).slice(0, limit);
 }
 
 /** What the pool alone can say: "sure" only when the pool holds every edition of the series. */

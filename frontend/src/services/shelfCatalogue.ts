@@ -12,6 +12,12 @@ export const LONG_TIMEOUT_MS = 30000;
 
 export const abortError = () => new DOMException("The search was aborted.", "AbortError");
 
+/** The BnF SRU request of a CQL query: `limit` records from the record `start`, in UNIMARC. */
+export const bnfUrl = (cql: string, limit: number, start = 1) =>
+  `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}` +
+  `&recordSchema=unimarcxchange&maximumRecords=${limit}` +
+  (start > 1 ? `&startRecord=${start}` : "");
+
 /**
  * A catalogue request that failed. It is overloaded when the catalogue asks to slow down (429), fails (5xx), is too
  * slow (timeout) or does not answer at all (no status). Any other status is a plain failure of the request.
