@@ -1,0 +1,114 @@
+{
+ "search": {
+  "results": [
+   {
+    "id": "3f344b76d70a81aad0d4bbf48f6b3006",
+    "type": "work",
+    "uri": "inv:3f344b76d70a81aad0d4bbf48f6b3006",
+    "label": "La sage-femme d'Auschwitz",
+    "description": "",
+    "_score": 281929.34,
+    "_popularity": 14
+   },
+   {
+    "id": "Q114877094",
+    "type": "work",
+    "uri": "wd:Q114877094",
+    "label": "Hommes et femmes à Auschwitz",
+    "description": "livre de Hermann Langbein",
+    "_score": 597.6831,
+    "_popularity": 12
+   },
+   {
+    "id": "Q65173665",
+    "type": "work",
+    "uri": "wd:Q65173665",
+    "label": "Le tatoueur d'Auschwitz",
+    "description": "roman de Heather Morris publié en 2018",
+    "_score": 524.2971,
+    "_popularity": 23
+   },
+   {
+    "id": "Q147787",
+    "type": "work",
+    "uri": "wd:Q147787",
+    "label": "Anna Karénine",
+    "description": "roman de Léon Tolstoï",
+    "_score": 508.34695,
+    "_popularity": 139
+   },
+   {
+    "id": "Q131522673",
+    "type": "work",
+    "uri": "wd:Q131522673",
+    "label": "Le commandant d'Auschwitz parle",
+    "description": "livre de Rudolf Höss",
+    "_score": 506.70068,
+    "_popularity": 17
+   }
+  ],
+  "total": 10000
+ },
+ "reverse": {
+  "uris": [
+   "inv:3f344b76d70a81aad0d4bbf48f6b3413"
+  ]
+ },
+ "entities": {
+  "inv:3f344b76d70a81aad0d4bbf48f6b3006": {
+   "uri": "inv:3f344b76d70a81aad0d4bbf48f6b3006",
+   "type": "work",
+   "labels": {
+    "fr": "La sage-femme d'Auschwitz"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q47461344"
+    ],
+    "wdt:P50": [
+     "wd:Q4767516"
+    ]
+   }
+  },
+  "inv:3f344b76d70a81aad0d4bbf48f6b3413": {
+   "uri": "inv:3f344b76d70a81aad0d4bbf48f6b3413",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "La sage-femme d'Auschwitz"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P629": [
+     "inv:3f344b76d70a81aad0d4bbf48f6b3006"
+    ],
+    "wdt:P212": [
+     "978-2-290-39639-1"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "La sage-femme d'Auschwitz"
+    ],
+    "wdt:P577": [
+     "2024"
+    ]
+   }
+  },
+  "wd:Q4767516": {
+   "uri": "wd:Q4767516",
+   "type": "human",
+   "labels": {
+    "en": "Anna Stuart",
+    "fr": "Anna Stuart"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q5"
+    ]
+   }
+  }
+ }
+}
