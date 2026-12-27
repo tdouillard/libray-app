@@ -36,8 +36,6 @@ export interface ReplaceBookDialogProps {
   onPick: (isbn: string, candidate?: Candidate) => ReplaceResult;
   /** Cancel, Escape, or a book replaced. Nothing is changed unless a book was picked. */
   onClose: () => void;
-  /** Its barcode scanner is open or closed: the camera of the page stops while it is open. */
-  onCameraBusy: (busy: boolean) => void;
 }
 
 /** One book, or one of its editions (which only shows what tells them apart). */
@@ -73,7 +71,7 @@ function Choice({ candidate, kind, edition, onPick }: { candidate: Candidate; ki
  * Replaces the book of a row: a search of the catalogues (by title, author or ISBN), or the barcode of the book.
  * Full screen on a phone, a centred card on a larger screen. Results come in as the catalogues answer.
  */
-export function ReplaceBookDialog({ book, query, onPick, onClose, onCameraBusy }: ReplaceBookDialogProps) {
+export function ReplaceBookDialog({ book, query, onPick, onClose }: ReplaceBookDialogProps) {
   const { t } = useI18n();
   useScrollLock();
   const titleId = useId();
@@ -86,8 +84,6 @@ export function ReplaceBookDialog({ book, query, onPick, onClose, onCameraBusy }
   const [notice, setNotice] = useState("");
   const controllerRef = useRef<AbortController | null>(null);
   const typingTimer = useRef<number | undefined>(undefined);
-  const cameraRef = useRef(onCameraBusy);
-  cameraRef.current = onCameraBusy;
 
   /** A search in progress is aborted: a new one, or closing the dialog. Its answers are then ignored. */
   const stopSearch = useCallback(() => {
@@ -140,9 +136,6 @@ export function ReplaceBookDialog({ book, query, onPick, onClose, onCameraBusy }
     return () => opener?.focus();
   }, []);
 
-  // Whatever closes the dialog, the camera of the page is given back if the barcode scanner was open.
-  useEffect(() => () => cameraRef.current(false), []);
-
   // Escape closes the dialog only when the barcode scanner is not open: the scanner has its own Escape.
   useDialogKeys(dialogRef, { onEscape: close, enabled: !scanning });
 
@@ -173,19 +166,8 @@ export function ReplaceBookDialog({ book, query, onPick, onClose, onCameraBusy }
     setNotice(result === "duplicate" ? t("scan.shelf.alreadyInBatch") : t("scanPage.invalidIsbn"));
   };
 
-  const openScanner = () => {
-    // The page's camera stops first: two cameras must not run together.
-    cameraRef.current(true);
-    setScanning(true);
-  };
-
-  const closeScanner = () => {
-    setScanning(false);
-    cameraRef.current(false);
-  };
-
   const scanned = (isbn: string) => {
-    closeScanner();
+    setScanning(false);
     replaceWith(isbn);
   };
 
@@ -328,7 +310,7 @@ export function ReplaceBookDialog({ book, query, onPick, onClose, onCameraBusy }
           <div className="flex flex-wrap gap-2 border-t border-slate-200 p-3">
             <button
               type="button"
-              onClick={openScanner}
+              onClick={() => setScanning(true)}
               className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-indigo-200 bg-indigo-50 px-4 text-sm font-semibold text-indigo-800 transition hover:bg-indigo-100"
             >
               {t("scan.replace.barcode")}
@@ -343,7 +325,7 @@ export function ReplaceBookDialog({ book, query, onPick, onClose, onCameraBusy }
           </div>
         </div>
       </div>
-      {scanning && <BarcodeScannerModal onClose={closeScanner} onIsbn={scanned} />}
+      {scanning && <BarcodeScannerModal onClose={() => setScanning(false)} onIsbn={scanned} />}
     </>
   );
 }

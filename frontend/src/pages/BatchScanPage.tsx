@@ -73,8 +73,6 @@ export function BatchScanPage() {
   const [toast, setToast] = useState<ScanToastMessage | null>(null);
   /** The row whose book is being replaced, and the text its search starts with (from the row's search field). */
   const [replacing, setReplacing] = useState<{ id: string; query?: string } | null>(null);
-  /** The barcode scanner of the replace dialog is open: the camera of this page stays off meanwhile. */
-  const [replaceCamera, setReplaceCamera] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   /** Books already in the library are not saved again, unless the user adds them for this batch. */
@@ -156,11 +154,12 @@ export function BatchScanPage() {
     setAnnouncement(t("scanPage.announceAdded", { title: book.title || t("scanPage.unknownTitle") }));
   });
 
-  // Paused until the shelf photos are done: looking for barcodes takes the processor time the reading needs.
-  // And while the barcode scanner of a replace dialog runs: two cameras must not run together.
-  const scanner = useBarcodeScanner({ videoRef, active: !busy && !replaceCamera, continuous: true, onIsbn: handleIsbn });
-
   const replaceTarget = replacing ? [...batch.main, ...batch.rescan].find((b) => b.id === replacing.id) : undefined;
+  // Paused until the shelf photos are done: looking for barcodes takes the processor time the reading needs.
+  // And while a replace dialog is open: a barcode held up to the camera is for the book it replaces, not a new row.
+  // The dialog's own barcode scanner then has the camera to itself.
+  const scanner = useBarcodeScanner({ videoRef, active: !busy && !replaceTarget, continuous: true, onIsbn: handleIsbn });
+
   const replaceWith = (isbn: string, candidate?: Candidate): ReplaceResult => {
     if (!replacing) return "invalid";
     const result = batch.replaceBook(replacing.id, isbn, candidate);
@@ -550,7 +549,6 @@ export function BatchScanPage() {
           query={replacing.query}
           onPick={replaceWith}
           onClose={() => setReplacing(null)}
-          onCameraBusy={setReplaceCamera}
         />
       )}
 

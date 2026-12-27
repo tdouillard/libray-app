@@ -531,21 +531,49 @@ describe("BatchScanPage (replacing a book)", () => {
     expect(mocks.lookup).toHaveBeenLastCalledWith(OTHER, expect.anything());
   });
 
-  it("pauses the camera of the page while the barcode scanner of the dialog is open, and starts it again after", async () => {
+  it("pauses the camera of the page while the replace dialog is open, adds no row meanwhile, and starts it again after", async () => {
     renderPage();
     act(() => mocks.scan.onIsbn?.(ISBN));
     await screen.findByText("Goetz");
     expect(mocks.scan.active.at(-1)).toBe(true);
 
     await userEvent.click(screen.getByRole("button", { name: "Replace" }));
-    // The dialog alone does not stop the camera: only its scanner does.
-    expect(mocks.scan.active.at(-1)).toBe(true);
+    expect(screen.getByRole("dialog", { name: "Replace this book" })).toBeInTheDocument();
+    expect(mocks.scan.active.at(-1)).toBe(false);
+    expect(screen.getAllByTestId("scanned-row")).toHaveLength(1);
 
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Replace this book" })).not.toBeInTheDocument();
+    expect(mocks.scan.active.at(-1)).toBe(true);
+    expect(screen.getAllByTestId("scanned-row")).toHaveLength(1);
+  });
+
+  it("keeps the camera off during the dialog's barcode scan, which replaces the row and no other", async () => {
+    renderPage();
+    act(() => mocks.scan.onIsbn?.(ISBN));
+    await screen.findByText("Goetz");
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
     await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
     expect(mocks.scan.active.at(-1)).toBe(false);
 
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByTestId("scanner-file-input")).not.toBeInTheDocument();
+    act(() => mocks.dialogScan.onIsbn?.(OTHER));
+    expect(await screen.findByText("Other book")).toBeInTheDocument();
+    expect(screen.getAllByTestId("scanned-row")).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Replace this book" })).not.toBeInTheDocument();
+    expect(mocks.scan.active.at(-1)).toBe(true);
+  });
+
+  it("starts the camera again when the replaced row disappears while the dialog is open", async () => {
+    renderPage();
+    act(() => mocks.scan.onIsbn?.(ISBN));
+    await screen.findByText("Goetz");
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(mocks.scan.active.at(-1)).toBe(false);
+
+    // The row goes (here: removed from the list behind the dialog): there is nothing to replace any more.
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.queryByRole("dialog", { name: "Replace this book" })).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId("scanned-row")).toHaveLength(0);
     expect(mocks.scan.active.at(-1)).toBe(true);
   });
 

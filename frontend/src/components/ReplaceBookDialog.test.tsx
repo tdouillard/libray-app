@@ -60,13 +60,12 @@ function setup(book: Partial<ScannedBook> = {}, props: Partial<ReplaceBookDialog
   };
   const onPick = vi.fn((): ReplaceResult => onPickResult);
   const onClose = vi.fn();
-  const onCameraBusy = vi.fn();
   render(
     <I18nProvider>
-      <ReplaceBookDialog book={entry} onPick={onPick} onClose={onClose} onCameraBusy={onCameraBusy} {...props} />
+      <ReplaceBookDialog book={entry} onPick={onPick} onClose={onClose} {...props} />
     </I18nProvider>
   );
-  return { onPick, onClose, onCameraBusy };
+  return { onPick, onClose };
 }
 
 /** Lets the test answer the search it started, as the catalogues would. */
@@ -232,42 +231,32 @@ describe("ReplaceBookDialog", () => {
   });
 
   it("opens the barcode scanner for this book: the barcode read replaces the book and closes both windows", async () => {
-    const { onPick, onClose, onCameraBusy } = setup();
+    const { onPick, onClose } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
-    expect(onCameraBusy).toHaveBeenLastCalledWith(true);
     expect(screen.getByTestId("scanner-file-input")).toBeInTheDocument();
 
     act(() => mocks.scan.onIsbn?.(OTHER));
     expect(onPick).toHaveBeenCalledWith(OTHER, undefined);
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onCameraBusy).toHaveBeenLastCalledWith(false);
   });
 
   it("says a barcode of a book already in the batch, and keeps the dialog open", async () => {
-    const { onClose, onCameraBusy } = setup({}, {}, "duplicate");
+    const { onClose } = setup({}, {}, "duplicate");
     await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
     act(() => mocks.scan.onIsbn?.(OTHER));
     expect(screen.getByRole("alert")).toHaveTextContent("This book is already in the batch.");
     expect(screen.queryByTestId("scanner-file-input")).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
-    expect(onCameraBusy).toHaveBeenLastCalledWith(false);
   });
 
   it("closes the barcode scanner on Escape, and keeps the dialog and its book", async () => {
-    const { onPick, onClose, onCameraBusy } = setup();
+    const { onPick, onClose } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByTestId("scanner-file-input")).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(onPick).not.toHaveBeenCalled();
-    expect(onCameraBusy).toHaveBeenLastCalledWith(false);
     expect(screen.getByRole("dialog", { name: "Replace this book" })).toBeInTheDocument();
-  });
-
-  it("keeps the camera of the page off while its barcode scanner is open", async () => {
-    const { onCameraBusy } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Scan the barcode" }));
-    expect(onCameraBusy.mock.calls.map((c) => c[0])).toEqual([true]);
   });
 
   it("clears the search with its own button", async () => {
@@ -285,7 +274,6 @@ describe("ReplaceBookDialog", () => {
           book={{ id: "1", isbn: ISBN, kind: "BD", status: "found", owned: false, confirmed: false, title: "Strike" }}
           onPick={() => "replaced"}
           onClose={() => {}}
-          onCameraBusy={() => {}}
         />
       </I18nProvider>
     );
