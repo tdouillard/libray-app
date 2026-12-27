@@ -1,0 +1,312 @@
+{
+ "search": {
+  "results": [
+   {
+    "id": "Q2869586",
+    "type": "work",
+    "uri": "wd:Q2869586",
+    "label": "Atomka",
+    "description": "livre de Franck Thilliez",
+    "_score": 299435.53,
+    "_popularity": 25
+   },
+   {
+    "id": "Q26195918",
+    "type": "work",
+    "uri": "wd:Q26195918",
+    "label": "Pandemia",
+    "description": "roman de Franck Thilliez",
+    "_score": 117.42576,
+    "_popularity": 25
+   },
+   {
+    "id": "8b227da8c9e414b000fe8140806f8173",
+    "type": "work",
+    "uri": "inv:8b227da8c9e414b000fe8140806f8173",
+    "label": "Atomka",
+    "description": "",
+    "_score": 116.176865,
+    "_popularity": 0
+   },
+   {
+    "id": "Q25396160",
+    "type": "work",
+    "uri": "wd:Q25396160",
+    "label": "Angor",
+    "description": "livre de Franck Thilliez",
+    "_score": 116.08112,
+    "_popularity": 24
+   },
+   {
+    "id": "Q16638710",
+    "type": "work",
+    "uri": "wd:Q16638710",
+    "label": "Gataca",
+    "description": "roman de Franck Thilliez",
+    "_score": 111.28947,
+    "_popularity": 22
+   }
+  ],
+  "total": 57
+ },
+ "reverse": {
+  "uris": [
+   "inv:60ebfd36f1ce2ca6f60c5a04e16b5e53",
+   "inv:60ebfd36f1ce2ca6f60c5a04e16b6018",
+   "inv:60ebfd36f1ce2ca6f60c5a04e16b77bc",
+   "inv:9cf5fbb9affab552cd4fb77712292732",
+   "inv:9cf5fbb9affab552cd4fb777123ef99f",
+   "inv:b2e6144490277c553f6a19db009eeae8",
+   "inv:f9a53b24764e1e36129a0ea262c80f06"
+  ]
+ },
+ "entities": {
+  "wd:Q2869586": {
+   "uri": "wd:Q2869586",
+   "type": "work",
+   "labels": {
+    "fr": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q47461344"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P577": [
+     "2012"
+    ],
+    "wdt:P50": [
+     "wd:Q779144"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ]
+   }
+  },
+  "inv:60ebfd36f1ce2ca6f60c5a04e16b5e53": {
+   "uri": "inv:60ebfd36f1ce2ca6f60c5a04e16b5e53",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-265-09356-0"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ],
+    "wdt:P629": [
+     "wd:Q2869586"
+    ],
+    "wdt:P577": [
+     "2012-10-11"
+    ]
+   }
+  },
+  "inv:60ebfd36f1ce2ca6f60c5a04e16b6018": {
+   "uri": "inv:60ebfd36f1ce2ca6f60c5a04e16b6018",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-84-233-4770-4"
+    ],
+    "wdt:P407": [
+     "wd:Q1321"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ],
+    "wdt:P629": [
+     "wd:Q2869586"
+    ],
+    "wdt:P577": [
+     "2014-02-06"
+    ]
+   }
+  },
+  "inv:60ebfd36f1ce2ca6f60c5a04e16b77bc": {
+   "uri": "inv:60ebfd36f1ce2ca6f60c5a04e16b77bc",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Le Syndrome E - [Gataca] - Atom[ka]"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-266-26232-3"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Le Syndrome E - [Gataca] - Atom[ka]"
+    ],
+    "wdt:P629": [
+     "wd:Q3227481",
+     "wd:Q16638710",
+     "wd:Q2869586"
+    ],
+    "wdt:P577": [
+     "2015"
+    ],
+    "wdt:P123": [
+     "wd:Q2421005"
+    ]
+   }
+  },
+  "inv:9cf5fbb9affab552cd4fb77712292732": {
+   "uri": "inv:9cf5fbb9affab552cd4fb77712292732",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-8238-0432-4"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ],
+    "wdt:P629": [
+     "wd:Q2869586"
+    ],
+    "wdt:P577": [
+     "2012"
+    ]
+   }
+  },
+  "inv:9cf5fbb9affab552cd4fb777123ef99f": {
+   "uri": "inv:9cf5fbb9affab552cd4fb777123ef99f",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-266-23945-5"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ],
+    "wdt:P577": [
+     "2013-10-03"
+    ],
+    "wdt:P629": [
+     "wd:Q2869586"
+    ],
+    "wdt:P123": [
+     "wd:Q2421005"
+    ]
+   }
+  },
+  "inv:b2e6144490277c553f6a19db009eeae8": {
+   "uri": "inv:b2e6144490277c553f6a19db009eeae8",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P629": [
+     "wd:Q2869586"
+    ],
+    "wdt:P212": [
+     "978-2-491467-02-9"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ],
+    "wdt:P577": [
+     "2022"
+    ]
+   }
+  },
+  "inv:f9a53b24764e1e36129a0ea262c80f06": {
+   "uri": "inv:f9a53b24764e1e36129a0ea262c80f06",
+   "type": "edition",
+   "labels": {
+    "fromclaims": "Atomka"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q3331189"
+    ],
+    "wdt:P212": [
+     "978-2-265-09640-0"
+    ],
+    "wdt:P407": [
+     "wd:Q150"
+    ],
+    "wdt:P1476": [
+     "Atomka"
+    ],
+    "wdt:P629": [
+     "wd:Q2869586"
+    ],
+    "wdt:P577": [
+     "2012"
+    ]
+   }
+  },
+  "wd:Q2421005": {
+   "uri": "wd:Q2421005",
+   "type": null,
+   "labels": {
+    "fr": "Pocket",
+    "en": "Presses Pocket"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q334453"
+    ]
+   }
+  },
+  "wd:Q779144": {
+   "uri": "wd:Q779144",
+   "type": "human",
+   "labels": {
+    "en": "Franck Thilliez",
+    "fr": "Franck Thilliez"
+   },
+   "claims": {
+    "wdt:P31": [
+     "wd:Q5"
+    ]
+   }
+  }
+ }
+}

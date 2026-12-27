@@ -1,0 +1,50 @@
+{
+ "results": [
+  {
+   "id": "3f344b76d70a81aad0d4bbf48f6b3006",
+   "type": "work",
+   "uri": "inv:3f344b76d70a81aad0d4bbf48f6b3006",
+   "label": "La sage-femme d'Auschwitz",
+   "description": "",
+   "_score": 68712.89,
+   "_popularity": 14
+  },
+  {
+   "id": "3f344b76d70a81aad0d4bbf48f6b4f4f",
+   "type": "work",
+   "uri": "inv:3f344b76d70a81aad0d4bbf48f6b4f4f",
+   "label": "La sage-femme de Berlin",
+   "description": "",
+   "_score": 57064.824,
+   "_popularity": 8
+  },
+  {
+   "id": "9ff8c19ea34008c312853c8a08761d60",
+   "type": "work",
+   "uri": "inv:9ff8c19ea34008c312853c8a08761d60",
+   "label": "The History Wars",
+   "description": "",
+   "_score": 35412.773,
+   "_popularity": 2
+  },
+  {
+   "id": "Q140065867",
+   "type": "work",
+   "uri": "wd:Q140065867",
+   "label": "Daylight in the Harem",
+   "description": "1911 book",
+   "_score": 26140.404,
+   "_popularity": 2
+  },
+  {
+   "id": "f99aa83ae1529da7830c54e8305119f3",
+   "type": "work",
+   "uri": "inv:f99aa83ae1529da7830c54e8305119f3",
+   "label": "Indonesia",
+   "description": "",
+   "_score": 24235.568,
+   "_popularity": 2
+  }
+ ],
+ "total": 10000
+}
