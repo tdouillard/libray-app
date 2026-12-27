@@ -7,7 +7,9 @@ import type { MessageKey } from "./i18n";
    to, so the two stay the same. */
 
 export type ViewMode = "grid" | "list" | "shelf";
-export type SortKey = "recent" | "title" | "author" | "rating";
+export type SortKey = "recent" | "title" | "author" | "rating" | "year" | "series";
+/* Every sort the books page knows: the URL's `sort` value is checked against it. */
+export const SORT_KEYS: readonly SortKey[] = ["recent", "title", "author", "rating", "year", "series"];
 
 export interface AppSettings {
   /* The view the books page opens in. */
@@ -57,6 +59,8 @@ export function settingsConfig(t: (key: MessageKey) => string): SettingsConfig {
               { value: "title", label: t("settings.sortTitle") },
               { value: "author", label: t("settings.sortAuthor") },
               { value: "rating", label: t("settings.sortRating") },
+              { value: "year", label: t("books.sortYear") },
+              { value: "series", label: t("books.sortSeries") },
             ],
           },
         ],

@@ -12,7 +12,8 @@ export interface ToastOptions {
   duration?: number;
 }
 
-type ShowToast = (toast: ToastOptions) => void;
+/** Null takes the message away. */
+type ShowToast = (toast: ToastOptions | null) => void;
 
 const ToastContext = createContext<ShowToast>(() => undefined);
 
@@ -29,7 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback<ShowToast>((next) => {
     nextId.current += 1;
     setHeld(false);
-    setToast({ ...next, id: nextId.current });
+    setToast(next && { ...next, id: nextId.current });
   }, []);
 
   useEffect(() => {

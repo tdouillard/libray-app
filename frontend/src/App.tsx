@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BooksPage } from "./pages/BooksPage";
-import { ToastProvider } from "./components/Toast";
+import { ToastProvider, useToast } from "./components/Toast";
 import { ProfileMenu } from "./components/ProfileMenu";
 import { I18nProvider, useI18n } from "./i18n/I18nContext";
 import { useLanguageSync } from "./auth/useLanguage";
@@ -88,6 +88,9 @@ export function NotFoundPage() {
 function RouteEffects() {
   const { pathname } = useLocation();
   const { t } = useI18n();
+  const toast = useToast();
+  // Undo belongs to the page that offered it: that page's list is gone once another page is open.
+  useEffect(() => toast(null), [pathname, toast]);
   useEffect(() => {
     window.scrollTo?.({ top: 0, behavior: "auto" });
   }, [pathname]);

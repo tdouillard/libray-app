@@ -1,7 +1,13 @@
-import { STATUS_META } from "../bookStatus";
+import { memo, useId } from "react";
+import { STATUS_META, statusKey } from "../bookStatus";
 import { displayTitle } from "../bookTitle";
+import { getLocale } from "../i18n";
+import { useI18n } from "../i18n/I18nContext";
 import type { Book } from "../types";
-import { BookCover } from "./BookCover";
+import { DesignedCover } from "./collections/DesignedCover";
+
+/* One decimal, with the separator of the current language: 4.0 or 4,0. */
+const RATING_FORMAT = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 
 interface BookCardProps {
   book: Book;
@@ -11,14 +17,26 @@ interface BookCardProps {
   selected?: boolean;
 }
 
-export function BookCard({ book, onSelectBook, selectionMode = false, selected = false }: BookCardProps) {
+/* Memoised: a big library re-renders only the cards whose book or selection changed. */
+export const BookCard = memo(function BookCard({
+  book,
+  onSelectBook,
+  selectionMode = false,
+  selected = false,
+}: BookCardProps) {
+  const { t } = useI18n();
+  const statusId = useId();
   const status = STATUS_META[book.status];
+  const statusLabel = t(statusKey(book.status));
+  const title = displayTitle(book);
+  const rated = book.rating > 0;
 
   return (
     <button
       type="button"
       onClick={() => onSelectBook?.(book)}
-      aria-label={`${displayTitle(book)} by ${book.author}`}
+      aria-label={t("bookList.byline", { title, author: book.author })}
+      aria-describedby={statusId}
       aria-pressed={selectionMode ? selected : undefined}
       className="group flex h-full w-full flex-col items-stretch justify-start text-left focus:outline-none"
     >
@@ -27,13 +45,26 @@ export function BookCard({ book, onSelectBook, selectionMode = false, selected =
           selected ? "ring-4 ring-indigo-500" : "ring-1 ring-black/5"
         }`}
       >
-        <BookCover book={book} />
+        {/* A generated cover stands in when the book has no picture: the card never looks empty.
+            A chip sits at the bottom left, so a non-owned volume's number is lifted above it (the text layer is the cover's
+            second child: the highlight comes first). */}
+        <DesignedCover book={book} size="lg" className={book.status !== "owned" ? "[&>div:nth-child(2)]:pb-12" : ""} />
         {/* Hardcover spine: a bright hinge line, then a soft shadow falling onto the cover. */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/30 via-black/5 to-transparent"
         />
         <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-[3px] w-px bg-white/30" />
+        {/* Owned is the default, so only the other statuses get a chip: colour alone must not carry them.
+            Bottom left: the generated cover puts its kind and title at the top. The white base keeps the
+            tint readable on any cover (dark mode remaps it to a solid surface). */}
+        {book.status !== "owned" && (
+          <span className="absolute bottom-2 left-4 max-w-[calc(100%-1.5rem)] rounded-full bg-white p-0.5 shadow-md ring-1 ring-black/5">
+            <span className={`block truncate rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.chip}`}>
+              {statusLabel}
+            </span>
+          </span>
+        )}
         {selectionMode && (
           <span
             aria-hidden="true"
@@ -44,21 +75,28 @@ export function BookCard({ book, onSelectBook, selectionMode = false, selected =
             ✓
           </span>
         )}
-        <span className={`absolute bottom-2 right-2 rounded-full bg-slate-950/70 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition ${
-            book.rating > 0 ? "[@media(hover:none)]:opacity-100" : ""
-          } group-hover:opacity-100 group-focus-visible:opacity-100`}>
-          ★ {book.rating.toFixed(1)}
-        </span>
+        {/* Top right, where the generated cover is empty: its volume number sits at the bottom. Selection mode uses this corner for the check. */}
+        {rated && !selectionMode && (
+          <span
+            aria-hidden="true"
+            className="absolute right-2 top-2 rounded-full bg-slate-950/70 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition [@media(hover:none)]:opacity-100 group-hover:opacity-100 group-focus-visible:opacity-100"
+          >
+            {t("bookList.rating", { value: book.rating.toLocaleString(getLocale(), RATING_FORMAT) })}
+          </span>
+        )}
       </div>
       {/* Fixed two-line title block so every author line starts at the same height. */}
-      <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-slate-900">{displayTitle(book)}</p>
+      <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-slate-900">{title}</p>
       <p className="truncate text-xs text-slate-500">{book.author}</p>
       {/* Status bar: a short tick that grows to full width on hover. */}
       <span
-        title={status.label}
-        className={`mt-2 block h-[3px]  w-7 rounded-full transition-all duration-200 group-hover:w-full group-focus-visible:w-full ${status.dot}`}
+        aria-hidden="true"
+        title={statusLabel}
+        className={`mt-2 block h-[3px] w-7 rounded-full transition-all duration-200 group-hover:w-full group-focus-visible:w-full ${status.dot}`}
       />
-      <span className="sr-only">{status.label}</span>
+      <span id={statusId} className="sr-only">
+        {statusLabel}
+      </span>
     </button>
   );
-}
+});
