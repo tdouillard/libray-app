@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
+<version>1.2</version>
+<numberOfRecords>1</numberOfRecords>
+<records>
+<record><recordSchema>marcxml</recordSchema><recordPacking>xml</recordPacking><recordData><record xmlns="http://www.loc.gov/MARC21/slim"><leader>00826nam a2200253 c 4500</leader><controlfield tag="008">210715t20212021fr |||||      000 f fre d</controlfield><datafield ind1=" " ind2=" " tag="020"><subfield code="a">9782709668644</subfield></datafield><datafield ind1="1" ind2=" " tag="100"><subfield code="a">Tong Cuong, Valérie</subfield><subfield code="c">romancière</subfield></datafield><datafield ind1="1" ind2="0" tag="245"><subfield code="a">&lt;&lt;Un&gt;&gt; tesson d'éternité</subfield><subfield code="b">roman</subfield><subfield code="c">Valérie Tong Cuong</subfield></datafield><datafield ind1=" " ind2="1" tag="264"><subfield code="a">Paris</subfield><subfield code="b">JC Lattès</subfield><subfield code="c">août 2021</subfield></datafield><datafield ind1=" " ind2="4" tag="264"><subfield code="c">© 2021</subfield></datafield></record></recordData></record>
+</records>
+</searchRetrieveResponse>

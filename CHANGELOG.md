@@ -6,6 +6,21 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.46.0 - 2026-12-28
+
+### Minor Changes
+
+- Batch scan: "Replace" on every book of the list: search by title, author or ISBN, or scan the barcode of that book. The current book stays until another one is picked.
+- Batch scan: the search asks every catalogue at once and shows the books as they come. New free catalogues: swisscovery and Inventaire; IdRef finds the right spelling of an author's name.
+- Batch scan: a series typed alone lists its volumes in order, and an author's name lists their books.
+
+### Patch Changes
+
+- Shelf photos: the pictures of the spines are sharp on a phone.
+- Shelf photos: when only the author could be read, the books of that author are proposed. A title that shares one word with the spine is no longer selected as sure.
+- Shelf photos: pocket and ordinary editions come before large print and audio books.
+- The camera no longer adds a book behind an open window.
+
 ## 0.45.0 - 2026-12-27
 
 ### Minor Changes

@@ -14,6 +14,7 @@ import { getAiSettings } from "../aiSettings";
 import { canvasToJpeg, photoToCanvas, type Rotation } from "./image";
 import { hub } from "./hub";
 import { findRotation } from "./shelfReader";
+import { PICTURE_MAX_LONG, PICTURE_QUALITY, pictureHeight } from "./spinePicture";
 import type { DetectedSpine } from "./shelfSearch";
 import type { ShelfReader, SpinePreview } from "./shelfScanTypes";
 
@@ -47,12 +48,9 @@ export class AiError extends Error {
 
 const TIMEOUT_MS = 120_000;
 const JPEG_QUALITY = 0.85;
-/* Spine previews: about 72 px high, never wider than 900 px, cut with a 2 % margin. */
-const SPINE_HEIGHT = 72;
-const SPINE_MAX_WIDTH = 900;
+/* Spine pictures, cut with a 2 % margin: as big as the spine is on the photo (see spinePicture.ts). */
 const SPINE_MARGIN = 0.02;
 const SPINE_MIN = 12;
-const SPINE_QUALITY = 0.7;
 
 const abortError = () => new DOMException("The shelf reading was stopped.", "AbortError");
 const isAbort = (error: unknown) => (error as { name?: string } | null)?.name === "AbortError";
@@ -260,7 +258,7 @@ async function cutSpine(source: HTMLCanvasElement, box: AiBook["box"]): Promise<
   const vertical = sh > sw;
   const short = Math.min(sw, sh);
   const long = Math.max(sw, sh);
-  const scale = Math.min(SPINE_HEIGHT / short, SPINE_MAX_WIDTH / long);
+  const scale = Math.min(pictureHeight(short) / short, PICTURE_MAX_LONG / long);
   const outLong = Math.round(long * scale);
   const outShort = Math.round(short * scale);
 
@@ -278,7 +276,7 @@ async function cutSpine(source: HTMLCanvasElement, box: AiBook["box"]): Promise<
     } else {
       ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outLong, outShort);
     }
-    return await readAsDataUrl(await canvasToJpeg(canvas, SPINE_QUALITY));
+    return await readAsDataUrl(await canvasToJpeg(canvas, PICTURE_QUALITY));
   } catch {
     // A preview is a help, not a result: the spine is still listed without it.
     return undefined;

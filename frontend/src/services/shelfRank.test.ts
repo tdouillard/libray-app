@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
-import { MIN_SCORE, fromPool, isGoodChoice, isSameBook, rank, scoreRecord } from "./shelfRank";
+import { MIN_SCORE, fromPool, groupEditions, isGoodChoice, isSameBook, rank, scoreRecord } from "./shelfRank";
 
 let count = 0;
 /** A catalogue record with its own ISBN: rank keeps one record per ISBN. */
@@ -355,5 +355,73 @@ describe("7. a spine where only the author is read", () => {
     const match = rank({ title: "Frida Kahlo Rauda Jamis" }, books);
     expect(match.candidates[0].title).toBe("Frida Kahlo");
     expect(match.confidence).not.toBe("unsure");
+  });
+});
+
+describe("5. a one-word title beside a word nothing explains", () => {
+  const perche = () => record({ title: "Le Perche", author: "Jean-Léo Dugast", publisher: "Amis du Perche", year: 2004 });
+
+  it("is not sure of 'Le Perche' when the spine reads 'CAnt de perche': 'cant' is another word", () => {
+    const match = rank({ title: "CAnt de perche" }, [perche()]);
+    expect(match.candidates[0].title).toBe("Le Perche");
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("keeps a confirmed match good: the author read beside the title, or the series of a volume", () => {
+    expect(rank({ title: "PEREC LE PERCHE CANT" }, [perche()]).confidence).not.toBe("sure");
+    expect(rank({ title: "DUGAST LE PERCHE" }, [perche()]).confidence).toBe("sure");
+    const tintin = record({ isbn: "9782800118543", title: "Les aventures de Tintin" });
+    const album = record({ title: "Tintin et les Picaros", series: "Les aventures de Tintin", volume: 23, author: "Hergé" });
+    expect(rank({ title: "NERRE LES AVENTURES DE TINTIN TINTIN ET LES PICAROS" }, [tintin, album]).confidence).toBe("likely");
+  });
+});
+
+describe("6. large print editions come last, like the book clubs", () => {
+  const LABYRINTHES = { title: "Labyrinthes", author: "Franck Thilliez", french: true, year: 2023 };
+  const LIBRA = record({ ...LABYRINTHES, publisher: "Éditions Libra diffusio" });
+  const POCKET = record({ ...LABYRINTHES, publisher: "Pocket" });
+  const FLEUVE = record({ ...LABYRINTHES, publisher: "Fleuve éditions", year: 2022 });
+
+  it("puts Pocket before a large print publisher of the same year, whatever the order of the answers", () => {
+    expect(rank({ title: "LABYRINTHES FRANK THILLIEZ" }, [LIBRA, POCKET]).candidates[0].publisher).toBe("Pocket");
+    expect(rank({ title: "LABYRINTHES FRANK THILLIEZ" }, [POCKET, LIBRA]).candidates[0].publisher).toBe("Pocket");
+  });
+
+  it("lists the large print edition last, after a newer and an older edition", () => {
+    const match = rank({ title: "LABYRINTHES FRANK THILLIEZ" }, [LIBRA, FLEUVE, POCKET]);
+    expect(match.candidates[0].publisher).toBe("Pocket");
+    expect(match.candidates[0].editions?.map((edition) => edition.publisher)).toEqual(["Fleuve éditions", "Éditions Libra diffusio"]);
+  });
+
+  it("still takes the large print edition when the spine names its publisher", () => {
+    expect(rank({ title: "LABYRINTHES FRANK THILLIEZ LIBRA DIFFUSIO" }, [LIBRA, POCKET]).candidates[0].publisher).toBe("Éditions Libra diffusio");
+  });
+});
+
+describe("7. the surnames printed on the spine confirm the book, and ties go to the widespread book", () => {
+  it("keeps 'FIDJI CANO GOUX PINCHUK' selected: 'Cano' is the surname of the author, the spine prints surnames only", () => {
+    const fidji = record({ title: "Fidji", author: "Jean-Luc Cano", publisher: "Delcourt", year: 2024 });
+    const match = rank({ title: "FIDJI CANO GOUX PINCHUK" }, [fidji]);
+    expect(match.candidates[0].title).toBe("Fidji");
+    expect(isGoodChoice(match)).toBe(true);
+  });
+
+  it("still lists 'CAnt de perche' unselected: no author of 'Le Perche' is read", () => {
+    const perche = record({ title: "Le Perche", author: "Jean-Léo Dugast", publisher: "Amis du Perche", year: 2004 });
+    expect(rank({ title: "CAnt de perche" }, [perche]).confidence).toBe("unsure");
+  });
+
+  it("puts first, among books that score the same, the one with the most editions, then the newest", () => {
+    const spine: DetectedSpine = { title: "LABYRINTHES" };
+    const alone = record({ title: "Labyrinthes", author: "Jeff Saward", year: 2010, french: true });
+    const newest = record({ title: "Labyrinthes", author: "Claude Lefèvre", year: 2015, french: true });
+    const widespread = [
+      record({ title: "Labyrinthes", author: "Franck Thilliez", year: 2022, french: true, publisher: "Pocket" }),
+      record({ title: "Labyrinthes", author: "Franck Thilliez", year: 2023, french: true, publisher: "Fleuve" }),
+      record({ title: "Labyrinthes", author: "Franck Thilliez", year: 2023, french: true, publisher: "Libra" }),
+    ];
+    const books = groupEditions(spine, [alone, newest, ...widespread].map((candidate) => ({ ...candidate, score: 1 })));
+    expect(books.map((book) => book.author)).toEqual(["Franck Thilliez", "Claude Lefèvre", "Jeff Saward"]);
+    expect(books[0].editions).toHaveLength(2);
   });
 });

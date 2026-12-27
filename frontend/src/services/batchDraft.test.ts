@@ -90,6 +90,75 @@ describe("batchDraft", () => {
     }
   });
 
+  describe("the storage is too small for all the spine pictures", () => {
+    const picture = (chars: number) => `data:image/jpeg;base64,${"A".repeat(chars)}`;
+    const pictured = (list: ScannedBook[], chars: number) => list.map((b) => ({ ...b, spineImage: picture(chars) }));
+    /** The storage takes at most this many characters: a write above it fails, as a full storage does. */
+    const storageOf = (chars: number) => {
+      const real = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+        if (value.length > chars) throw new DOMException("quota", "QuotaExceededError");
+        real.call(this, key, value);
+      });
+    };
+    const stored = (batch: { main: ScannedBook[]; rescan: ScannedBook[] }, pictures: number) =>
+      JSON.stringify({ version: 1, userId: null, savedAt: NOW, ...toDraft(batch, pictures) }).length;
+
+    it("keeps as many spine pictures as fit, the main list first, and every book", () => {
+      const batch = { main: pictured(many(6, "m"), 2000), rescan: pictured(many(4, "r"), 2000) };
+      const limit = 7000;
+      storageOf(limit);
+      writeDraft(batch, null, NOW);
+
+      const kept = readDraft(null, NOW);
+      const books = [...(kept?.main ?? []), ...(kept?.rescan ?? [])];
+      expect(books.map((b) => b.id)).toEqual([...batch.main, ...batch.rescan].map((b) => b.id));
+      const count = books.filter((b) => b.spineImage).length;
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThan(books.length);
+      // The pictures are those of the first books: the main list before the rescan list.
+      expect(books.slice(0, count).every((b) => b.spineImage)).toBe(true);
+      expect(books.slice(count).some((b) => b.spineImage)).toBe(false);
+      // One picture more would not fit.
+      expect(stored(batch, count + 1)).toBeGreaterThan(limit);
+      expect(localStorage.getItem(DRAFT_KEY)?.length).toBeLessThanOrEqual(limit);
+    });
+
+    it("drops the pictures only when not even one of them fits, and keeps the books", () => {
+      const batch = { main: pictured(many(3, "m"), 20000), rescan: [] };
+      storageOf(5000);
+      writeDraft(batch, null, NOW);
+      const kept = readDraft(null, NOW);
+      expect(kept?.main.map((b) => b.id)).toEqual(["m0", "m1", "m2"]);
+      expect(kept?.main.some((b) => b.spineImage)).toBe(false);
+    });
+
+    it("keeps the pictures of a big batch, when the storage takes most of them", () => {
+      const batch = { main: pictured(many(1200, "m"), 5000), rescan: [] };
+      storageOf(5 * 1024 * 1024);
+      writeDraft(batch, null, NOW);
+      const kept = readDraft(null, NOW);
+      expect(kept?.main).toHaveLength(1200);
+      const count = kept?.main.filter((b) => b.spineImage).length ?? 0;
+      expect(count).toBeGreaterThan(900);
+      expect(count).toBeLessThan(1200);
+    });
+
+    it("keeps all the pictures of a batch that fits", () => {
+      const batch = { main: pictured(many(20, "m"), 3000), rescan: [] };
+      writeDraft(batch, null, NOW);
+      expect(readDraft(null, NOW)?.main.every((b) => b.spineImage)).toBe(true);
+    });
+  });
+
+  it("keeps the first pictures of the batch when asked for a number of them, the books all", () => {
+    const batch = { main: [book("a"), book("b")], rescan: [book("c")] };
+    const kept = toDraft(batch, 2);
+    expect(kept.main.map((b) => b.spineImage !== undefined)).toEqual([true, true]);
+    expect(kept.rescan[0].spineImage).toBeUndefined();
+    expect(kept.rescan).toHaveLength(1);
+  });
+
   it("takes over the batch an earlier version left on the device, once", () => {
     localStorage.setItem("libray.scanBatch", JSON.stringify({ main: [book("old")], rescan: [] }));
     expect(readDraft("u1", NOW)?.main[0].id).toBe("old");

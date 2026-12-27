@@ -57,6 +57,9 @@ This document outlines the major technology choices for the libray-app project a
 - Text across a spine is looked for at full resolution: smaller sizes (128, 96, 80 instead of 160) were faster but got more volumes wrong or lost titles on the test shelves
 - The BnF answers are kept in the shared database and fetched there with `pg_net` (asynchronous, so no connection is held), not with the synchronous `http` extension; members can ask for an answer but never write one (`docs/platform.md`, "Catalogue cache")
 - The text is matched on the BnF first, then Open Library
+- A text typed by the user (`catalogueSearch.ts`) asks the BnF, Open Library and swisscovery at once; IdRef corrects the author's name
+- Inventaire is asked last, only when the others have nothing good: it blocks a client for 30 minutes after about 20 searches, and the app then leaves it alone
+- Not used: the search of leslibraires.fr (forbidden by its robots.txt), Bedetheque and epagine (closed to programs), Google Books (shared quota used up)
 - The best book is selected by the app when it clearly beats the next different book, and marked "Auto-selected"; it can be saved without a tap. Otherwise the user picks (`shelfRank.ts`)
 - The editions of a book are one suggestion. The edition is chosen by the publisher on the spine, then by the one the shelf uses for the series: the ISBN can be another edition when the spine shows no publisher
 - A missing volume number is only guessed between two known neighbours (2, ?, 4), never at the end of a run (`shelfContext.ts`)

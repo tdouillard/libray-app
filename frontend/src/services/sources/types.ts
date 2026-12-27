@@ -8,5 +8,7 @@ import type { CatalogueRecord } from "../shelfMatchTypes";
 export interface TextSource {
   /** Shown to the user while the source is searched: a proper name, not translated. */
   name: string;
+  /** Asked only when the other catalogues have nothing good: it allows few searches. */
+  lastResort?: boolean;
   search: (text: string, signal?: AbortSignal) => Promise<CatalogueRecord[]>;
 }

@@ -25,7 +25,7 @@ export function SpineImage({ src }: SpineImageProps) {
           aria-label={t("scan.progress.enlarge")}
           className="block w-full overflow-hidden rounded-lg bg-slate-100 active:scale-[0.99]"
         >
-          <img src={src} alt="" className="mx-auto h-auto max-h-14 min-h-6 max-w-full rounded object-contain" />
+          <img src={src} alt="" className="mx-auto h-auto max-h-20 min-h-6 max-w-full rounded object-contain" />
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

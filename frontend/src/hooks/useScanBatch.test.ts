@@ -364,9 +364,11 @@ describe("useScanBatch", () => {
       expect(result.current.rescan[0]).toMatchObject({ reason: "not-found" });
 
       findMock.mockResolvedValue({ confidence: "sure", candidates: [candidate(ISBN_A)] });
-      await act(() => result.current.searchText(result.current.rescan[0].id, "Goetz Fane"));
-      expect(findMock).toHaveBeenLastCalledWith({ title: "Goetz Fane" });
-      expect(result.current.rescan[0]).toMatchObject({ status: "choose", title: "Goetz Fane" });
+      // A row without ISBN is searched again by the text read on its spine.
+      const text = result.current.rescan[0].title;
+      await act(() => result.current.relookup(result.current.rescan[0].id));
+      expect(findMock).toHaveBeenLastCalledWith({ title: text });
+      expect(result.current.rescan[0]).toMatchObject({ status: "choose", title: text });
     });
 
     it("tells a failed search from an unknown book", () => {
@@ -503,7 +505,7 @@ describe("useScanBatch", () => {
           result.current.addDetected(spine, "BD", none);
         });
         findMock.mockResolvedValue(likely(candidate(ISBN_A), candidate(ISBN_B)));
-        await act(() => result.current.searchText(result.current.rescan[0].id, "Goetz Fane"));
+        await act(() => result.current.relookup(result.current.rescan[0].id));
         expect(result.current.rescan[0]).toMatchObject({ status: "choose" });
         expect(result.current.rescan[0].autoSelected).toBeUndefined();
       });
@@ -567,5 +569,152 @@ describe("useScanBatch", () => {
         });
       });
     });
+  });
+});
+
+describe("useScanBatch: replacing the book of an entry", () => {
+  const ISBN_C = "9782413091851";
+  const pick = (isbn: string, title: string, author = "Ann") => ({ isbn, title, author, french: true, score: 1 });
+  const spine = { title: "GOETZ FANE GLENAT", image: "data:image/jpeg;base64,SPINE" };
+  const sure = (isbn: string) => ({ confidence: "sure" as const, candidates: [pick(isbn, "Goetz")] });
+
+  beforeEach(() => {
+    localStorage.clear();
+    lookupMock.mockReset();
+    lookupMock.mockImplementation(async (isbn: string) => ({ result: { title: `Book ${isbn}`, cover: `${isbn}.jpg` }, trace: [] }));
+    findMock.mockReset();
+  });
+
+  it("gives the entry another book, keeping its place, its kind and what was read on its spine", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.addDetected(spine, "Manga", sure(ISBN_A));
+    });
+    await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", isbn: ISBN_A }));
+    const id = result.current.main[0].id;
+    act(() => result.current.toggleConfirmed(id));
+    expect(result.current.main[0].confirmed).toBe(true);
+
+    let outcome = "";
+    act(() => {
+      outcome = result.current.replaceBook(id, ISBN_B);
+    });
+    expect(outcome).toBe("replaced");
+    expect(result.current.main).toHaveLength(1);
+    expect(result.current.main[0]).toMatchObject({
+      id,
+      kind: "Manga",
+      source: "shelf",
+      detected: "GOETZ FANE GLENAT",
+      spineImage: "data:image/jpeg;base64,SPINE",
+      isbn: ISBN_B,
+      confirmed: false,
+    });
+    // Nothing of the old book is left while the new one is looked up.
+    expect(result.current.main[0]).toMatchObject({ status: "loading", title: undefined, author: undefined, cover: undefined, fromCatalogue: undefined });
+    await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", title: `Book ${ISBN_B}`, cover: `${ISBN_B}.jpg` }));
+    expect(lookupMock).toHaveBeenLastCalledWith(ISBN_B);
+  });
+
+  it("clears the flags of the old book: auto-selected, guessed volume, the candidates of its search are kept", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.addDetected(spine, "BD", { confidence: "likely", candidates: [pick(ISBN_A, "Goetz"), pick(ISBN_B, "Goetz 2")], guessedVolume: true });
+    });
+    const id = result.current.main[0].id;
+    expect(result.current.main[0]).toMatchObject({ autoSelected: true, guessedVolume: true });
+    act(() => {
+      result.current.replaceBook(id, ISBN_C);
+    });
+    expect(result.current.main[0]).toMatchObject({ isbn: ISBN_C, autoSelected: undefined, guessedVolume: undefined, askVolume: undefined });
+    expect(result.current.main[0].candidates).toHaveLength(2);
+    await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+  });
+
+  it("fills the title and the author at once from the candidate, before the lookup answers", () => {
+    lookupMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    const id = result.current.main[0].id;
+    act(() => {
+      expect(result.current.replaceBook(id, ISBN_B, { ...pick(ISBN_B, "Le Monde sans fin", "Blain"), series: "Serie", volume: 2 })).toBe("replaced");
+    });
+    expect(result.current.main[0]).toMatchObject({
+      isbn: ISBN_B,
+      status: "loading",
+      title: "Le Monde sans fin",
+      author: "Blain",
+      series: "Serie",
+      volume: "2",
+      fromCatalogue: true,
+    });
+  });
+
+  it("says duplicate when another entry has the ISBN, and changes nothing", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+      result.current.add(ISBN_B, "Book");
+    });
+    await waitFor(() => expect(result.current.main.every((b) => b.status === "found")).toBe(true));
+    const [second, first] = [result.current.main[0].id, result.current.main[1].id];
+    let outcome = "";
+    act(() => {
+      outcome = result.current.replaceBook(second, ISBN_A);
+    });
+    expect(outcome).toBe("duplicate");
+    expect(result.current.main.find((b) => b.id === second)?.isbn).toBe(ISBN_B);
+    expect(result.current.main.find((b) => b.id === first)?.isbn).toBe(ISBN_A);
+  });
+
+  it("says invalid for a code that is not an ISBN, or an entry that is gone", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+    const id = result.current.main[0].id;
+    act(() => {
+      expect(result.current.replaceBook(id, "12345")).toBe("invalid");
+      expect(result.current.replaceBook("gone", ISBN_B)).toBe("invalid");
+    });
+    expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, status: "found" });
+  });
+
+  it("ignores the late answer of the old ISBN, which would overwrite the new book", async () => {
+    const answers: Record<string, (report: unknown) => void> = {};
+    lookupMock.mockImplementation((isbn: string) => new Promise((resolve) => (answers[isbn] = resolve)));
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    const id = result.current.main[0].id;
+    act(() => {
+      result.current.replaceBook(id, ISBN_B);
+    });
+    await act(async () => answers[ISBN_B]({ result: { title: "Right" }, trace: [] }));
+    expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, title: "Right", status: "found" });
+
+    await act(async () => answers[ISBN_A]({ result: { title: "Wrong", cover: "wrong.jpg" }, trace: [] }));
+    expect(result.current.main[0]).toMatchObject({ isbn: ISBN_B, title: "Right", status: "found" });
+    expect(result.current.main[0].cover).toBeUndefined();
+  });
+
+  it("works on the rescan list too", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    await waitFor(() => expect(result.current.main[0].status).toBe("found"));
+    act(() => result.current.moveToRescan(result.current.main[0].id));
+    const id = result.current.rescan[0].id;
+    act(() => {
+      expect(result.current.replaceBook(id, ISBN_B)).toBe("replaced");
+    });
+    expect(result.current.main).toHaveLength(0);
+    expect(result.current.rescan[0]).toMatchObject({ id, isbn: ISBN_B, status: "loading" });
+    await waitFor(() => expect(result.current.rescan[0]).toMatchObject({ status: "found", title: `Book ${ISBN_B}` }));
   });
 });

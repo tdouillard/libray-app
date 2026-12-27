@@ -1,0 +1,230 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 1624,
+  "params": {
+   "fl": "affcourt_z,ppn_z",
+   "q": "persname_t:(anna~ AND stuart~)",
+   "wt": "json",
+   "rows": "100"
+  }
+ },
+ "response": {
+  "numFound": 53,
+  "start": 0,
+  "docs": [
+   {
+    "ppn_z": "18550793X",
+    "affcourt_z": "Start, Ann"
+   },
+   {
+    "ppn_z": "269321020",
+    "affcourt_z": "Stuart, Anna"
+   },
+   {
+    "ppn_z": "07474531X",
+    "affcourt_z": "Sturt, Patty Ann"
+   },
+   {
+    "ppn_z": "028246667",
+    "affcourt_z": "Stuart, Anne"
+   },
+   {
+    "ppn_z": "150476280",
+    "affcourt_z": "Stuart Anderson, Ann"
+   },
+   {
+    "ppn_z": "183157729",
+    "affcourt_z": "Stobart, Anne"
+   },
+   {
+    "ppn_z": "266808565",
+    "affcourt_z": "D'Huart Gouletquer, Anne"
+   },
+   {
+    "ppn_z": "241032806",
+    "affcourt_z": "Achiary Astart, Anne-Marie"
+   },
+   {
+    "ppn_z": "139154744",
+    "affcourt_z": "Druart, Thérèse-Anne"
+   },
+   {
+    "ppn_z": "085746061",
+    "affcourt_z": "Huart, Hendrika Anna Engelsman (1867-....)"
+   },
+   {
+    "ppn_z": "166765139",
+    "affcourt_z": "Stary, Anne"
+   },
+   {
+    "ppn_z": "204732034",
+    "affcourt_z": "Savart, Anne-Lise (1995-....)"
+   },
+   {
+    "ppn_z": "08181724X",
+    "affcourt_z": "Druart-Blazy, Anne (1975-...)"
+   },
+   {
+    "ppn_z": "180044044",
+    "affcourt_z": "Stewart, Ann"
+   },
+   {
+    "ppn_z": "259434817",
+    "affcourt_z": "Stewart, Ann"
+   },
+   {
+    "ppn_z": "143243810",
+    "affcourt_z": "Stewart, Anne"
+   },
+   {
+    "ppn_z": "291395198",
+    "affcourt_z": "Šturm, Ana (19..-....)"
+   },
+   {
+    "ppn_z": "250637189",
+    "affcourt_z": "Stewart, Ann Miriam (1944-....)"
+   },
+   {
+    "ppn_z": "069971390",
+    "affcourt_z": "Le Strat, Anne (1968-....)"
+   },
+   {
+    "ppn_z": "03472611X",
+    "affcourt_z": "Stewart, Ann (1930-....)"
+   },
+   {
+    "ppn_z": "076693171",
+    "affcourt_z": "Stewart, Ann L."
+   },
+   {
+    "ppn_z": "136904769",
+    "affcourt_z": "Stewart, Ruth Ann"
+   },
+   {
+    "ppn_z": "187905517",
+    "affcourt_z": "Stewart, Courtney Ann"
+   },
+   {
+    "ppn_z": "236423347",
+    "affcourt_z": "Stewart, Bertie Ann"
+   },
+   {
+    "ppn_z": "240576160",
+    "affcourt_z": "Stewart, Ana (19..-....)"
+   },
+   {
+    "ppn_z": "120125900",
+    "affcourt_z": "Le Strat, Anne (médecin)"
+   },
+   {
+    "ppn_z": "035572787",
+    "affcourt_z": "Henriette-Anne d'Angleterre (1644-1670)"
+   },
+   {
+    "ppn_z": "146317572",
+    "affcourt_z": "Martin, Ann Smart (1960-....)"
+   },
+   {
+    "ppn_z": "128740736",
+    "affcourt_z": "Stewart, Grace Anne (1893-....)"
+   },
+   {
+    "ppn_z": "196461219",
+    "affcourt_z": "Stewart, Anne W. (1983-....)"
+   },
+   {
+    "ppn_z": "272493392",
+    "affcourt_z": "Stewart, Anne (1981-....)"
+   },
+   {
+    "ppn_z": "28496462X",
+    "affcourt_z": "Stewart, Anne L. (19..-....)"
+   },
+   {
+    "ppn_z": "120578808",
+    "affcourt_z": "Stewart, Sarah Rosemary Ann"
+   },
+   {
+    "ppn_z": "293485755",
+    "affcourt_z": "Swart, Joëlle (1988-....)"
+   },
+   {
+    "ppn_z": "075410605",
+    "affcourt_z": "Stark, Ann R."
+   },
+   {
+    "ppn_z": "264060350",
+    "affcourt_z": "Kreps, Anne Starr (19..-....)"
+   },
+   {
+    "ppn_z": "075758822",
+    "affcourt_z": "Stewart, Elizabeth Ann (1942-....)"
+   },
+   {
+    "ppn_z": "035325291",
+    "affcourt_z": "Huart, Rose-Anne"
+   },
+   {
+    "ppn_z": "026697661",
+    "affcourt_z": "Avallone, Michael (1924-....)"
+   },
+   {
+    "ppn_z": "077268423",
+    "affcourt_z": "Smart, Mary Ann (1964-.... ; musicologue)"
+   },
+   {
+    "ppn_z": "254318134",
+    "affcourt_z": "Stewart, Carol Anne (1970-....)"
+   },
+   {
+    "ppn_z": "292482035",
+    "affcourt_z": "Youmans, Anne Stewart (1916-)"
+   },
+   {
+    "ppn_z": "153052627",
+    "affcourt_z": "O'Donnell, Anne Stewart"
+   },
+   {
+    "ppn_z": "02731619X",
+    "affcourt_z": "Anne (1665-1714 ; reine de Grande-Bretagne)"
+   },
+   {
+    "ppn_z": "255407807",
+    "affcourt_z": "Sturm, Anne-Maria (1983-....)"
+   },
+   {
+    "ppn_z": "301805040",
+    "affcourt_z": "Stark, Mary Anne (19..-.... ; rédactrice en chef)"
+   },
+   {
+    "ppn_z": "233370706",
+    "affcourt_z": "Huart, Anne-Sophie"
+   },
+   {
+    "ppn_z": "11106189X",
+    "affcourt_z": "Le Strat-Ben Debba, Anne-Françoise (1977-....)"
+   },
+   {
+    "ppn_z": "095140867",
+    "affcourt_z": "Barker, Mary Anne (1831-1911 ; Lady)"
+   },
+   {
+    "ppn_z": "196417198",
+    "affcourt_z": "Luart, Anne Jean le Gras du (1730-1812 ; marquis du)"
+   },
+   {
+    "ppn_z": "253287464",
+    "affcourt_z": "Robertson, Edith Anne (18..-19.. ; formerly Stewart)"
+   },
+   {
+    "ppn_z": "143459724",
+    "affcourt_z": "Londonderry, Frances Anne Emily Vane-Tempest Vane"
+   },
+   {
+    "ppn_z": "144621770",
+    "affcourt_z": "Matsumoto Stewart, Anne (19..-....)"
+   }
+  ]
+ }
+}
