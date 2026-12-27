@@ -38,3 +38,6 @@ Work journal, started 2026-12-27 23:31. Times are local. An entry is written whe
 
 - 23:31 Read the scan code, tried 15 sources, replayed the texts of the screenshots against the real catalogues.
 - 23:33 Causes found (table above). Contracts shared by the steps: `services/catalogueSearch.ts`, `services/sources/types.ts`.
+- 23:36 Four pieces of work started side by side, each on its own branch: sources (`feat/scan-sources`), search and ranking (`feat/scan-search`), replacing a book and sharp labels (`feat/scan-replace`), reading of blurred text (`feat/scan-reading`).
+- 23:36 Mistake, put right before anything was pushed: the shared contract first overwrote `services/bookSearch.ts`, which already existed. Restored; the contract is `services/catalogueSearch.ts`.
+- 23:39 Starting point measured with `ml/search_eval.ts` (15 texts of the screenshots, real catalogues): 9 selected right, 1 first in the list, 4 missing or not first (LABYRINTHES, ANNA STUART, the 100 planches misread, Natation), 1 selected wrong (CAnt de perche). 2 to 17 s per text.
