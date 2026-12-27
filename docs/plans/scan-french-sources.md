@@ -1,0 +1,40 @@
+# Scan: French sources, sharper labels, replacing a book
+
+Work journal, started 2026-12-27 23:31. Times are local. An entry is written when something is done or learnt.
+
+## What was wrong (from five screenshots of a real scan)
+
+| Seen | Cause |
+| --- | --- |
+| Labels are blurry | The spine picture is saved 44 px high (`IMAGE_HEIGHT`), then stretched on a phone screen that needs about 150 |
+| "LABYRINTHES": Franck Thilliez not offered | Only the first 20 of 1520 BnF records are looked at. The author, on two small rows, was not read |
+| "labyrinthes frank thilliez" (sic) typed | The BnF wants every word exact ("Franck"): 0 records, then up to 5 requests one after the other. Found here in 5 s; not on a slow phone. The large-print edition comes first |
+| "ANNA STUART" gives Roy Stuart | Only the author was read: the books of that author are never asked for |
+| "CAnt de perche" selected "Le Perche" as sure | Wrong: "cant" is left unexplained. It must be a question |
+| No way to replace a book | The search field is only shown while choosing, and no barcode can be scanned for one row |
+
+## Sources tried (from the browser's point of view)
+
+| Source | Result |
+| --- | --- |
+| Inventaire.io (free software, CC0) | Used: allows browser calls, tolerant search, good on French novels and comics |
+| swisscovery SRU (Swiss libraries, many French books) | Used: allows browser calls, about 1 s |
+| IdRef (authors of the French universities) | Used: allows browser calls, finds a misspelt author |
+| Sudoc SRU | Knows the books, but does not allow browser calls: needs a proxy in the database |
+| leslibraires.fr search | No: its robots.txt forbids `/recherche/` |
+| Bedetheque, epagine | No: closed to programs (Cloudflare) |
+| Google Books | No: the shared free quota is used up |
+| Internet Archive, Wikidata, Open Library | Do not know "Labyrinthes" by Franck Thilliez |
+
+## Plan
+
+1. Sources: Inventaire.io, swisscovery, IdRef
+2. Search: every catalogue at once, misspelt authors, books of an author, no false "sure"
+3. Review list: sharp labels, search or scan a barcode to replace any book
+4. Reading: two-row authors, blurred text, measured on our own photos (`ml/eval_own.py`)
+5. Measure again, then improve what is still wrong
+
+## Journal
+
+- 23:31 Read the scan code, tried 15 sources, replayed the texts of the screenshots against the real catalogues.
+- 23:33 Causes found (table above). Contracts shared by the steps: `services/catalogueSearch.ts`, `services/sources/types.ts`.
