@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { libraryApi } from "../services/libraryApi";
 import { planSeriesCollections } from "../services/series";
+import { t } from "../i18n";
 import type { Book, Collection } from "../types";
 
 /** Fields that can change which series a book belongs to. */
 const SERIES_FIELDS: (keyof Book)[] = ["title", "volume", "isbn", "originalTitle", "editorCollection"];
 
+/** Deleted books with the place each had in the list (in list order). */
+export type DeletedBooks = { book: Book; index: number }[];
+
 export function useLibraryData() {
   const [books, setBooksState] = useState<Book[]>([]);
   const [collections, setCollectionsState] = useState<Collection[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  /** Why the library could not be loaded: an empty list is then not an empty library. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Always-current copies, so queued series syncs never work on stale data.
   const booksRef = useRef<Book[]>([]);
   const collectionsRef = useRef<Collection[]>([]);
@@ -51,6 +57,7 @@ export function useLibraryData() {
 
   const refreshLibrary = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [nextBooks, nextCollections] = await Promise.all([
         libraryApi.getBooks(),
@@ -58,6 +65,11 @@ export function useLibraryData() {
       ]);
       setBooks(nextBooks);
       setCollections(nextCollections);
+      return true;
+    } catch (error) {
+      console.error(error);
+      setLoadError(error instanceof Error && error.message ? error.message : t("error.generic"));
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -163,15 +175,65 @@ export function useLibraryData() {
     [setBooks, setCollections]
   );
 
+  /** The same change on many books, in one go. */
+  const updateBooks = useCallback(
+    async (bookIds: string[], updates: Partial<Book>) => {
+      await libraryApi.updateBooks(bookIds, updates);
+      const ids = new Set(bookIds);
+      setBooks((current) => current.map((book) => (ids.has(book.id) ? { ...book, ...updates } : book)));
+      if (SERIES_FIELDS.some((field) => field in updates)) await syncSeriesCollections();
+    },
+    [setBooks, syncSeriesCollections]
+  );
+
+  /** Deletes the books and returns them with their place, for restoreBooks(). */
+  const deleteBooks = useCallback(
+    async (bookIds: string[]): Promise<DeletedBooks> => {
+      const ids = new Set(bookIds);
+      const removed = booksRef.current.flatMap((book, index) => (ids.has(book.id) ? [{ book, index }] : []));
+      await libraryApi.deleteBooks(removed.map(({ book }) => book.id));
+      setBooks((current) => current.filter((book) => !ids.has(book.id)));
+      setCollections((current) => current.map((c) => ({ ...c, bookIds: c.bookIds.filter((id) => !ids.has(id)) })));
+      return removed;
+    },
+    [setBooks, setCollections]
+  );
+
+  /** Undoes deleteBooks(): the books come back where they were, in their collections. */
+  const restoreBooks = useCallback(
+    async (removed: DeletedBooks) => {
+      // A collection deleted since then is not linked again.
+      const known = new Set(collectionsRef.current.map((c) => c.id));
+      const back = removed.map(({ book, index }) => ({
+        index,
+        book: { ...book, collectionIds: book.collectionIds.filter((id) => known.has(id)) },
+      }));
+      await libraryApi.restoreBooks(back.map(({ book }) => book));
+      setBooks((current) => {
+        const next = [...current];
+        for (const { book, index } of back) next.splice(Math.min(index, next.length), 0, book);
+        return next;
+      });
+      setCollections((current) =>
+        current.map((c) => ({
+          ...c,
+          bookIds: [...c.bookIds, ...back.filter(({ book }) => book.collectionIds.includes(c.id)).map(({ book }) => book.id)],
+        }))
+      );
+    },
+    [setBooks, setCollections]
+  );
+
   useEffect(() => {
     // Once loaded, saved "Series" collections get the volumes they miss (idempotent: nothing to add, nothing written).
-    void refreshLibrary().then(() => syncSeriesCollections());
+    void refreshLibrary().then((loaded) => (loaded ? syncSeriesCollections() : undefined));
   }, [refreshLibrary, syncSeriesCollections]);
 
   return {
     books,
     collections,
     isLoading,
+    loadError,
     addBook,
     addBooks,
     addCollection,
@@ -180,7 +242,10 @@ export function useLibraryData() {
     addBooksToCollection,
     removeBooksFromCollection,
     updateBook,
+    updateBooks,
     deleteBook,
+    deleteBooks,
+    restoreBooks,
     refreshLibrary,
     syncSeriesCollections,
     setBooks,

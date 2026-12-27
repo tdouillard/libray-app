@@ -19,6 +19,7 @@ interface BookRow {
   tags: string[];
   cover: string;
   rating: number;
+  created_at?: string;
   collection_books?: { collection_id: string }[];
 }
 
@@ -50,6 +51,7 @@ const toBook = (r: BookRow): Book => ({
   cover: r.cover,
   rating: Number(r.rating),
   collectionIds: (r.collection_books ?? []).map((l) => l.collection_id),
+  createdAt: r.created_at,
 });
 
 const toCollection = (r: CollectionRow): Collection => ({
@@ -83,6 +85,16 @@ const bookColumns = (b: Partial<Book>) => {
   for (const k of Object.keys(row)) if (row[k] === undefined) delete row[k];
   return row;
 };
+
+/** Ids per request: they go in the URL, which has a limited length. */
+const IDS_PER_REQUEST = 100;
+
+/** Runs a call for every group of ids, one after the other. */
+async function byIds(ids: string[], run: (list: string) => Promise<unknown>): Promise<void> {
+  for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) {
+    await run(ids.slice(i, i + IDS_PER_REQUEST).map(encodeURIComponent).join(","));
+  }
+}
 
 /* Rows are owned by the signed-in user (user_id defaults to auth.uid(), enforced by Row Level Security). */
 export const libraryApi = {
@@ -123,6 +135,30 @@ export const libraryApi = {
 
   async deleteBook(id: string): Promise<void> {
     await rest(`/books?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** The same change on many books. */
+  async updateBooks(ids: string[], updates: Partial<Book>): Promise<void> {
+    const columns = bookColumns(updates);
+    if (Object.keys(columns).length === 0) return;
+    await byIds(ids, (list) => rest(`/books?id=in.(${list})`, { method: "PATCH", body: columns }));
+  },
+
+  async deleteBooks(ids: string[]): Promise<void> {
+    await byIds(ids, (list) => rest(`/books?id=in.(${list})`, { method: "DELETE" }));
+  },
+
+  /** Puts deleted books back as they were: same ids, date added and collections. */
+  async restoreBooks(books: Book[]): Promise<void> {
+    if (books.length === 0) return;
+    // Every row has the same keys (PostgREST asks for it).
+    const now = new Date().toISOString();
+    await rest("/books", {
+      method: "POST",
+      body: books.map((book) => ({ id: book.id, ...bookColumns(book), created_at: book.createdAt ?? now })),
+    });
+    const links = books.flatMap((book) => book.collectionIds.map((collection_id) => ({ collection_id, book_id: book.id })));
+    if (links.length > 0) await rest("/collection_books", { method: "POST", body: links });
   },
 
   async addBooksToCollection(collectionId: string, bookIds: string[]): Promise<void> {

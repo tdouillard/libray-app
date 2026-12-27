@@ -22,6 +22,15 @@ interface BookDetailModalProps {
   onRefreshMetadata?: (book: Book, fields: RefreshFields) => Promise<RefreshOneResult>;
   /** Saves manual edits (title, authors, volume, editor, category, cover). */
   onEdit?: (bookId: string, updates: Partial<Book>) => Promise<void> | void;
+  /** The whole library: the other volumes of the same series are shown. */
+  library?: Book[];
+  /** Opens another book of the library in the dialog. */
+  onSelectBook?: (bookId: string) => void;
+  /** Closes the dialog and searches the books page for this text (an author, a tag). */
+  onSearch?: (text: string) => void;
+  /** Puts the book in a saved collection, or takes it out. A rejection means it was not saved. */
+  onAddToCollection?: (bookId: string, collectionId: string) => Promise<void>;
+  onRemoveFromCollection?: (bookId: string, collectionId: string) => Promise<void>;
 }
 
 const PROVIDER_STATUS_LABEL = { found: "✓ found", "not-found": "✗ not found", error: "⚠ error" } as const;

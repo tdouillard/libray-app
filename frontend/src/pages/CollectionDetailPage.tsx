@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { GROUPING_TO_TYPE, type SeriesQuery } from "../collections/types";
 import { accentForKey } from "../components/collections/accent";
-import { AddBooksDrawer, foldText } from "../components/collections/AddBooksDrawer";
+import { AddBooksDrawer } from "../components/collections/AddBooksDrawer";
 import { DesignedCover } from "../components/collections/DesignedCover";
 import { EditCollectionModal } from "../components/collections/EditCollectionModal";
 import { VolumeTracker } from "../components/collections/VolumeTracker";
@@ -12,6 +12,7 @@ import { useSeriesTotals } from "../hooks/useSeriesTotals";
 import type { MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
 import { bookVolume } from "../services/autoCollections";
+import { foldText } from "../services/bookSearch";
 import type { Book, BookKind, BookStatus } from "../types";
 
 type StatusFilter = "all" | BookStatus;

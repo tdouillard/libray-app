@@ -2,21 +2,11 @@ import { useScrollLock } from "../../hooks/useScrollLock";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n/I18nContext";
+import { foldText } from "../../services/bookSearch";
 import type { Book } from "../../types";
 import { DesignedCover } from "./DesignedCover";
 
 const key = (name: string) => name as MessageKey;
-
-/** Lower-case, accent-free, punctuation-free text for matching. */
-export function foldText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[.'’\-_]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 export interface AddBooksDrawerProps {
   open: boolean;

@@ -6,6 +6,13 @@ import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
 import * as errorLog from "./parts/errorLog";
+import * as books from "./parts/books";
+import * as bookList from "./parts/bookList";
+import * as addBook from "./parts/addBook";
+import * as bookDetail from "./parts/bookDetail";
+import * as scanPage from "./parts/scanPage";
+import * as stats from "./parts/stats";
+import * as dataTransfer from "./parts/dataTransfer";
 
 const de: Dictionary = {
   ...collectionsShared.de,
@@ -15,6 +22,27 @@ const de: Dictionary = {
   ...shelfAi.de,
   ...shelfQuality.de,
   ...errorLog.de,
+  ...books.de,
+  ...bookList.de,
+  ...addBook.de,
+  ...bookDetail.de,
+  ...scanPage.de,
+  ...stats.de,
+  ...dataTransfer.de,
+
+  "common.close": "Schließen",
+  "common.undo": "Rückgängig",
+  "common.retry": "Erneut versuchen",
+  "toast.close": "Meldung schließen",
+  "status.owned": "Im Besitz",
+  "status.reading": "Am Lesen",
+  "status.borrowed": "Ausgeliehen",
+  "status.wishlist": "Wunschliste",
+  "nav.stats": "Statistik",
+  "notFound.title": "Seite nicht gefunden",
+  "notFound.body": "Diese Adresse führt nirgendwohin in Ihrer Bibliothek.",
+  "notFound.back": "Zurück zu den Büchern",
+  "error.saveFailed": "Die Änderung konnte nicht gespeichert werden: {message}",
 
   "app.tagline": "Persönliche Bibliothek",
 
