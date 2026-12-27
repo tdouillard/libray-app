@@ -834,3 +834,71 @@ describe("f. one misspelt word: the tolerant query finds the book", () => {
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(20);
   });
 });
+
+describe("a spine that reads a name of a series, or one word: the title index, and the books of a name after the titles", () => {
+  const LAW: Fields = [
+    ["010", { a: isbn13("978273062222") }],
+    ["101", { a: "fre" }],
+    ["200", { a: "Droit des affaires" }],
+    ["210", { c: "Ellipses", d: "DL 2011" }],
+    ["700", { a: "Potter", b: "Harry" }],
+  ];
+
+  it("answers 'HARRY POTTER' with the novels of the series before the law books by a Harry Potter", async () => {
+    // Only the collected edition of the series is found by the title: not enough to be sure, so the author is asked too.
+    const collected: Fields = [
+      ["010", { a: isbn13("978207051999") }],
+      ["101", { a: "fre" }],
+      ["200", { a: "Harry Potter", i: "intégrale" }],
+      ["210", { c: "Gallimard", d: "DL 2005" }],
+      ["461", { t: "Harry Potter" }],
+      ["700", { a: "Rowling", b: "J. K." }],
+    ];
+    const fetchMock = stubByQuery((cql) => {
+      if (cql === 'bib.author all "harry potter"') return bnfXml(LAW);
+      if (cql.includes("harry potter")) return bnfXml(collected);
+      return bnfXml();
+    });
+    const match = await findCandidates({ title: "HARRY POTTER" });
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url).searchParams.get("query") === 'bib.author all "harry potter"')).toBe(true);
+    expect(match.candidates[0]).toMatchObject({ title: "intégrale", series: "Harry Potter" });
+    expect(match.candidates.findIndex((candidate) => candidate.title === "Droit des affaires")).toBeGreaterThan(0);
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("reads one word of letters as a title: the title index, two pages, so that the book of the second page is offered", async () => {
+    const other = (stem: string, title: string, author: string): Fields => [
+      ["010", { a: isbn13(stem) }],
+      ["101", { a: "fre" }],
+      ["200", { a: title }],
+      ["210", { c: "Éd", d: "DL 2000" }],
+      ["700", { a: author.split(" ")[1], b: author.split(" ")[0] }],
+    ];
+    const fetchMock = stubByQuery((cql, start) => {
+      if (cql !== 'bib.title all "labyrinthes"') return bnfXml();
+      if (start === 1) return bnfXml(other("978200000001", "Labyrinthes", "Jeff Saward"), other("978200000002", "Les labyrinthes", "Claude Lefèvre"), other("978200000003", "Labyrinthes", "Michel Tréguier"));
+      if (start === 51) return bnfXml(LIBRA_THILLIEZ, POCKET_THILLIEZ);
+      return bnfXml();
+    });
+    const match = await findCandidates({ title: "LABYRINTHES" });
+    const asked = fetchMock.mock.calls.map(([url]) => new URL(url).searchParams.get("query"));
+    expect(asked.filter((query) => query === 'bib.title all "labyrinthes"').length).toBe(2);
+    expect(match.candidates.slice(0, 5).map((candidate) => candidate.author)).toContain("Franck Thilliez");
+    // The Thilliez novel has two editions: among the books that score the same, the widespread one is first.
+    expect(match.candidates[0]).toMatchObject({ author: "Franck Thilliez", title: "Labyrinthes" });
+  });
+});
+const LIBRA_THILLIEZ: Fields = [
+  ["010", { a: isbn13("978236111234") }],
+  ["101", { a: "fre" }],
+  ["200", { a: "Labyrinthes" }],
+  ["210", { c: "Éditions Libra diffusio", d: "DL 2023" }],
+  ["700", { a: "Thilliez", b: "Franck" }],
+];
+const POCKET_THILLIEZ: Fields = [
+  ["010", { a: isbn13("978226633257") }],
+  ["101", { a: "fre" }],
+  ["200", { a: "Labyrinthes" }],
+  ["210", { c: "Pocket", d: "DL 2023" }],
+  ["700", { a: "Thilliez", b: "Franck" }],
+];

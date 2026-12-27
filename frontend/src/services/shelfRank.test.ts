@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
-import { MIN_SCORE, fromPool, isGoodChoice, isSameBook, rank, scoreRecord } from "./shelfRank";
+import { MIN_SCORE, fromPool, groupEditions, isGoodChoice, isSameBook, rank, scoreRecord } from "./shelfRank";
 
 let count = 0;
 /** A catalogue record with its own ISBN: rank keeps one record per ISBN. */
@@ -395,5 +395,33 @@ describe("6. large print editions come last, like the book clubs", () => {
 
   it("still takes the large print edition when the spine names its publisher", () => {
     expect(rank({ title: "LABYRINTHES FRANK THILLIEZ LIBRA DIFFUSIO" }, [LIBRA, POCKET]).candidates[0].publisher).toBe("Éditions Libra diffusio");
+  });
+});
+
+describe("7. the surnames printed on the spine confirm the book, and ties go to the widespread book", () => {
+  it("keeps 'FIDJI CANO GOUX PINCHUK' selected: 'Cano' is the surname of the author, the spine prints surnames only", () => {
+    const fidji = record({ title: "Fidji", author: "Jean-Luc Cano", publisher: "Delcourt", year: 2024 });
+    const match = rank({ title: "FIDJI CANO GOUX PINCHUK" }, [fidji]);
+    expect(match.candidates[0].title).toBe("Fidji");
+    expect(isGoodChoice(match)).toBe(true);
+  });
+
+  it("still lists 'CAnt de perche' unselected: no author of 'Le Perche' is read", () => {
+    const perche = record({ title: "Le Perche", author: "Jean-Léo Dugast", publisher: "Amis du Perche", year: 2004 });
+    expect(rank({ title: "CAnt de perche" }, [perche]).confidence).toBe("unsure");
+  });
+
+  it("puts first, among books that score the same, the one with the most editions, then the newest", () => {
+    const spine: DetectedSpine = { title: "LABYRINTHES" };
+    const alone = record({ title: "Labyrinthes", author: "Jeff Saward", year: 2010, french: true });
+    const newest = record({ title: "Labyrinthes", author: "Claude Lefèvre", year: 2015, french: true });
+    const widespread = [
+      record({ title: "Labyrinthes", author: "Franck Thilliez", year: 2022, french: true, publisher: "Pocket" }),
+      record({ title: "Labyrinthes", author: "Franck Thilliez", year: 2023, french: true, publisher: "Fleuve" }),
+      record({ title: "Labyrinthes", author: "Franck Thilliez", year: 2023, french: true, publisher: "Libra" }),
+    ];
+    const books = groupEditions(spine, [alone, newest, ...widespread].map((candidate) => ({ ...candidate, score: 1 })));
+    expect(books.map((book) => book.author)).toEqual(["Franck Thilliez", "Claude Lefèvre", "Jeff Saward"]);
+    expect(books[0].editions).toHaveLength(2);
   });
 });

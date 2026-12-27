@@ -267,13 +267,16 @@ export function groupEditions(spine: DetectedSpine, records: Candidate[]): Candi
       books.push(group);
     }
   }
-  return books.map((group) => {
-    // The score of a book is that of its best record: the first one, as the list is sorted by score.
-    const [best, ...others] = [...group].sort(editionOrder(spine, group));
-    const candidate: Candidate = { ...best, score: group[0].score };
-    if (others.length > 0) candidate.editions = others;
-    return candidate;
-  });
+  return books
+    .map((group) => {
+      // The score of a book is that of its best record: the first one, as the list is sorted by score.
+      const [best, ...others] = [...group].sort(editionOrder(spine, group));
+      const candidate: Candidate = { ...best, score: group[0].score };
+      if (others.length > 0) candidate.editions = others;
+      return candidate;
+    })
+    // Among equal scores, the book with the most editions is the widespread one, then the newest.
+    .sort((a, b) => b.score - a.score || (b.editions?.length ?? 0) - (a.editions?.length ?? 0) || (b.year ?? 0) - (a.year ?? 0));
 }
 
 /** A volume number that was read matches the record. */
@@ -382,7 +385,8 @@ const namesLast = (spine: DetectedSpine, groups: Candidate[], records: Catalogue
 const lonelyKeyword = (spine: DetectedSpine, record: CatalogueRecord, everything: string[]) => {
   // A volume, its series or its author read beside the title confirms the book: "NERRE LES AVENTURES DE TINTIN" is
   // still Tintin. A publisher does not ("Amis du Perche" shares the word "perche" with the title of the book).
-  const confirmed = volumeRead(spine, record) || seriesRead(spine, record) || coverage(keywords(record.author), readWords(spine)) >= 0.4;
+  // Any author's surname read strictly: spines print surnames only ("CANO" for "Jean-Luc Cano").
+  const confirmed = volumeRead(spine, record) || seriesRead(spine, record) || authorRead(spine, record, false);
   if (ownWords(record).length !== 1 || confirmed) return false;
   const publishers = new Set([...PUBLISHERS, ...tokensOf(spine.publisher)]);
   return readWords(spine).some((word) => /^[a-z]{4,}$/.test(word) && !publishers.has(word) && !everything.some((other) => sameWord(word, other, true)));

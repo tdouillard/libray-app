@@ -3,7 +3,7 @@ import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { LIKELY_SCORE, SURE_SCORE, booksBy, fromPool, rank } from "./shelfRank";
+import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, fromPool, nameFit, rank } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
 
@@ -89,7 +89,31 @@ export interface Asked<T> {
 
 const mapAsked = <T, U>(asked: Asked<T>, map: (value: T) => U): Asked<U> => ({ promise: asked.promise.then(map), drop: asked.drop });
 
-type Search = (cql: string, limit: number) => Asked<CatalogueRecord[]>;
+type Search = (cql: string, limit: number, start?: number) => Asked<CatalogueRecord[]>;
+
+/** Several requests of one step, answered together: their records, in the order of the requests. A failed one is left out unless all fail. */
+function joinAsked(requests: Asked<CatalogueRecord[]>[]): Asked<CatalogueRecord[]> {
+  return {
+    promise: Promise.allSettled(requests.map((request) => request.promise)).then((results) => {
+      const answered = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+      if (answered.length === 0) throw (results[0] as PromiseRejectedResult).reason;
+      return answered.flat();
+    }),
+    drop: () => requests.forEach((request) => request.drop()),
+  };
+}
+
+/** The one word of the text, when it is a word of letters: a number ("357") is not a title. */
+const loneWord = (words: string[]) => (words.length === 1 && /^[a-z]{3,}$/.test(words[0]) ? words[0] : undefined);
+
+/**
+ * One word alone is a title ("LABYRINTHES"): the title index, its first two pages of 50 asked together. The anywhere
+ * index buries the books (the novel of the word is on the second page); a page of 100 takes twice as long.
+ */
+const titlePages = (word: string, bnf: Search): Asked<CatalogueRecord[]> => {
+  const cql = `bib.title all "${word}"`;
+  return joinAsked([bnf(cql, 50, 1), bnf(cql, 50, 51)]);
+};
 
 const byLength = (a: string, b: string) => b.length - a.length;
 
@@ -264,7 +288,8 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
       const whole = allWords([...words, ...volume]);
       // The first request is the one quick asked already: the cache answers it, the others wait for its answer.
       if (volume.length > 0 && (await judge("titled", ask(bnf(titled, 50)), true))) return settle(match);
-      if (volume.length === 0 && !convincing() && (await judge("whole", ask(bnf(whole, 20)), true))) return settle(match);
+      const lone = volume.length === 0 ? loneWord(words) : undefined;
+      if (volume.length === 0 && !convincing() && (await judge("whole", ask(lone ? titlePages(lone, bnf) : bnf(whole, 20)), true))) return settle(match);
 
       // Asked together from here, and judged below in the order of the steps.
       const wholeAhead = volume.length > 0 && !convincing() ? ask(bnf(whole, 20)) : undefined;
@@ -326,8 +351,11 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
         failure = error;
         return [] as CatalogueRecord[];
       });
-      const books = booksBy(spine, name, written);
-      if (books.length > 0) return { confidence: "unsure", candidates: books };
+      // The title or the series that fits the words stays first: a spine "HARRY POTTER" is not answered with the books by
+      // a Harry Potter when the novels of the series are found. The books of the author follow them.
+      const kept = best.candidates.filter((candidate) => nameFit(spine, candidate, true) >= LIKELY_FIT);
+      const books = booksBy(spine, name, written, MAX_CANDIDATES - kept.length).filter((book) => !kept.some((other) => other.isbn === book.isbn));
+      if (books.length > 0) return { confidence: "unsure", candidates: [...kept, ...books] };
     }
   } finally {
     for (const request of pending) request.drop();
@@ -544,13 +572,15 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
     if (words.length === 0) return timer.timeSync("rank", () => fromPool(spine, pool, complete));
     // The same queries as the first steps of thoroughSearch, so thorough() reuses this answer.
     const hasVolume = spine.volume !== undefined;
+    const lone = hasVolume ? undefined : loneWord(words);
     const cql = hasVolume ? `bib.title all "${[...words, String(spine.volume)].join(" ")}"` : allWords(words);
+    const pages = (request: Search): Asked<CatalogueRecord[]> => (lone ? titlePages(lone, request) : request(cql, hasVolume ? 50 : 20));
 
-    let answer: BnfPage;
+    let answer: { records: CatalogueRecord[] };
     try {
-      const reply = await within(bnfPage(cql, hasVolume ? 50 : 20).promise, QUICK_WAIT_MS);
+      const reply = await within(pages((query, limit, start) => mapAsked(bnfPage(query, limit, start), (page) => page.records)).promise, QUICK_WAIT_MS);
       if (!reply) return timer.timeSync("rank", () => fromPool(spine, pool, complete));
-      answer = reply.value;
+      answer = { records: reply.value };
     } catch (error) {
       if (signal?.aborted) throw error;
       // A failed catalogue only matters when nothing else is known.
@@ -564,7 +594,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
 
   async function thoroughFor(spine: DetectedSpine): Promise<ShelfMatch> {
     const { pool, complete } = await poolOf(spine);
-    const bnf: Search = (cql, limit) => mapAsked(bnfPage(cql, limit, 1, THOROUGH_PRIORITY), (page) => page.records);
+    const bnf: Search = (cql, limit, start = 1) => mapAsked(bnfPage(cql, limit, start, THOROUGH_PRIORITY), (page) => page.records);
     return thoroughSearch(spine, { bnf, openLibrary, pool, complete, confirmSeries, timer }, signal);
   }
 
