@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BarcodeDetector as BarcodeDetectorPonyfill, prepareZXingModule } from "barcode-detector/ponyfill";
 import zxingWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
+import { t } from "../i18n";
 import { logError } from "../services/errorLogs";
 import { photoToCanvas } from "../services/image";
 import { normalizeIsbn } from "../services/isbn";
@@ -76,18 +77,18 @@ export function getCameraErrorMessage(error: unknown): string {
     typeof error === "object" && error !== null && "name" in error ? String((error as { name: unknown }).name) : "";
 
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-    return "Camera access is blocked. Enable camera permission for this site and try again.";
+    return t("addBook.scanner.cameraBlocked");
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-    return "No camera was found on this device.";
+    return t("addBook.scanner.cameraNone");
   }
   if (name === "NotReadableError" || name === "TrackStartError") {
-    return "Camera is already in use by another app. Close it and try again.";
+    return t("addBook.scanner.cameraInUse");
   }
   if (name === "SecurityError" || window.isSecureContext === false) {
-    return "Camera scanning requires a secure context (https or localhost).";
+    return t("addBook.scanner.cameraSecure");
   }
-  return "Camera access was denied or unavailable. Please allow access and try again.";
+  return t("addBook.scanner.cameraOther");
 }
 
 interface UseBarcodeScannerOptions {
@@ -136,13 +137,11 @@ export function useBarcodeScanner({ videoRef, active, onIsbn, continuous = false
 
     const run = async () => {
       if (!window.isSecureContext) {
-        setError(
-          "Camera scanning needs HTTPS or localhost. Over plain http on your network the browser blocks the camera. Use the photo or manual ISBN options, or see the HTTPS setup."
-        );
+        setError(t("addBook.scanner.insecure"));
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError("Your browser does not support camera scanning.");
+        setError(t("addBook.scanner.noCameraApi"));
         return;
       }
 
@@ -185,7 +184,7 @@ export function useBarcodeScanner({ videoRef, active, onIsbn, continuous = false
         setIsStarting(false);
 
         hintTimer = window.setTimeout(() => {
-          setHint("Still nothing. Hold the barcode flat, 15-25 cm away, with good light and no glare.");
+          setHint(t("addBook.scanner.stillNothing"));
         }, HINT_AFTER_MS);
 
         const detector = await getDetector();

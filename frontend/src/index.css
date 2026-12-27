@@ -111,3 +111,35 @@ html[data-theme="dark"] {
 [data-theme="dark"] .text-violet-600, [data-theme="dark"] .text-violet-700 { color: #c4b5fd; }
 [data-theme="dark"] .text-emerald-600 { color: #34d399; }
 [data-theme="dark"] .text-emerald-700 { color: #6ee7b7; }
+[data-theme="dark"] .bg-teal-100 { background-color: rgb(20 184 166 / 0.2); }
+[data-theme="dark"] .text-teal-800 { color: #5eead4; }
+[data-theme="dark"] .bg-amber-100 { background-color: rgb(245 158 11 / 0.2); }
+[data-theme="dark"] .bg-amber-200 { background-color: rgb(245 158 11 / 0.3); }
+[data-theme="dark"] .text-amber-700 { color: #fcd34d; }
+[data-theme="dark"] .text-sky-800 { color: #7dd3fc; }
+[data-theme="dark"] .text-emerald-800 { color: #6ee7b7; }
+[data-theme="dark"] .text-violet-800 { color: #c4b5fd; }
+[data-theme="dark"] .text-red-800 { color: #fca5a5; }
+[data-theme="dark"] .bg-red-50, [data-theme="dark"] .bg-red-100 { background-color: rgb(239 68 68 / 0.15); }
+[data-theme="dark"] .border-red-200 { border-color: rgb(239 68 68 / 0.4); }
+[data-theme="dark"] .hover\:bg-indigo-50:hover { background-color: rgb(99 102 241 / 0.15); }
+[data-theme="dark"] .hover\:bg-violet-50:hover { background-color: rgb(139 92 246 / 0.15); }
+[data-theme="dark"] .bg-slate-300 { background-color: #475569; }
+[data-theme="dark"] .text-slate-300 { color: #94a3b8; }
+[data-theme="dark"] .border-slate-400 { border-color: #64748b; }
+[data-theme="dark"] .ring-slate-200 { --tw-ring-color: #2b374a; }
+[data-theme="dark"] .ring-amber-200 { --tw-ring-color: rgb(245 158 11 / 0.35); }
+[data-theme="dark"] .ring-slate-900 { --tw-ring-color: #cbd5e1; }
+[data-theme="dark"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b; }
+[data-theme="dark"] .focus-visible\:bg-slate-50:focus-visible { background-color: #1a2436; }
+[data-theme="dark"] .focus\:ring-indigo-100:focus, [data-theme="dark"] .focus\:ring-violet-100:focus { --tw-ring-color: rgb(99 102 241 / 0.3); }
+
+/* Fewer movements for the people who ask their device for it. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

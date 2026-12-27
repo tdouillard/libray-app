@@ -1,9 +1,19 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { BooksPage } from "./BooksPage";
 
 const getUserMediaMock = vi.fn();
 const lookupBookByIsbnMock = vi.fn();
 const detectMock = vi.fn();
+
+// The page renders inside a router, as in the app (the page reads its search parameters from the URL).
+function renderBooksPage() {
+  return render(
+    <MemoryRouter>
+      <BooksPage />
+    </MemoryRouter>
+  );
+}
 
 vi.mock("../hooks/useLibraryData", () => ({
   useLibraryData: () => ({
@@ -16,7 +26,9 @@ vi.mock("../hooks/useLibraryData", () => ({
   }),
 }));
 
-vi.mock("../services/bookLookup", () => ({
+vi.mock("../services/bookLookup", async () => ({
+  // The real joinNames: the add-book form uses it for BD / Manga authors.
+  joinNames: (await vi.importActual<typeof import("../services/bookLookup")>("../services/bookLookup")).joinNames,
   ALL_REFRESH_FIELDS: { title: true, author: true, cover: true, category: true, volume: true, publisher: true, editorCollection: true, originalTitle: true },
   lookupBookByIsbn: (isbn: string) => lookupBookByIsbnMock(isbn),
   buildBookFormFromMetadata: (metadata: Record<string, unknown>, current: Record<string, unknown>) => ({
@@ -73,7 +85,7 @@ describe("BooksPage barcode scanner", () => {
 
   it("opens the scanner popup and asks for the rear camera", async () => {
     setupCamera();
-    render(<BooksPage />);
+    renderBooksPage();
 
     openScannerModal();
 
@@ -97,7 +109,7 @@ describe("BooksPage barcode scanner", () => {
       sources: ["BnF"],
     });
 
-    render(<BooksPage />);
+    renderBooksPage();
     openScannerModal();
 
     await waitFor(() => {
@@ -120,7 +132,7 @@ describe("BooksPage barcode scanner", () => {
       .mockResolvedValue([{ rawValue: "9782344059487", format: "ean_13" }]);
     lookupBookByIsbnMock.mockResolvedValue({ title: "Goetz" });
 
-    render(<BooksPage />);
+    renderBooksPage();
     openScannerModal();
 
     await waitFor(
@@ -132,7 +144,7 @@ describe("BooksPage barcode scanner", () => {
 
   it("shows a clear message when camera permission is denied", async () => {
     getUserMediaMock.mockRejectedValue({ name: "NotAllowedError" });
-    render(<BooksPage />);
+    renderBooksPage();
 
     openScannerModal();
 
@@ -144,7 +156,7 @@ describe("BooksPage barcode scanner", () => {
   it("lets the user type an ISBN when scanning is not possible", async () => {
     getUserMediaMock.mockRejectedValue({ name: "NotFoundError" });
     lookupBookByIsbnMock.mockResolvedValue({ title: "Goetz" });
-    render(<BooksPage />);
+    renderBooksPage();
     openScannerModal();
 
     const manualInput = await screen.findByLabelText("ISBN typed manually");
@@ -169,7 +181,7 @@ describe("BooksPage barcode scanner", () => {
       .mockReturnValue({ translate: vi.fn(), rotate: vi.fn(), drawImage: vi.fn() } as never);
     lookupBookByIsbnMock.mockResolvedValue({ title: "Goetz" });
 
-    render(<BooksPage />);
+    renderBooksPage();
     openScannerModal();
 
     // Live video frames find nothing; only the uploaded photo contains the barcode.

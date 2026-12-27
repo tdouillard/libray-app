@@ -1,7 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { STATUS_META, STATUS_ORDER } from "../bookStatus";
+import { STATUS_META, STATUS_ORDER, statusKey } from "../bookStatus";
 import { displayTitle } from "../bookTitle";
 import { useCoverColors } from "../hooks/useCoverColors";
+import { useI18n } from "../i18n/I18nContext";
+import type { MessageKey } from "../i18n";
 import {
   fallbackColor,
   inkFor,
@@ -11,15 +13,15 @@ import {
   spineGeometry,
 } from "../services/spines";
 import type { Hsl } from "../services/spines";
-import { buildLibrarySummary } from "../services/shelfExport";
+import { buildLibrarySummary, statusCountText } from "../services/shelfExport";
 import { BOOK_KINDS } from "../types";
 import type { Book, BookKind } from "../types";
 import "./ShelfView.css";
 
-const KIND_META: Record<BookKind, { label: string; icon: string; tint: string }> = {
-  Book: { label: "Books", icon: "📖", tint: "#f59e0b" },
-  BD: { label: "BD", icon: "🎨", tint: "#3b82f6" },
-  Manga: { label: "Manga", icon: "🈶", tint: "#ec4899" },
+const KIND_META: Record<BookKind, { label: MessageKey; icon: string; tint: string }> = {
+  Book: { label: "bookList.shelf.kind.Book", icon: "📖", tint: "#f59e0b" },
+  BD: { label: "bookList.shelf.kind.BD", icon: "🎨", tint: "#3b82f6" },
+  Manga: { label: "bookList.shelf.kind.Manga", icon: "🈶", tint: "#ec4899" },
 };
 
 /** Ms between two books in the intro animation (shrunk for big libraries so it never exceeds ~4 s). */
@@ -68,6 +70,7 @@ interface SpineProps {
 
 const Spine = memo(function Spine({ item, entering, selected, onSelect, onHover }: SpineProps) {
   const { book, series, volume, width, height, color } = item;
+  const { t } = useI18n();
   const ref = useRef<HTMLButtonElement>(null);
 
   /* Intro animation: the spine flies in diagonally from the bottom-left corner of its shelf card to its slot. */
@@ -99,7 +102,7 @@ const Spine = memo(function Spine({ item, entering, selected, onSelect, onHover 
     <button
       ref={ref}
       type="button"
-      aria-label={`${displayTitle(book)} by ${book.author}`}
+      aria-label={t("bookList.byline", { title: displayTitle(book), author: book.author })}
       aria-pressed={selected || undefined}
       className={`sv-spine sv-${kind} ${selected ? "is-selected" : ""}`}
       style={{ width, height, backgroundColor: bg, ...spineVars(kind, color) }}
@@ -159,6 +162,7 @@ function prefersReducedMotion() {
 
 /** The whole library as bookcases: one shelf card per category (Book / BD / Manga), spines coloured like their covers. */
 export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: ShelfViewProps) {
+  const { t } = useI18n();
   const covers = useCoverColors(books);
   const [width, setWidth] = useState(1000);
   const [hover, setHover] = useState<{ book: Book; x: number; y: number } | null>(null);
@@ -227,9 +231,9 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
       link.download = "library-shelves.png";
       link.href = dataUrl;
       link.click();
-      flash("PNG saved");
+      flash(t("bookList.shelf.pngSaved"));
     } catch {
-      flash("Export failed");
+      flash(t("bookList.shelf.exportFailed"));
     } finally {
       setExporting(false);
     }
@@ -238,9 +242,9 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
   const copySummary = async () => {
     try {
       await navigator.clipboard.writeText(buildLibrarySummary(books));
-      flash("Summary copied");
+      flash(t("bookList.shelf.summaryCopied"));
     } catch {
-      flash("Copy failed");
+      flash(t("bookList.shelf.copyFailed"));
     }
   };
 
@@ -255,17 +259,17 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
         <button
           type="button"
           onClick={copySummary}
-          className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+          className="min-h-9 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50"
         >
-          📋 Copy summary
+          {t("bookList.shelf.copySummary")}
         </button>
         <button
           type="button"
           onClick={exportPng}
           disabled={exporting}
-          className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="min-h-9 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
-          🖼️ Export PNG
+          {t("bookList.shelf.exportPng")}
         </button>
       </div>
       <div ref={measureRef} className="space-y-5">
@@ -284,7 +288,7 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
         return (
           <section
             key={kind}
-            aria-label={meta.label}
+            aria-label={t(meta.label)}
             className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
           >
             <header className="flex flex-wrap items-center gap-3 px-5 pt-4">
@@ -296,11 +300,11 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
                 {meta.icon}
               </span>
               <h3 className="text-base font-semibold text-slate-900">
-                {meta.label}{" "}
+                {t(meta.label)}{" "}
                 <span className="ml-1 font-medium tabular-nums text-slate-500">{visible}</span>
               </h3>
               <div className="ml-auto flex items-center gap-3 text-xs text-slate-500">
-                <span>{counts.map(({ status, count }) => `${count} ${STATUS_META[status].label.toLowerCase()}`).join(" · ")}</span>
+                <span>{counts.map(({ status, count }) => statusCountText(status, count)).join(" · ")}</span>
                 <span aria-hidden="true" className="flex h-1.5 w-28 overflow-hidden rounded-full bg-slate-100">
                   {counts.map(({ status, count }) => (
                     <span
@@ -354,7 +358,7 @@ export function ShelfView({ books, onSelectBook, checkedIds, animate = true }: S
           <b className="block text-[13px]">{displayTitle(hover.book)}</b>
           <div className="text-slate-500">{hover.book.author}</div>
           <span className="mt-1.5 inline-block rounded-full bg-slate-100 px-2 text-[11px] text-slate-700">
-            {KIND_META[hover.book.kind].label} · {STATUS_META[hover.book.status].label}
+            {t(KIND_META[hover.book.kind].label)} · {t(statusKey(hover.book.status))}
           </span>
         </div>
       )}

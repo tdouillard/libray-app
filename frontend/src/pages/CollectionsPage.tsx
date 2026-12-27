@@ -16,6 +16,8 @@ import {
   type SeriesQuery,
 } from "../collections/types";
 import type { Book, Collection } from "../types";
+import { LoadError } from "../components/LoadError";
+import { useToast } from "../components/Toast";
 import { accentForKey } from "../components/collections/accent";
 import { ActivityPanel } from "../components/collections/ActivityPanel";
 import { AutoCollectionCard } from "../components/collections/AutoCollectionCard";
@@ -71,8 +73,9 @@ function Section({
 
 export function CollectionsPage() {
   const { t } = useI18n();
-  const { books, collections, isLoading, addCollection, deleteCollection } = useLibraryData();
-  const auto = useAutoCollections(books, collections, isLoading);
+  const { books, collections, isLoading, loadError, refreshLibrary, addCollection, deleteCollection } = useLibraryData();
+  const toast = useToast();
+  const auto = useAutoCollections(books, collections, isLoading || Boolean(loadError));
   const { result, settings, prefs, setPrefs } = auto;
 
   const [query, setQuery] = useState("");
@@ -210,20 +213,24 @@ export function CollectionsPage() {
   const previewCollection = previewId ? auto.findById(previewId) : undefined;
   const visibleCount = autoInView.length + savedInView.length;
 
+  /** Neither window stays open for these two: a failure is said in a message. */
+  const saveFailed = (error: unknown) =>
+    toast({ tone: "error", message: t("error.saveFailed", { message: error instanceof Error ? error.message : t("error.generic") }) });
+
   const handleConvert = (collection: AutoCollection) => {
-    void addCollection({
+    addCollection({
       id: crypto.randomUUID(),
       name: collection.name,
       description: "",
       accent: accentForKey(collection.id),
       type: GROUPING_TO_TYPE[collection.grouping],
       bookIds: [...collection.bookIds],
-    });
+    }).catch(saveFailed);
   };
 
   const handleDelete = (collection: Collection) => {
     if (window.confirm(t("collections.index.deleteConfirm", { name: collection.name }))) {
-      void deleteCollection(collection.id);
+      deleteCollection(collection.id).catch(saveFailed);
     }
   };
 
@@ -263,6 +270,8 @@ export function CollectionsPage() {
         {t("collections.index.loading")}
       </div>
     );
+  } else if (loadError) {
+    content = <LoadError message={loadError} onRetry={() => void refreshLibrary()} />;
   } else if (visibleCount === 0) {
     const message = searching
       ? t("collections.index.noMatch", { query: query.trim() })

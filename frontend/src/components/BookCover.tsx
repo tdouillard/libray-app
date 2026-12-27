@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Book, BookKind } from "../types";
 import { isbnCoverCandidates, isPlaceholderSize } from "../services/covers";
+import { useI18n } from "../i18n/I18nContext";
 
 const PLACEHOLDER: Record<BookKind, { tone: string; icon: JSX.Element }> = {
   Book: {
@@ -56,6 +57,7 @@ interface BookCoverProps {
  * cover in on top; if the image is missing, broken or a 1px stub, the placeholder simply stays.
  */
 export function BookCover({ book, variant = "full", className = "" }: BookCoverProps) {
+  const { t } = useI18n();
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const url = coverCandidates(book).find((candidate) => !failedUrls.includes(candidate)) ?? null;
@@ -63,6 +65,7 @@ export function BookCover({ book, variant = "full", className = "" }: BookCoverP
   const placeholder = PLACEHOLDER[book.kind] ?? PLACEHOLDER.Book;
   const showImage = url !== null;
   const full = variant === "full";
+  const kindLabel = t(`collections.kind.${book.kind}` as const);
 
   return (
     <div className={`relative h-full w-full overflow-hidden ${placeholder.tone} ${className}`}>
@@ -82,7 +85,7 @@ export function BookCover({ book, variant = "full", className = "" }: BookCoverP
         {full && (
           <>
             <span className="line-clamp-3 text-xs font-semibold leading-tight text-slate-600">{book.title}</span>
-            <span className="text-[10px] font-medium uppercase tracking-widest opacity-70">{book.kind}</span>
+            <span className="text-[10px] font-medium uppercase tracking-widest opacity-70">{kindLabel}</span>
           </>
         )}
       </div>
@@ -90,7 +93,7 @@ export function BookCover({ book, variant = "full", className = "" }: BookCoverP
       {showImage && (
         <img
           src={url}
-          alt={`Cover of ${book.title}`}
+          alt={t("bookList.coverOf", { title: book.title })}
           loading="lazy"
           onLoad={(event) => {
             if (isPlaceholderSize(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)) {

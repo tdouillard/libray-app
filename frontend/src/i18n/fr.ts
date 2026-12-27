@@ -6,6 +6,13 @@ import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
 import * as errorLog from "./parts/errorLog";
+import * as books from "./parts/books";
+import * as bookList from "./parts/bookList";
+import * as addBook from "./parts/addBook";
+import * as bookDetail from "./parts/bookDetail";
+import * as scanPage from "./parts/scanPage";
+import * as stats from "./parts/stats";
+import * as dataTransfer from "./parts/dataTransfer";
 
 const fr: Dictionary = {
   ...collectionsShared.fr,
@@ -15,6 +22,29 @@ const fr: Dictionary = {
   ...shelfAi.fr,
   ...shelfQuality.fr,
   ...errorLog.fr,
+  ...books.fr,
+  ...bookList.fr,
+  ...addBook.fr,
+  ...bookDetail.fr,
+  ...scanPage.fr,
+  ...stats.fr,
+  ...dataTransfer.fr,
+
+  "common.close": "Fermer",
+  "common.undo": "Annuler",
+  "common.retry": "Réessayer",
+  "toast.close": "Fermer le message",
+  "status.owned": "Possédé",
+  "status.reading": "En cours",
+  "status.borrowed": "Emprunté",
+  "status.wishlist": "Envie",
+  "nav.stats": "Stats",
+  "notFound.title": "Page introuvable",
+  "notFound.body": "Cette adresse ne mène nulle part dans votre bibliothèque.",
+  "notFound.back": "Retour aux livres",
+  "error.loadTitle": "Votre bibliothèque n’a pas pu être chargée",
+  "error.loadHint": "Vos livres sont en sécurité. Vérifiez votre connexion, puis réessayez.",
+  "error.saveFailed": "La modification n’a pas pu être enregistrée : {message}",
 
   "app.tagline": "Bibliothèque personnelle",
 

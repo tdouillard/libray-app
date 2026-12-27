@@ -1,7 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { LANG_KEY } from "hub/kit";
+import { setLanguage } from "../i18n";
 import { I18nProvider } from "../i18n/I18nContext";
+import { DRAFT_KEY } from "../services/batchDraft";
 import { AiError } from "../services/shelfAi";
 import type { ShelfMatch } from "../services/shelfSearch";
 import { BatchScanPage } from "./BatchScanPage";
@@ -32,6 +35,11 @@ const mocks = vi.hoisted(() => {
     quick: vi.fn(),
     thorough: vi.fn(),
     lookup: vi.fn(),
+    /** The library: its books (by ISBN, title and volume) and the save. */
+    library: { books: [] as Array<{ isbn: string; title: string; volume: string }>, addBooks: vi.fn() },
+    auth: { isAdmin: false, user: undefined as { id: string } | undefined },
+    /** The barcode scanner's callback, kept so that a test can read a barcode. */
+    scan: { onIsbn: undefined as ((isbn: string) => void) | undefined },
   };
 });
 
@@ -55,19 +63,22 @@ vi.mock("../services/shelfSearch", async (importOriginal) => ({
   createShelfSearcher: () => ({ learn: vi.fn(), quick: mocks.quick, thorough: mocks.thorough }),
 }));
 vi.mock("../services/bookLookup", () => ({ lookupBookReport: mocks.lookup }));
-vi.mock("../hooks/useLibraryData", () => ({ useLibraryData: () => ({ books: [], addBooks: vi.fn() }) }));
+vi.mock("../hooks/useLibraryData", () => ({ useLibraryData: () => mocks.library }));
 vi.mock("../hooks/useBarcodeScanner", () => ({
-  useBarcodeScanner: () => ({
-    error: "",
-    hint: "",
-    isStarting: false,
-    torchAvailable: false,
-    torchOn: false,
-    toggleTorch: vi.fn(),
-    restart: vi.fn(),
-  }),
+  useBarcodeScanner: (options: { onIsbn: (isbn: string) => void }) => {
+    mocks.scan.onIsbn = options.onIsbn;
+    return {
+      error: "",
+      hint: "",
+      isStarting: false,
+      torchAvailable: false,
+      torchOn: false,
+      toggleTorch: vi.fn(),
+      restart: vi.fn(),
+    };
+  },
 }));
-vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ isAdmin: false }) }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => mocks.auth }));
 
 const ISBN = "9782344059487";
 const sure: ShelfMatch = { confidence: "sure", candidates: [{ isbn: ISBN, title: "Goetz", french: true, score: 1 }] };
@@ -77,7 +88,7 @@ const aborted = (signal: AbortSignal | undefined) =>
   new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError"))));
 
 function renderPage() {
-  render(
+  return render(
     <MemoryRouter>
       <I18nProvider>
         <BatchScanPage />
@@ -96,6 +107,10 @@ describe("BatchScanPage (shelf photos)", () => {
     vi.clearAllMocks();
     // The batch is kept in localStorage: each test starts with an empty one.
     localStorage.clear();
+    mocks.library.books = [];
+    mocks.library.addBooks.mockResolvedValue(undefined);
+    mocks.auth.user = undefined;
+    mocks.scan.onIsbn = undefined;
     mocks.ai.reset();
     mocks.available.value = true;
     mocks.readDevice.mockResolvedValue(undefined);
@@ -297,5 +312,150 @@ describe("BatchScanPage (shelf photos)", () => {
     // Tapping it goes to the list to review, where the picked book is.
     await userEvent.click(notice);
     expect(screen.getByRole("button", { name: "Add 1 book to library" })).toBeEnabled();
+  });
+});
+
+const ISBN_ROW = "9782344059487";
+const savedBook = (over: Record<string, unknown> = {}) => ({
+  id: "1",
+  isbn: ISBN_ROW,
+  kind: "BD",
+  status: "found",
+  owned: false,
+  confirmed: false,
+  title: "Goetz",
+  ...over,
+});
+/** The draft the page writes, as the page would find it on the next visit. */
+const saveDraft = (main: unknown[], over: Record<string, unknown> = {}) =>
+  localStorage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, userId: null, savedAt: Date.now(), main, rescan: [], ...over }));
+
+describe("BatchScanPage (the batch is kept)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mocks.library.books = [];
+    mocks.library.addBooks.mockResolvedValue(undefined);
+    mocks.auth.user = undefined;
+    mocks.scan.onIsbn = undefined;
+    mocks.readDevice.mockResolvedValue(undefined);
+    mocks.readAi.mockResolvedValue(undefined);
+    mocks.quick.mockResolvedValue(none);
+    mocks.thorough.mockResolvedValue(none);
+    mocks.lookup.mockResolvedValue({ result: { title: "Goetz" }, trace: [] });
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem(LANG_KEY);
+    setLanguage("en");
+  });
+
+  it("keeps the batch when the page is left, and brings it back on the next visit", async () => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      events.onRead("a", [{ title: "GOETZ FANE" }]);
+    });
+    mocks.quick.mockResolvedValue(sure);
+    const first = renderPage();
+    choosePhoto("shelf.jpg");
+    expect(await screen.findByText("Goetz")).toBeInTheDocument();
+    first.unmount();
+
+    renderPage();
+    expect(await screen.findByText("1 book from your last scan is back.")).toBeInTheDocument();
+    expect(screen.getByText("Goetz")).toBeInTheDocument();
+  });
+
+  it("says the batch of the last visit is back, and asks once in place before clearing it", async () => {
+    saveDraft([savedBook()]);
+    renderPage();
+    expect(await screen.findByText("1 book from your last scan is back.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear the list" }));
+    expect(screen.getByText("Remove every book from the list?")).toBeInTheDocument();
+    expect(screen.getByText("Goetz")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Goetz")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear the list" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, clear the list" }));
+    expect(screen.queryByText("Goetz")).toBeNull();
+    expect(screen.queryByText(/is back\./)).toBeNull();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it("dismisses the notice and keeps the batch", async () => {
+    saveDraft([savedBook()]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(screen.queryByText(/is back\./)).toBeNull();
+    expect(screen.getByText("Goetz")).toBeInTheDocument();
+  });
+
+  it("does not show the batch of another account, and deletes it", () => {
+    mocks.auth.user = { id: "u2" };
+    saveDraft([savedBook()], { userId: "u1" });
+    renderPage();
+    expect(screen.queryByText(/is back\./)).toBeNull();
+    expect(screen.queryByText("Goetz")).toBeNull();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it("looks up again, once, a book whose lookup the reload cut short", async () => {
+    saveDraft([savedBook({ status: "loading", title: undefined })]);
+    renderPage();
+    expect(await screen.findByText("Goetz")).toBeInTheDocument();
+    expect(mocks.lookup).toHaveBeenCalledTimes(1);
+    expect(mocks.lookup).toHaveBeenCalledWith(ISBN_ROW, { kind: "BD" });
+  });
+
+  it("leaves out the books the library already has, until they are added for this batch", async () => {
+    mocks.library.books = [{ isbn: ISBN_ROW, title: "Goetz", volume: "" }];
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      events.onRead("a", [{ title: "GOETZ FANE" }]);
+    });
+    mocks.quick.mockResolvedValue(sure);
+    renderPage();
+    choosePhoto("shelf.jpg");
+
+    expect(await screen.findByText("Owned")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add 0 books to library" })).toBeDisabled();
+    expect(screen.getByText("1 book already in your library: not added")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add them too" }));
+    expect(screen.queryByText(/already in your library/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 book to library" }));
+
+    expect(mocks.library.addBooks).toHaveBeenCalledTimes(1);
+    expect(mocks.library.addBooks.mock.calls[0][0]).toEqual([expect.objectContaining({ isbn: ISBN_ROW })]);
+    expect(await screen.findByRole("link", { name: "View library" })).toBeInTheDocument();
+  });
+
+  it("says the whole main controls in French, with no English left", async () => {
+    window.localStorage.setItem(LANG_KEY, "fr");
+    saveDraft([savedBook({ kind: "Book" })]);
+    renderPage();
+
+    expect(await screen.findByText("1 livre de votre dernier scan est revenu.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ajouter 1 livre à la bibliothèque" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "À vérifier (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "📖 Livre" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Relancer/ })).toBeInTheDocument();
+    const text = document.body.textContent ?? "";
+    for (const english of ["Restart", "Apply to all", "New scans", "To review", "Type ISBN", "Validate", "Rescan later", "Remove", "Add 1 book"]) {
+      expect(text).not.toContain(english);
+    }
+  });
+
+  it("announces a barcode with its title once it is looked up, and a repeated one as already in the batch", async () => {
+    renderPage();
+    act(() => mocks.scan.onIsbn?.(ISBN_ROW));
+    expect(await screen.findByText("Goetz added")).toHaveAttribute("aria-live", "polite");
+
+    act(() => mocks.scan.onIsbn?.(ISBN_ROW));
+    expect(screen.getByText("Already in this batch")).toHaveAttribute("aria-live", "polite");
+    // Said once: the title is not repeated on the next render.
+    expect(screen.queryByText("Goetz added")).toBeNull();
   });
 });

@@ -29,6 +29,8 @@ export interface Book {
   cover: string;
   rating: number;
   collectionIds: string[];
+  /** When the book was added (ISO date). Set by the database: missing on a book added since the page was loaded. */
+  createdAt?: string;
 }
 
 export interface Collection {

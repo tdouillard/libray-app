@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ScannedBookRow } from "../components/ScannedBookRow";
-import { isSavable, toBooks, useScanBatch } from "../hooks/useScanBatch";
+import { ScanRestoreNotice } from "../components/ScanRestoreNotice";
+import { ScanSaveBar } from "../components/ScanSaveBar";
+import { ScanToast, type ScanToastMessage } from "../components/ScanToast";
+import { isReady, isSavable, toBooks, useScanBatch, type ScannedBook } from "../hooks/useScanBatch";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useWakeLock } from "../hooks/useWakeLock";
 import { useLibraryData } from "../hooks/useLibraryData";
@@ -16,13 +19,15 @@ import { logError } from "../services/errorLogs";
 import { logScanFailure } from "../services/scanLogs";
 import { BOOK_KINDS, type BookKind } from "../types";
 
-const kindLabels: Record<BookKind, string> = { Book: "📖 Book", BD: "🎨 BD", Manga: "🈶 Manga" };
+const KIND_ICON: Record<BookKind, string> = { Book: "📖", BD: "🎨", Manga: "🈶" };
 const kindActive: Record<BookKind, string> = {
   Book: "bg-sky-700 text-white",
   BD: "bg-amber-700 text-white",
   Manga: "bg-pink-700 text-white",
 };
 const TOAST_MS = 5000;
+/** The bar fixed at the bottom is measured; until then it is taken to be this tall, in px. */
+const DEFAULT_BAR_PX = 96;
 
 function beep() {
   try {
@@ -42,16 +47,11 @@ function beep() {
   }
 }
 
-interface Toast {
-  message: string;
-  undo?: () => void;
-}
-
 export function BatchScanPage() {
   const { books, addBooks } = useLibraryData();
-  // The library books: a book in another edition of one already owned is flagged.
-  const batch = useScanBatch(books);
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
+  // The batch is kept for this account: another one that uses the device does not see it.
+  const batch = useScanBatch(books, user?.id);
   const { t } = useI18n();
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -64,22 +64,44 @@ export function BatchScanPage() {
   const [manualIsbn, setManualIsbn] = useState("");
   const [showManual, setShowManual] = useState(false);
   const [message, setMessage] = useState("");
-  const [toast, setToast] = useState<Toast | null>(null);
+  /** Read by screen readers only: the result of the last scan, said once. */
+  const [announcement, setAnnouncement] = useState("");
+  /** The barcode just read: announced with its title, once its lookup has answered. */
+  const awaitingIsbn = useRef("");
+  const [toast, setToast] = useState<ScanToastMessage | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  /** Books already in the library are not saved again, unless the user adds them for this batch. */
+  const [includeOwned, setIncludeOwned] = useState(false);
+  /** How many books the draft brought back when the page opened: the notice is dismissed or cleared. */
+  const [restoredNote, setRestoredNote] = useState(batch.restored);
   const toastTimer = useRef<number>();
   const shelfInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(DEFAULT_BAR_PX);
   const ai = useAiSettings();
   const aiOn = AI_READING_AVAILABLE && ai.enabled && ai.consent;
 
-  const showToast = useCallback((next: Toast) => {
+  const showToast = useCallback((next: ScanToastMessage) => {
     window.clearTimeout(toastTimer.current);
     setToast(next);
     toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
   }, []);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  // The save bar's height: the list is not hidden under it, and the toast sits just above it, on a phone too.
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const measure = () => setBarHeight(bar.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
 
   const shelf = useShelfQueue({
     addDetected: (spine, shelfKind, match) => batch.addDetected(spine, shelfKind, match),
@@ -109,12 +131,24 @@ export function BatchScanPage() {
         window.setTimeout(() => setFlash(false), 300);
         navigator.vibrate?.(50);
         beep();
+        awaitingIsbn.current = normalizeIsbn(isbn) ?? "";
       } else if (result === "duplicate") {
-        setMessage(`Already in this batch (${isbn})`);
+        setMessage(t("scanPage.duplicate", { isbn }));
+        setAnnouncement(t("scanPage.announceDuplicate"));
       }
     },
-    [batch]
+    [batch, t]
   );
+
+  // Runs after each render, but only acts once per scan: the flag is cleared when the title is announced.
+  useEffect(() => {
+    const isbn = awaitingIsbn.current;
+    if (!isbn) return;
+    const book = batch.main.find((b) => b.isbn === isbn);
+    if (!book || book.status === "loading") return;
+    awaitingIsbn.current = "";
+    setAnnouncement(t("scanPage.announceAdded", { title: book.title || t("scanPage.unknownTitle") }));
+  });
 
   // Paused until the shelf photos are done: looking for barcodes takes the processor time the reading needs.
   const scanner = useBarcodeScanner({ videoRef, active: !busy, continuous: true, onIsbn: handleIsbn });
@@ -122,7 +156,7 @@ export function BatchScanPage() {
   const handleManual = (event: React.FormEvent) => {
     event.preventDefault();
     if (!normalizeIsbn(manualIsbn)) {
-      setMessage("This is not a valid ISBN (check the digits printed under the barcode).");
+      setMessage(t("scanPage.invalidIsbn"));
       logScanFailure({ isbn: manualIsbn.trim(), kind: kindRef.current, reason: "invalid" });
       return;
     }
@@ -150,17 +184,28 @@ export function BatchScanPage() {
 
   const handleRemove = (id: string) => {
     const undo = batch.remove(id);
-    showToast({ message: "Book removed", undo });
+    showToast({ message: t("scanPage.removed"), undo });
   };
 
-  const savableMain = batch.main.filter(isSavable);
-  const savableRescan = batch.rescan.filter(isSavable);
+  const clearList = () => {
+    batch.clearAll();
+    setRestoredNote(0);
+    setIncludeOwned(false);
+    setMessage("");
+    setSaveError("");
+  };
+
+  // Owned books are left out of the save unless the user adds them for this batch.
+  const saveable = (b: ScannedBook) => (includeOwned ? isReady(b) : isSavable(b));
+  const savableMain = batch.main.filter(saveable);
+  const savableRescan = batch.rescan.filter(saveable);
   // The books the app picked for the user, among those to save: they are checked before saving.
   const autoMain = savableMain.filter((b) => b.autoSelected);
+  const heldOwned = [...batch.main, ...batch.rescan].filter((b) => b.owned && isReady(b)).length;
   const mainRef = useRef<HTMLElement>(null);
   const pendingLookups = [...batch.main, ...batch.rescan].filter((b) => b.status === "loading").length;
 
-  const save = async (items: typeof savableMain) => {
+  const save = async (items: ScannedBook[]) => {
     if (items.length === 0 || saving) return;
     setSaving(true);
     setSaveError("");
@@ -174,11 +219,12 @@ export function BatchScanPage() {
       const detail = Object.entries(counts)
         .map(([k, n]) => `${n} ${k}`)
         .join(", ");
-      showToast({ message: `✔ ${items.length} added to your library (${detail})` });
+      showToast({ message: t(items.length === 1 ? "scanPage.savedOne" : "scanPage.savedMany", { n: items.length, detail }), libraryLink: true });
+      setIncludeOwned(false);
     } catch (error) {
       console.error(error);
       logError("save-books", error, { books: items.length });
-      setSaveError(error instanceof Error ? error.message : "Could not save the books. Your list is kept, try again.");
+      setSaveError(error instanceof Error ? error.message : t("scanPage.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -210,13 +256,7 @@ export function BatchScanPage() {
   const renderList = (variant: "main" | "rescan") => {
     const list = variant === "main" ? batch.main : batch.rescan;
     if (list.length === 0) {
-      return (
-        <p className="p-6 text-center text-sm text-slate-400">
-          {variant === "main"
-            ? "Scan a barcode: books appear here instantly."
-            : "Books you flag with ↻ wait here for a second look."}
-        </p>
-      );
+      return <p className="p-6 text-center text-sm text-slate-400">{t(variant === "main" ? "scanPage.emptyMain" : "scanPage.emptyRescan")}</p>;
     }
     return (
       <ul className="space-y-2">
@@ -233,7 +273,11 @@ export function BatchScanPage() {
     }`;
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden pb-24 lg:overflow-x-visible">
+    <div className="w-full max-w-full overflow-x-hidden lg:overflow-x-visible" style={{ paddingBottom: barHeight + 16 }}>
+      {/* Read by screen readers when a scan has a result: the text does not change on each render, so it is said once. */}
+      <p className="sr-only" aria-live="polite">
+        {announcement}
+      </p>
       {/* Outside the camera column: on a phone that column is hidden while the panels are shown, and the pickers must stay usable. */}
       <input
         ref={shelfInput}
@@ -266,14 +310,10 @@ export function BatchScanPage() {
                 flash ? "border-emerald-400 shadow-[0_0_0_999px_rgba(34,197,94,0.2)]" : "border-white/70"
               }`}
             />
-            {scanner.isStarting && (
-              <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">Starting camera…</p>
-            )}
-            <span className="absolute left-3 top-3 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">
-              ● LIVE
-            </span>
+            {scanner.isStarting && <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">{t("scanPage.startingCamera")}</p>}
+            <span className="absolute left-3 top-3 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{t("scanPage.live")}</span>
             <span className="absolute right-3 top-3 rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-slate-900">
-              {batch.main.length + batch.rescan.length} scanned
+              {t("scanPage.scannedCount", { n: batch.main.length + batch.rescan.length })}
             </span>
             <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-2 sm:p-3">
               {scanner.torchAvailable ? (
@@ -282,7 +322,7 @@ export function BatchScanPage() {
                   onClick={() => void scanner.toggleTorch()}
                   className="rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-xs text-white sm:text-sm"
                 >
-                  {scanner.torchOn ? "🔦 Off" : "🔦 Light"}
+                  {scanner.torchOn ? t("scanPage.torchOff") : t("scanPage.torchOn")}
                 </button>
               ) : (
                 <span />
@@ -293,14 +333,14 @@ export function BatchScanPage() {
                   onClick={scanner.restart}
                   className="whitespace-nowrap rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-xs text-white sm:text-sm"
                 >
-                  Restart
+                  {t("scanPage.restart")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowManual((v) => !v)}
                   className="whitespace-nowrap rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-xs text-white sm:text-sm"
                 >
-                  ⌨ Type ISBN
+                  {t("scanPage.typeIsbn")}
                 </button>
               </div>
             </div>
@@ -313,11 +353,11 @@ export function BatchScanPage() {
                 onChange={(e) => setManualIsbn(e.target.value)}
                 inputMode="numeric"
                 placeholder="978 2 344 05948 7"
-                aria-label="ISBN typed manually"
+                aria-label={t("scanPage.typedIsbn")}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400"
               />
               <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">
-                Add
+                {t("scanPage.add")}
               </button>
             </form>
           )}
@@ -358,7 +398,7 @@ export function BatchScanPage() {
           )}
 
           <div className="mt-2 flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1">
-            <span className="basis-full px-2 text-xs font-semibold text-slate-500 sm:basis-auto lg:basis-full">New scans:</span>
+            <span className="basis-full px-2 text-xs font-semibold text-slate-500 sm:basis-auto lg:basis-full">{t("scanPage.newScans")}</span>
             {BOOK_KINDS.map((k) => (
               <button
                 key={k}
@@ -369,24 +409,27 @@ export function BatchScanPage() {
                   kind === k ? kindActive[k] : "text-slate-600"
                 }`}
               >
-                {kindLabels[k]}
+                {KIND_ICON[k]} {t(`collections.kind.${k}` as const)}
               </button>
             ))}
             <button
               type="button"
-              title="Set every book in both lists to the selected type"
+              title={t("scanPage.applyAllHint")}
               onClick={() => {
                 batch.setAllKinds(kind);
-                showToast({ message: `All set to ${kind}` });
+                showToast({ message: t("scanPage.allSet", { kind }) });
               }}
               className="whitespace-nowrap rounded-xl border border-dashed border-slate-400 bg-slate-50 px-2 py-2 text-xs text-slate-700"
             >
-              Apply to all
+              {t("scanPage.applyAll")}
             </button>
           </div>
         </div>
 
         <div className="min-w-0">
+          {restoredNote > 0 && (
+            <ScanRestoreNotice count={restoredNote} onClear={clearList} onDismiss={() => setRestoredNote(0)} />
+          )}
           {panelsOpen && (
             <div ref={progressRef} className="mb-3 scroll-mt-20">
               {/* On a phone the camera column is hidden now: the same pickers are here, above the panels. */}
@@ -433,24 +476,24 @@ export function BatchScanPage() {
           )}
           <div className="flex rounded-full border border-slate-200 bg-white p-1 lg:hidden" role="tablist">
             <button type="button" role="tab" aria-selected={tab === "main"} className={tabClass(tab === "main")} onClick={() => setTab("main")}>
-              To review ({batch.main.length})
+              {t("scanPage.toReview", { n: batch.main.length })}
             </button>
             <button type="button" role="tab" aria-selected={tab === "rescan"} className={tabClass(tab === "rescan")} onClick={() => setTab("rescan")}>
-              Rescan ({batch.rescan.length})
+              {t("scanPage.rescanTab", { n: batch.rescan.length })}
             </button>
           </div>
 
           <div className="mt-3 grid grid-cols-1 gap-3 lg:mt-0 lg:grid-cols-2">
             <section ref={mainRef} className={`rounded-3xl border border-slate-200 bg-white p-3 ${tab === "main" ? "" : "hidden lg:block"}`}>
               <h2 className="mb-2 px-2 text-xs font-bold uppercase tracking-widest text-slate-500">
-                To review ({batch.main.length})
+                {t("scanPage.toReview", { n: batch.main.length })}
               </h2>
               {renderList("main")}
             </section>
 
             <section className={`rounded-3xl border border-slate-200 bg-white p-3 ${tab === "rescan" ? "" : "hidden lg:block"}`}>
               <h2 className="mb-2 px-2 text-xs font-bold uppercase tracking-widest text-slate-500">
-                Rescan ({batch.rescan.length})
+                {t("scanPage.rescanTab", { n: batch.rescan.length })}
               </h2>
               {renderList("rescan")}
               {savableRescan.length > 0 && (
@@ -460,7 +503,7 @@ export function BatchScanPage() {
                   onClick={() => void save(savableRescan)}
                   className="mt-3 w-full rounded-xl border border-slate-300 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  Add these {savableRescan.length} to library
+                  {t("scanPage.rescanSave", { n: savableRescan.length })}
                 </button>
               )}
             </section>
@@ -468,59 +511,20 @@ export function BatchScanPage() {
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white px-4 py-3">
-        <div className="mx-auto flex max-w-xl flex-col items-center gap-1">
-          {saveError && (
-            <p className="text-sm text-red-600" role="alert">
-              {saveError}
-            </p>
-          )}
-          {autoMain.length > 0 && (
-            <button type="button" onClick={showAuto} className="text-xs font-semibold text-teal-800 underline">
-              {t("scan.shelf.autoNotice", { n: autoMain.length })}
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={savableMain.length === 0 || saving}
-            onClick={() => void save(savableMain)}
-            className="w-full rounded-2xl bg-slate-900 py-3 text-base font-bold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving
-              ? "Saving…"
-              : saveError
-                ? `Retry: add ${savableMain.length} book${savableMain.length === 1 ? "" : "s"} to library`
-                : `Add ${savableMain.length} book${savableMain.length === 1 ? "" : "s"} to library`}
-          </button>
-          {pendingLookups > 0 && <p className="text-xs text-slate-500">{pendingLookups} lookup(s) in progress…</p>}
-        </div>
-      </div>
+      <ScanSaveBar
+        barRef={barRef}
+        count={savableMain.length}
+        saving={saving}
+        saveError={saveError}
+        autoCount={autoMain.length}
+        ownedCount={includeOwned ? 0 : heldOwned}
+        pendingLookups={pendingLookups}
+        onSave={() => void save(savableMain)}
+        onShowAuto={showAuto}
+        onAddOwned={() => setIncludeOwned(true)}
+      />
 
-      {toast && (
-        <div
-          className="fixed bottom-24 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg"
-          role="status"
-        >
-          <span>{toast.message}</span>
-          {toast.undo && (
-            <button
-              type="button"
-              className="font-semibold text-indigo-300"
-              onClick={() => {
-                toast.undo?.();
-                setToast(null);
-              }}
-            >
-              Undo
-            </button>
-          )}
-          {toast.message.startsWith("✔") && (
-            <Link to="/" className="font-semibold text-indigo-300">
-              View library
-            </Link>
-          )}
-        </div>
-      )}
+      {toast && <ScanToast toast={toast} bottom={barHeight + 8} onDone={() => setToast(null)} />}
     </div>
   );
 }

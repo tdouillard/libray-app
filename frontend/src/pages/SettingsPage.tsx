@@ -5,6 +5,7 @@ import type { SettingsSection } from "hub/kit";
 import { AI_READING_AVAILABLE } from "../aiSettings";
 import { settingsConfig } from "../appSettings";
 import { AiSettingsPanel } from "../components/AiSettingsPanel";
+import { DataPanel } from "../components/DataPanel";
 import { ErrorLogPanel } from "../components/ErrorLogPanel";
 import { SharingPanel } from "../components/SharingPanel";
 import { useAuth } from "../auth/AuthContext";
@@ -43,6 +44,13 @@ export function SettingsPage() {
       hint: t("settings.sharingHint"),
       render: renderSection(<SharingPanel />),
     };
+    const data: SettingsSection = {
+      id: "data",
+      title: t("data.title"),
+      icon: "💾",
+      hint: t("data.hint"),
+      render: renderSection(<DataPanel />),
+    };
     const ai: SettingsSection = {
       id: "ai",
       title: t("ai.settings.title"),
@@ -58,7 +66,7 @@ export function SettingsPage() {
       hint: t("errors.hint"),
       render: renderSection(<ErrorLogPanel />),
     };
-    return { ...base, sections: [...base.sections, sharing, ...(AI_READING_AVAILABLE ? [ai] : []), ...(isAdmin ? [errors] : [])] };
+    return { ...base, sections: [...base.sections, sharing, data, ...(AI_READING_AVAILABLE ? [ai] : []), ...(isAdmin ? [errors] : [])] };
   }, [t, isAdmin]);
 
   // The kit's auth object follows the session; the config follows the language (the section titles are translated).

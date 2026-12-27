@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { statusKey } from "../bookStatus";
 import type { ScannedBook } from "../hooks/useScanBatch";
 import { useI18n } from "../i18n/I18nContext";
 import type { Candidate } from "../services/shelfSearch";
@@ -33,8 +34,8 @@ const iconButton =
   "flex h-9 w-9 shrink-0 items-center sm:h-10 sm:w-10 justify-center rounded-xl border border-slate-200 bg-white text-base transition hover:bg-slate-50 active:scale-95";
 
 /** "Zheng Shi 1 · La rivière des perles": a volume with its own title also shows its series and number. */
-const headline = (book: ScannedBook) => {
-  const title = book.title || "Unknown book";
+const headline = (book: ScannedBook, unknownTitle: string) => {
+  const title = book.title || unknownTitle;
   const series = book.series?.trim();
   // "Vernon Subutex", volume 1: the number is all that tells the volumes apart.
   if (series && book.volume && title.toLowerCase() === series.toLowerCase()) return `${title} ${book.volume}`;
@@ -125,7 +126,7 @@ export function ScannedBookRow({
       <div className="min-w-0 flex-1">
         {!field && (
           <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900">
-            {loading && !book.fromCatalogue ? "Looking up…" : headline(book)}
+            {loading && !book.fromCatalogue ? t("scanPage.lookingUp") : headline(book, t("scanPage.unknownTitle"))}
           </p>
         )}
         {/* On their own line: a long title that is cut must not hide them. */}
@@ -139,7 +140,7 @@ export function ScannedBookRow({
             )}
             {book.owned && (
               <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
-                Owned
+                {t(statusKey("owned"))}
               </span>
             )}
             {book.ownedEdition && !book.owned && (
@@ -154,7 +155,7 @@ export function ScannedBookRow({
             )}
           </p>
         )}
-        <p className="truncate text-xs text-slate-500">{book.author || (book.isbn ? `ISBN ${book.isbn}` : "")}</p>
+        <p className="truncate text-xs text-slate-500">{book.author || (book.isbn ? t("scanPage.isbn", { isbn: book.isbn }) : "")}</p>
         {book.guessedVolume && !field && <p className="text-[11px] text-teal-800">{t("scan.shelf.guessedVolume")}</p>}
         {book.source === "shelf" && book.detected && !field && (
           <p className="truncate text-[11px] text-indigo-700" data-testid="scan-detected">
@@ -197,8 +198,8 @@ export function ScannedBookRow({
           <button
             type="button"
             onClick={() => onCycleKind(book.id, nextKind)}
-            title="Tap to change the type"
-            aria-label={`Type: ${book.kind}. Change to ${nextKind}`}
+            title={t("scanPage.changeTypeTip")}
+            aria-label={t("scanPage.changeType", { kind: book.kind, next: nextKind })}
             className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${kindStyles[book.kind]}`}
           >
             {book.kind} ▾
@@ -222,7 +223,7 @@ export function ScannedBookRow({
             <button
               type="button"
               className={`${iconButton} text-emerald-600`}
-              aria-label="Validate"
+              aria-label={t("scanPage.validate")}
               aria-pressed={book.confirmed}
               onClick={() => onConfirm(book.id)}
             >
@@ -231,7 +232,7 @@ export function ScannedBookRow({
             <button
               type="button"
               className={`${iconButton} text-indigo-600`}
-              aria-label="Rescan later"
+              aria-label={t("scanPage.rescanLater")}
               onClick={() => onRescan(book.id)}
             >
               ↻
@@ -242,7 +243,7 @@ export function ScannedBookRow({
             <button
               type="button"
               className={`${iconButton} text-indigo-600`}
-              aria-label="Look up again"
+              aria-label={t("scanPage.lookAgain")}
               disabled={loading}
               onClick={() => onRelookup(book.id)}
             >
@@ -251,7 +252,7 @@ export function ScannedBookRow({
             <button
               type="button"
               className={`${iconButton} text-emerald-600`}
-              aria-label="Move back to review"
+              aria-label={t("scanPage.moveBack")}
               onClick={() => onMoveBack(book.id)}
             >
               ↩
@@ -261,7 +262,7 @@ export function ScannedBookRow({
         <button
           type="button"
           className={`${iconButton} text-red-600`}
-          aria-label="Remove"
+          aria-label={t("scanPage.remove")}
           onClick={() => onRemove(book.id)}
         >
           ✕

@@ -5,6 +5,13 @@ import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
 import * as errorLog from "./parts/errorLog";
+import * as books from "./parts/books";
+import * as bookList from "./parts/bookList";
+import * as addBook from "./parts/addBook";
+import * as bookDetail from "./parts/bookDetail";
+import * as scanPage from "./parts/scanPage";
+import * as stats from "./parts/stats";
+import * as dataTransfer from "./parts/dataTransfer";
 /* English dictionary: the source of truth for message keys (fr.ts and de.ts must define every key).
    `{name}` placeholders are filled by t(key, { name }). */
 const en = {
@@ -15,6 +22,29 @@ const en = {
   ...shelfAi.en,
   ...shelfQuality.en,
   ...errorLog.en,
+  ...books.en,
+  ...bookList.en,
+  ...addBook.en,
+  ...bookDetail.en,
+  ...scanPage.en,
+  ...stats.en,
+  ...dataTransfer.en,
+
+  "common.close": "Close",
+  "common.undo": "Undo",
+  "common.retry": "Try again",
+  "toast.close": "Close the message",
+  "status.owned": "Owned",
+  "status.reading": "Reading",
+  "status.borrowed": "Borrowed",
+  "status.wishlist": "Wishlist",
+  "nav.stats": "Stats",
+  "notFound.title": "Page not found",
+  "notFound.body": "This address does not lead anywhere in your library.",
+  "notFound.back": "Back to the books",
+  "error.loadTitle": "Your library could not be loaded",
+  "error.loadHint": "Your books are safe. Check your connection, then try again.",
+  "error.saveFailed": "The change could not be saved: {message}",
 
   "app.tagline": "Personal library",
 

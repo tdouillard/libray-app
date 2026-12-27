@@ -8,9 +8,12 @@ import { createScanTimer, type ScanTimer } from "../services/scanTimer";
 import { logScanTiming } from "../services/scanTimings";
 import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
 import type { Book, BookKind } from "../types";
+import { t } from "../i18n";
+import { readDraft, writeDraft, type BatchDraft } from "../services/batchDraft";
 
-const STORAGE_KEY = "libray.scanBatch";
 const MAX_LOOKUPS_IN_FLIGHT = 3;
+/** The draft is written at most once per this time: a burst of answers is saved in one write, at its end. */
+const DRAFT_WRITE_MS = 500;
 /** The lookups of shelf entries are logged as one row once none has been asked for during this long. */
 const LOOKUP_IDLE_MS = 3000;
 
@@ -89,22 +92,6 @@ export type DetectedResult = "added" | "likely" | "duplicate" | "choose" | "unma
 
 /** A library book, as far as the scans need it: a book in the library is matched by ISBN, or else by its title and volume. */
 export type LibraryEntry = Pick<Book, "isbn" | "title" | "volume">;
-
-/** Spine photos are the bulk of the session: when the storage is full, the list is kept without them. */
-function save(state: BatchState) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return;
-  } catch {
-    /* quota exceeded: retry below */
-  }
-  const withoutImages = (list: ScannedBook[]) => list.map((b) => ({ ...b, spineImage: undefined }));
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ main: withoutImages(state.main), rescan: withoutImages(state.rescan) }));
-  } catch {
-    /* storage unavailable: the session just won't survive a reload */
-  }
-}
 
 /** Forgets the book an entry stood for, before it stands for another one. */
 const NO_BOOK: Partial<ScannedBook> = {
@@ -205,26 +192,23 @@ function hasOtherEdition(book: ScannedBook, library: ReturnType<typeof indexLibr
   );
 }
 
-function loadState(): BatchState {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as BatchState | null;
-    if (!raw || !Array.isArray(raw.main) || !Array.isArray(raw.rescan)) return { main: [], rescan: [] };
-    // A lookup interrupted by a reload never finishes: let the user retry it with the re-lookup button.
-    const settle = (b: ScannedBook): ScannedBook => (b.status === "loading" ? { ...b, status: b.fromCatalogue ? "found" : "notFound" } : b);
-    return { main: raw.main.map(settle), rescan: raw.rescan.map(settle) };
-  } catch {
-    return { main: [], rescan: [] };
-  }
+/** A batch read back from its draft. A search cut short by the reload has no ISBN to look up: it is given up on, and can be searched again. */
+function restoreBatch(draft: BatchDraft): BatchState {
+  const settle = (b: ScannedBook): ScannedBook => (b.status === "loading" && !b.isbn ? { ...b, status: "notFound", reason: "error" } : b);
+  return { main: draft.main.map(settle), rescan: draft.rescan.map(settle) };
 }
 
-/** A scanned entry can be saved once its book is known (or given up on) and it is not already in the library. */
-export const isSavable = (b: ScannedBook) => !b.owned && b.status !== "loading" && b.status !== "choose" && Boolean(b.isbn || b.title);
+/** A scanned entry whose book is known (or given up on): it can be saved, whether or not the library already has it. */
+export const isReady = (b: ScannedBook) => b.status !== "loading" && b.status !== "choose" && Boolean(b.isbn || b.title);
+
+/** A scanned entry can be saved once it is ready and it is not already in the library. */
+export const isSavable = (b: ScannedBook) => !b.owned && isReady(b);
 
 export function toBooks(items: ScannedBook[]): Book[] {
   return items.map((item) => ({
     id: crypto.randomUUID(),
     kind: item.kind,
-    title: item.title || `Unknown book (${item.isbn || item.detected || "?"})`,
+    title: item.title || t("scanPage.unknownBook", { ref: item.isbn || item.detected || "?" }),
     author: item.author ?? "",
     writer: item.kind === "Book" ? "" : item.writer ?? "",
     artist: item.kind === "Book" ? "" : item.artist ?? "",
@@ -246,11 +230,21 @@ export function toBooks(items: ScannedBook[]): Book[] {
 /**
  * State of a batch scan session: one list "to review" and one "rescan" list.
  * Entries appear instantly (ISBN only) and are filled in by a throttled background lookup.
- * The session is kept in localStorage so a locked phone or closed tab loses nothing.
+ * The batch is kept as a draft of the account (see services/batchDraft) so that leaving the page or a reload loses nothing.
  */
-export function useScanBatch(library: LibraryEntry[] | string[]) {
+export function useScanBatch(library: LibraryEntry[] | string[], userId?: string) {
+  const owner = userId ?? null;
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+
+  // Read on the first render only: a second read (StrictMode) would give the same batch anyway.
   const stateRef = useRef<BatchState>(null as unknown as BatchState);
-  stateRef.current ??= loadState();
+  const restoredRef = useRef(0);
+  if (!stateRef.current) {
+    const draft = readDraft(owner);
+    stateRef.current = draft ? restoreBatch(draft) : { main: [], rescan: [] };
+    restoredRef.current = draft ? draft.main.length + draft.rescan.length : 0;
+  }
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   const libraryIndex = useMemo(() => indexLibrary(library), [library]);
@@ -260,12 +254,40 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
   const aliveRef = useRef(true);
   const lookupsRef = useRef<LookupTiming | null>(null);
   const lookupIdleRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // A page that changed nothing writes nothing: leaving it must not overwrite the draft another tab has written since.
+  const draftDirtyRef = useRef(false);
 
-  const commit = useCallback((next: BatchState) => {
-    stateRef.current = next;
-    save(next);
-    if (aliveRef.current) rerender();
+  /** Writes the batch now: when the page is left, and at the end of a burst of changes. */
+  const flushDraft = useCallback(() => {
+    clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = undefined;
+    if (!draftDirtyRef.current) return;
+    draftDirtyRef.current = false;
+    writeDraft(stateRef.current, ownerRef.current);
   }, []);
+
+  const commit = useCallback(
+    (next: BatchState) => {
+      stateRef.current = next;
+      draftDirtyRef.current = true;
+      // Only while the page is open: an answer that comes after leaving it must not overwrite a newer draft.
+      // Such a row stays "loading" in the draft, and is looked up again on the next visit.
+      if (!aliveRef.current) return;
+      if (draftTimerRef.current === undefined) draftTimerRef.current = setTimeout(flushDraft, DRAFT_WRITE_MS);
+      rerender();
+    },
+    [flushDraft]
+  );
+
+  // Leaving the page, or closing the tab, keeps what is not written yet.
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      flushDraft();
+    };
+  }, [flushDraft]);
 
   const patch = useCallback(
     (id: string, changes: Partial<ScannedBook>) => {
@@ -375,6 +397,16 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
     },
     [pump]
   );
+
+  // The lookups a reload cut short start again, once: the flag survives the second run of StrictMode's effects.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (resumedRef.current) return;
+    resumedRef.current = true;
+    for (const b of [...stateRef.current.main, ...stateRef.current.rescan]) {
+      if (b.status === "loading") enqueue(b.id);
+    }
+  }, [enqueue]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -585,6 +617,12 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
     [commit]
   );
 
+  /** Empties both lists. The draft goes with them, at once: an empty batch is not kept. */
+  const clearAll = useCallback(() => {
+    commit({ main: [], rescan: [] });
+    flushDraft();
+  }, [commit, flushDraft]);
+
   // "Owned" and "other edition owned" are derived at render time so they stay right when the library finishes loading after the first scans.
   const withOwned = (list: ScannedBook[]) =>
     list.map((b) => ({ ...b, owned: libraryIndex.isbns.has(b.isbn), ownedEdition: hasOtherEdition(b, libraryIndex) }));
@@ -592,6 +630,8 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
   return {
     main: withOwned(stateRef.current.main),
     rescan: withOwned(stateRef.current.rescan),
+    /** How many books the draft brought back when the page opened. */
+    restored: restoredRef.current,
     add,
     addDetected,
     chooseCandidate,
@@ -603,6 +643,7 @@ export function useScanBatch(library: LibraryEntry[] | string[]) {
     moveBack,
     remove,
     removeMany,
+    clearAll,
     relookup,
   };
 }

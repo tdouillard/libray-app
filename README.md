@@ -17,9 +17,11 @@ The family Library app: a personal library manager for books, BD (comics) and ma
 
 ## Features
 
-- **Library**: cover grid, list or shelf view, full-text search (title, author, tag; `/` to focus), sorting, filters by status (owned, reading, borrowed, wishlist) and kind (Book, BD, Manga), detail modal with metadata refresh and cover lookup.
+- **Library**: cover grid, list or shelf view, accent-free search (title, author, publisher, tag, ISBN; `/` to focus), sorting, filters by status (owned, reading, borrowed, wishlist) and kind (Book, BD, Manga) kept in the address, bulk changes with undo, and a book window to edit details, rate, refresh metadata and step through a series.
 - **Collections**: built automatically from series, author, artist, publisher, imprint or tag, plus saved collections (theme, series, wishlist) and a volume tracker for series.
 - **Batch scan**: scan ISBN barcodes with the camera, type an ISBN, or upload a **shelf photo** (spines are found and read in the browser by small neural networks and matched to ISBNs through the BnF, then Open Library; when several editions fit, you pick yours). Scans go to a review list before being added.
+- **Statistics**: kinds, top authors, publishers and tags, decades, ratings, books added per month, series with gaps.
+- **Import and export**: CSV or JSON backup out; CSV, JSON backup or Goodreads export in, with a preview.
 - **Sharing**: share links open a read-only view of the library, without an account.
 - **Accounts**: single sign-on through the [Hub](https://github.com/tdouillard/hub) (no password form in the app); the Account page keeps name, language, email change, password, other sessions, avatar and account deletion. An admin view lists scan failures.
 - English, French, German.

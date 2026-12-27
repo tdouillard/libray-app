@@ -1,5 +1,6 @@
 import { createElement, StrictMode, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { DRAFT_KEY } from "../services/batchDraft";
 import { isSavable, toBooks, useScanBatch } from "./useScanBatch";
 
 const lookupMock = vi.fn();
@@ -234,19 +235,19 @@ describe("useScanBatch", () => {
     expect(second.result.current.main[0]).toMatchObject({ isbn: ISBN_A, kind: "BD", title: "Goetz" });
   });
 
-  it("keeps the session without spine photos when the storage is full", () => {
-    const { result } = renderHook(() => useScanBatch([]));
+  it("keeps the session with its spine photos, written when the page is left", () => {
+    const { result, unmount } = renderHook(() => useScanBatch([]));
     const setItem = vi.spyOn(Storage.prototype, "setItem");
-    setItem.mockImplementationOnce(() => {
-      throw new DOMException("quota", "QuotaExceededError");
-    });
     act(() => {
       result.current.addDetected({ title: "", reliable: true, image: "data:image/jpeg;base64,AA" }, "BD", null);
     });
-    expect(setItem).toHaveBeenCalledTimes(2);
-    const saved = JSON.parse(String(setItem.mock.calls[1][1]));
+    // The write is throttled: leaving the page writes what is pending.
+    expect(setItem).not.toHaveBeenCalled();
+    unmount();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    const saved = JSON.parse(String(setItem.mock.calls[0][1]));
     expect(saved.rescan).toHaveLength(1);
-    expect(saved.rescan[0].spineImage).toBeUndefined();
+    expect(saved.rescan[0].spineImage).toBe("data:image/jpeg;base64,AA");
     expect(result.current.rescan[0].spineImage).toBe("data:image/jpeg;base64,AA");
     setItem.mockRestore();
   });
@@ -274,15 +275,17 @@ describe("useScanBatch", () => {
 
     it("keeps the title from the catalogue when the ISBN lookup fails, or was cut short by a reload", async () => {
       lookupMock.mockRejectedValueOnce(new Error("offline"));
-      const { result } = renderHook(() => useScanBatch([]));
+      const { result, unmount } = renderHook(() => useScanBatch([]));
       act(() => {
         result.current.addDetected(spine, "BD", { confidence: "sure", candidates: [candidate(ISBN_A)] });
       });
       // Shown at once, and saved so that a reload finds it.
       expect(result.current.main[0]).toMatchObject({ status: "loading", title: "Goetz" });
+      unmount();
+      // Shown with its title, and looked up again: the reload cut the first lookup short.
       const reloaded = renderHook(() => useScanBatch([]));
-      expect(reloaded.result.current.main[0]).toMatchObject({ status: "found", title: "Goetz" });
-      await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", title: "Goetz", isbn: ISBN_A }));
+      expect(reloaded.result.current.main[0]).toMatchObject({ status: "loading", title: "Goetz" });
+      await waitFor(() => expect(reloaded.result.current.main[0]).toMatchObject({ status: "found", title: "Goetz", isbn: ISBN_A }));
     });
 
     it("keeps the series of the matched volume for the row, never in the library book", async () => {
@@ -505,10 +508,16 @@ describe("useScanBatch", () => {
         expect(result.current.rescan[0].autoSelected).toBeUndefined();
       });
 
-      it("loads a session saved before the flags existed", () => {
+      it("loads a draft saved before the flags existed", () => {
         localStorage.setItem(
-          "libray.scanBatch",
-          JSON.stringify({ main: [{ id: "1", isbn: ISBN_A, kind: "BD", status: "found", owned: false, confirmed: false, title: "Goetz" }], rescan: [] })
+          DRAFT_KEY,
+          JSON.stringify({
+            version: 1,
+            userId: null,
+            savedAt: Date.now(),
+            main: [{ id: "1", isbn: ISBN_A, kind: "BD", status: "found", owned: false, confirmed: false, title: "Goetz" }],
+            rescan: [],
+          })
         );
         const { result } = renderHook(() => useScanBatch([]));
         expect(result.current.main[0]).toMatchObject({ isbn: ISBN_A, title: "Goetz" });

@@ -153,6 +153,8 @@ function readSnapshot(): ActivitySnapshot | null {
   return snapshot;
 }
 
+/** `isLoading` stays true while the books are not known, a failed load included: comparing an empty list with the last
+    visit would log every collection as removed. */
 export function useAutoCollections(books: Book[], saved: Collection[], isLoading: boolean): UseAutoCollections {
   const [settings, setSettingsState] = useState<AutoCollectionSettings>(() => mergeSettings(readStored(SETTINGS_KEY)));
   const [prefs, setPrefsState] = useState<AutoCollectionPrefs>(() => mergePrefs(readStored(PREFS_KEY)));

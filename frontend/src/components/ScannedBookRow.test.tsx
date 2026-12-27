@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { LANG_KEY } from "hub/kit";
 import type { ScannedBook } from "../hooks/useScanBatch";
+import { setLanguage } from "../i18n";
 import { I18nProvider } from "../i18n/I18nContext";
 import { ScannedBookRow } from "./ScannedBookRow";
 
@@ -193,5 +195,34 @@ describe("ScannedBookRow (shelf photo)", () => {
   it("makes each candidate at least 44 px high, to tap on a phone", () => {
     setup(entry);
     expect(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/ })).toHaveClass("min-h-[44px]");
+  });
+});
+
+describe("ScannedBookRow: its texts follow the language", () => {
+  afterEach(() => {
+    window.localStorage.removeItem(LANG_KEY);
+    setLanguage("en");
+  });
+
+  it("says a found book without title is an unknown book", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "", candidates: undefined });
+    expect(screen.getByText("Unknown book")).toBeInTheDocument();
+  });
+
+  it("says every control of the row in French", () => {
+    window.localStorage.setItem(LANG_KEY, "fr");
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", owned: true, candidates: undefined, source: undefined, detected: undefined });
+    expect(screen.getByText("Possédé")).toBeInTheDocument();
+    expect(screen.getByText("ISBN 9782800115948")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Type : BD. Passer à Manga" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rescanner plus tard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retirer" })).toBeInTheDocument();
+  });
+
+  it("says a book being looked up in French", () => {
+    window.localStorage.setItem(LANG_KEY, "fr");
+    setup({ ...entry, status: "loading", isbn: "9782800115948", title: "", candidates: undefined, source: undefined, detected: undefined });
+    expect(screen.getByText("Recherche…")).toBeInTheDocument();
   });
 });

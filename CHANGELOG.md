@@ -6,6 +6,24 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.45.0 - 2026-12-27
+
+### Minor Changes
+
+- Books: select several books to change their status, add them to a collection, refresh them or remove them. A removal can be undone.
+- Books: search ignores accents and also finds publishers and ISBNs; more sort orders; the filters stay in the address, so Back and shared links keep them.
+- Book window: edit every detail of a book, change its rating and collections, and move through the other volumes of its series, with the missing ones listed. On a phone, swipe the cover to change book.
+- Adding a book: the details fill in from the ISBN, a book you already have is pointed out, and "Add another" keeps the window open.
+- Statistics: a new page with types, top authors, publishers and tags, decades, ratings, books added per month, and series with missing volumes.
+- Settings: export the library as a spreadsheet or a full backup, and import a CSV, a backup or a Goodreads export, with a preview first.
+- Batch scan: in French and German; a batch that was not saved comes back with a message, and books you already have are left out unless you ask for them.
+- The app can be installed on a phone or a computer, and each page has its own title.
+
+### Patch Changes
+
+- When the library cannot be loaded, the app says so and offers to try again, instead of showing an empty library.
+- Books without a cover get a coloured one with their title; dark mode and small screens are easier to read.
+
 ## 0.44.5 - 2026-12-27
 
 ### Patch Changes
