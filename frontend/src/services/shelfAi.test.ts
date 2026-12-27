@@ -447,7 +447,7 @@ describe("the books read", () => {
     expect(ev.onRead.mock.calls[0][1][0].image).toMatch(/^data:image\/jpeg/);
   });
 
-  it("cuts the spine turned so its long side is horizontal, about 72 px high", async () => {
+  it("cuts the spine turned so its long side is horizontal, as high as it is on the photo (52 px here)", async () => {
     useOwnKey();
     fetchMock.mockResolvedValue(respond(200, claudeAnswer([sporting])));
 
@@ -455,7 +455,7 @@ describe("the books read", () => {
 
     // The first canvas is the photo sent; the next one is the spine.
     const spineCanvas = vi.mocked(canvasToJpeg).mock.calls[1][0];
-    expect(spineCanvas.height).toBe(72);
+    expect(spineCanvas.height).toBe(52);
     expect(spineCanvas.width).toBeGreaterThan(spineCanvas.height);
     expect(spineCanvas.width).toBeLessThanOrEqual(900);
     expect(drawCtx.rotate).toHaveBeenCalledWith(-Math.PI / 2);

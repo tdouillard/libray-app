@@ -23,11 +23,23 @@ interface StoredDraft extends BatchDraft {
   savedAt: number;
 }
 
-/** What is kept of a batch: the main list first, at most DRAFT_MAX_BOOKS books. Spine pictures are most of its size. */
-export function toDraft(batch: BatchDraft, withPictures = false): BatchDraft {
+/**
+ * What is kept of a batch: the main list first, at most DRAFT_MAX_BOOKS books. The spine pictures are most of its size:
+ * only the first `pictures` of them (main list first) are kept, the books all are.
+ */
+export function toDraft(batch: BatchDraft, pictures = 0): BatchDraft {
   const main = batch.main.slice(0, DRAFT_MAX_BOOKS);
   const rescan = batch.rescan.slice(0, DRAFT_MAX_BOOKS - main.length);
-  const plain = (list: ScannedBook[]) => (withPictures ? list : list.map((book) => ({ ...book, spineImage: undefined })));
+  let left = pictures;
+  const plain = (list: ScannedBook[]) =>
+    list.map((book) => {
+      if (!book.spineImage) return book;
+      if (left > 0) {
+        left -= 1;
+        return book;
+      }
+      return { ...book, spineImage: undefined };
+    });
   return { main: plain(main), rescan: plain(rescan) };
 }
 
@@ -61,25 +73,50 @@ function parseDraft(raw: string): StoredDraft | null {
   };
 }
 
-/** Saves the batch. An empty batch deletes the draft; a draft that cannot be written is removed, so that no stale one is restored. */
+/**
+ * Saves the batch. An empty batch deletes the draft; a draft that cannot be written is removed, so that no stale one is restored.
+ * The books are always kept. When the storage is too small for all the spine pictures, the most of them that fit are kept
+ * (found by bisection, the main list first): only when not even one fits, none is kept.
+ */
 export function writeDraft(batch: BatchDraft, userId: string | null, now = Date.now()): void {
   try {
     if (batch.main.length + batch.rescan.length === 0) {
       localStorage.removeItem(DRAFT_KEY);
       return;
     }
-    // With the spine pictures when they fit, else without them.
-    for (const withPictures of [true, false]) {
-      const stored: StoredDraft = { version: DRAFT_VERSION, userId, savedAt: now, ...toDraft(batch, withPictures) };
+    const saveWith = (pictures: number): boolean => {
+      const stored: StoredDraft = { version: DRAFT_VERSION, userId, savedAt: now, ...toDraft(batch, pictures) };
       try {
         localStorage.setItem(DRAFT_KEY, JSON.stringify(stored));
-        return;
+        return true;
       } catch {
-        /* quota exceeded */
+        /* quota exceeded: the draft already stored, if any, is left as it was */
+        return false;
+      }
+    };
+
+    const all = toDraft(batch, Infinity);
+    const pictured = [...all.main, ...all.rescan].filter((book) => book.spineImage).length;
+    if (saveWith(pictured)) return;
+
+    // Fewer pictures fit more easily: the largest number that fits is searched. Each one that fits is saved over the
+    // previous one, so the last saved is the largest that fits.
+    let fits = -1;
+    let low = 0;
+    let high = pictured - 1;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      if (saveWith(middle)) {
+        fits = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
       }
     }
-    // The old draft would be out of date, so it goes.
-    localStorage.removeItem(DRAFT_KEY);
+    if (fits < 0 && !saveWith(0)) {
+      // Not even the books fit: the old draft would be out of date, so it goes.
+      localStorage.removeItem(DRAFT_KEY);
+    }
   } catch {
     /* storage blocked: the batch is simply not kept */
   }
