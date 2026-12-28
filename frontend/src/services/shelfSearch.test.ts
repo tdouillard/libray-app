@@ -964,6 +964,27 @@ describe("a misspelt name on the spine: the authority file gives the author, and
     await searcher.thorough({ title: "VALERIE PERRN" });
     expect(idrefCalls(fetchMock)).toHaveLength(1);
   });
+
+  it("does not hang on a silent authority file: each name waits 6 s, and after two late answers it is not asked again", async () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (!url.includes("idref.fr")) return Promise.resolve({ ok: true, status: 200, text: async () => bnfXml(), json: async () => ({ docs: [] }) });
+        asked.push(url);
+        return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+      })
+    );
+    const searcher = createShelfSearcher();
+    const names = ["VALERIE PERRN", "FRANCK THILIEZ", "SORT CRALANDON"];
+    for (const [index, title] of names.entries()) {
+      const search = searcher.thorough({ title });
+      await vi.advanceTimersByTimeAsync(index < 2 ? 6100 : 100);
+      await expect(search).resolves.toMatchObject({ confidence: "none" });
+    }
+    expect(asked).toHaveLength(2);
+  });
 });
 
 describe("'plu belle ches de le bande dessinée': the truncated words find the book the cut words hide", () => {
