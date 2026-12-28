@@ -66,3 +66,4 @@ Work journal, started 2026-12-27 23:31. Times are local. An entry is written whe
 - Correction: on rn_deed152f, "6 books, then 1" was partly an effect of the test: another photo of the same shelf came first, and its books counted as already in the batch.
 - Version 0.47.1 goes to `dev`.
 - 04:51 Spines still not found on the real photos: mostly authors read with several wrong letters ("Batrick Suskind", "SORT CRALANDON"). Being tried: a small list of authors kept in the app (Wikidata, CC0), to correct the name without a slow request. Released only if it brings at least 5 more books and no wrong one.
+- 04:53 0.47.1 is live (tests passed on GitHub, version read in the served script).
