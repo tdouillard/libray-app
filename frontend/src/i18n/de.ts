@@ -5,6 +5,7 @@ import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
+import * as scanPhotos from "./parts/scanPhotos";
 import * as errorLog from "./parts/errorLog";
 import * as sources from "./parts/sources";
 import * as books from "./parts/books";
@@ -22,6 +23,7 @@ const de: Dictionary = {
   ...shelfProgress.de,
   ...shelfAi.de,
   ...shelfQuality.de,
+  ...scanPhotos.de,
   ...errorLog.de,
   ...sources.de,
   ...books.de,

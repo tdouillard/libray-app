@@ -4,6 +4,7 @@ import * as collectionDetail from "./parts/collectionDetail";
 import * as shelfProgress from "./parts/shelfProgress";
 import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
+import * as scanPhotos from "./parts/scanPhotos";
 import * as errorLog from "./parts/errorLog";
 import * as sources from "./parts/sources";
 import * as books from "./parts/books";
@@ -22,6 +23,7 @@ const en = {
   ...shelfProgress.en,
   ...shelfAi.en,
   ...shelfQuality.en,
+  ...scanPhotos.en,
   ...errorLog.en,
   ...sources.en,
   ...books.en,

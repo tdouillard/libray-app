@@ -1,4 +1,7 @@
-import { adviceFor, grayOf, isBlurry, sharpness } from "./photoQuality";
+import { photoToCanvas } from "./image";
+import { adviceFor, grayOf, inspectPhoto, sharpness } from "./photoQuality";
+
+vi.mock("./image", () => ({ photoToCanvas: vi.fn() }));
 
 /** Vertical stripes of `period` pixels, sharp: a dark and a light band, with one edge per band. */
 function stripes(width: number, height: number, period: number): Uint8ClampedArray {
@@ -86,9 +89,50 @@ describe("grayOf", () => {
   });
 });
 
-describe("isBlurry", () => {
-  it("is false when the photo cannot be decoded (no canvas, as in the tests)", async () => {
-    await expect(isBlurry(new Blob(["not a photo"], { type: "image/jpeg" }))).resolves.toBe(false);
+describe("inspectPhoto", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is not blurry and has no thumb when the photo cannot be decoded", async () => {
+    vi.mocked(photoToCanvas).mockRejectedValueOnce(new Error("bad"));
+    await expect(inspectPhoto(new Blob(["not a photo"], { type: "image/jpeg" }))).resolves.toEqual({ blurry: false });
+  });
+
+  it("decodes the photo once, for its blur and its thumb, which is 160 px at most on its long side", async () => {
+    const width = 800;
+    const height = 400;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    vi.mocked(photoToCanvas).mockResolvedValueOnce(canvas);
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    stripes(width, height, 12).forEach((gray, i) => rgba.fill(gray, i * 4, i * 4 + 3));
+    const context = { getImageData: vi.fn(() => ({ data: rgba })), drawImage: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,thumb");
+    const photo = new Blob(["photo"], { type: "image/jpeg" });
+
+    await expect(inspectPhoto(photo)).resolves.toEqual({ blurry: false, thumb: "data:image/jpeg;base64,thumb" });
+    expect(photoToCanvas).toHaveBeenCalledTimes(1);
+    expect(photoToCanvas).toHaveBeenCalledWith(photo, 1000);
+    const [, , , thumbWidth, thumbHeight] = context.drawImage.mock.calls[0];
+    expect(Math.max(thumbWidth, thumbHeight)).toBe(160);
+    expect(HTMLCanvasElement.prototype.toDataURL).toHaveBeenCalledWith("image/jpeg", 0.7);
+  });
+
+  it("calls a blurry photo blurry, whatever its thumb", async () => {
+    const width = 800;
+    const height = 400;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    vi.mocked(photoToCanvas).mockResolvedValueOnce(canvas);
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    blur(stripes(width, height, 12), width, height, 4, "x").forEach((gray, i) => rgba.fill(gray, i * 4, i * 4 + 3));
+    const context = { getImageData: vi.fn(() => ({ data: rgba })), drawImage: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,thumb");
+
+    await expect(inspectPhoto(new Blob(["photo"]))).resolves.toMatchObject({ blurry: true });
   });
 });
 

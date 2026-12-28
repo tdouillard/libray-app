@@ -2,6 +2,7 @@ import { useState } from "react";
 import { statusKey } from "../bookStatus";
 import type { ScannedBook } from "../hooks/useScanBatch";
 import { useI18n } from "../i18n/I18nContext";
+import type { PhotoRef } from "../services/scanStore";
 import type { Candidate } from "../services/shelfSearch";
 import { BOOK_KINDS, type BookKind } from "../types";
 import { BookCover } from "./BookCover";
@@ -30,6 +31,8 @@ interface ScannedBookRowProps {
   onSearch: (id: string, text: string) => void;
   /** Admins see which catalogue answered what (the same data is saved in the scan log). */
   showDiagnostics?: boolean;
+  /** Opens the photo the book comes from. Without it, the lot and number are only written. */
+  onShowPhoto?: (photo: PhotoRef) => void;
 }
 
 const iconButton =
@@ -72,6 +75,7 @@ export function ScannedBookRow({
   onReplace,
   onSearch,
   showDiagnostics = false,
+  onShowPhoto,
 }: ScannedBookRowProps) {
   const { t } = useI18n();
   const loading = book.status === "loading";
@@ -114,6 +118,25 @@ export function ScannedBookRow({
       {book.spineImage && (
         <div className="w-full">
           <SpineImage src={book.spineImage} />
+        </div>
+      )}
+      {/* The whole width, as the text column is narrow on an iPad: the photo of each book is found at a glance down the list, whatever the status. */}
+      {book.photo && (
+        <div className="flex w-full min-w-0">
+          {onShowPhoto ? (
+            <button
+              type="button"
+              onClick={() => onShowPhoto(book.photo!)}
+              aria-label={t("scan.photos.show", { lot: book.photo.lot, n: book.photo.n })}
+              className="inline-flex min-h-[32px] max-w-full items-center whitespace-nowrap rounded-full bg-slate-200 px-2.5 text-[11px] font-bold text-slate-800 transition hover:bg-slate-300 active:scale-95"
+            >
+              {t("scan.photos.ref", { lot: book.photo.lot, n: book.photo.n })}
+            </button>
+          ) : (
+            <span className="inline-flex max-w-full items-center whitespace-nowrap rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-800">
+              {t("scan.photos.ref", { lot: book.photo.lot, n: book.photo.n })}
+            </span>
+          )}
         </div>
       )}
       {loading ? (

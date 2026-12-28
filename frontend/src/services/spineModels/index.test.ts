@@ -312,6 +312,79 @@ describe("pool of four", () => {
   });
 });
 
+describe("restart of the pool", () => {
+  it("shares the workers between the first six photos of a row", async () => {
+    const detectors: FakeWorker[] = [];
+    for (let scan = 1; scan <= 6; scan += 1) detectors.push(await readEmptyPhoto(scan));
+    expect(new Set(detectors).size).toBe(1);
+    expect(FakeWorker.created).toHaveLength(1);
+    expect(detectors[0].terminated).toBe(false);
+  });
+
+  it("gives the seventh photo of a row new workers, and terminates the old ones", async () => {
+    const detectors: FakeWorker[] = [];
+    for (let scan = 1; scan <= 6; scan += 1) detectors.push(await readEmptyPhoto(scan));
+
+    const seventh = await readEmptyPhoto(7);
+    expect(seventh).not.toBe(detectors[0]);
+    expect(detectors[0].terminated).toBe(true);
+    expect(seventh.terminated).toBe(false);
+    expect(FakeWorker.created).toHaveLength(2);
+  });
+
+  it("counts the photos queued together the same way", async () => {
+    const { events } = recorder();
+    const queued = Array.from({ length: 7 }, (_, index) => readShelfWithModels(photo(`photo ${index + 1}`), events));
+    const detectors: FakeWorker[] = [];
+    for (let scan = 1; scan <= 7; scan += 1) {
+      await until(() => detectorOf(scan) !== undefined);
+      const detector = detectorOf(scan)!;
+      detectors.push(detector);
+      detector.reply({ type: "spines", boxes: [], previews: [] });
+    }
+    await Promise.all(queued);
+
+    expect(new Set(detectors.slice(0, 6)).size).toBe(1);
+    expect(detectors[6]).not.toBe(detectors[0]);
+    expect(detectors[0].terminated).toBe(true);
+    expect(FakeWorker.created).toHaveLength(2);
+  });
+
+  it("starts the count again when a scan is stopped", async () => {
+    await readEmptyPhoto(1);
+    await readEmptyPhoto(2);
+    const controller = new AbortController();
+    const { events } = recorder();
+    const stopped = readShelfWithModels(photo("photo 3"), { ...events, signal: controller.signal });
+    await until(() => detectorOf(3) !== undefined);
+    const old = detectorOf(3)!;
+    controller.abort();
+    await expect(stopped).rejects.toMatchObject({ name: "AbortError" });
+    expect(old.terminated).toBe(true);
+
+    // Photos 4 to 9 share the new workers: without the reset, photo 7 would start new ones.
+    const detectors: FakeWorker[] = [];
+    for (let scan = 4; scan <= 9; scan += 1) detectors.push(await readEmptyPhoto(scan));
+    expect(new Set(detectors).size).toBe(1);
+    expect(detectors[0]).not.toBe(old);
+    expect(FakeWorker.created).toHaveLength(2);
+  });
+
+  it("starts the count again after the idle timeout", async () => {
+    vi.useFakeTimers();
+    for (let scan = 1; scan <= 5; scan += 1) await readEmptyPhoto(scan);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWorker.created[0].terminated).toBe(true);
+
+    // Photos 6 to 11 share the new workers: without the reset, photo 7 would start new ones.
+    const detectors: FakeWorker[] = [];
+    for (let scan = 6; scan <= 11; scan += 1) detectors.push(await readEmptyPhoto(scan));
+    expect(new Set(detectors).size).toBe(1);
+    expect(detectors[0]).not.toBe(FakeWorker.created[0]);
+    expect(FakeWorker.created).toHaveLength(2);
+  });
+});
+
 describe("warmReaders", () => {
   beforeEach(() => {
     vi.stubGlobal("OffscreenCanvas", class {});
@@ -448,4 +521,22 @@ describe("modelsSupported", () => {
 async function waitForWorker(): Promise<FakeWorker> {
   await until(() => FakeWorker.created.length >= 1);
   return FakeWorker.created[0];
+}
+
+/** The worker that was sent the detection of the scan `scan` (scans are numbered from 1 in each test). */
+function detectorOf(scan: number): FakeWorker | undefined {
+  return FakeWorker.created.find((worker) =>
+    worker.messages.some((message) => (message as { type: string; scan?: number }).type === "detect" && (message as { scan: number }).scan === scan)
+  );
+}
+
+/** Reads a photo with no spine on it, to the end of its scan, and returns the worker that detected it. */
+async function readEmptyPhoto(scan: number): Promise<FakeWorker> {
+  const { events } = recorder();
+  const job = readShelfWithModels(photo(`photo ${scan}`), events);
+  await until(() => detectorOf(scan) !== undefined);
+  const detector = detectorOf(scan)!;
+  detector.reply({ type: "spines", boxes: [], previews: [] });
+  await job;
+  return detector;
 }

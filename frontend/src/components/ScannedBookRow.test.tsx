@@ -4,6 +4,7 @@ import { LANG_KEY } from "hub/kit";
 import type { ScannedBook } from "../hooks/useScanBatch";
 import { setLanguage } from "../i18n";
 import { I18nProvider } from "../i18n/I18nContext";
+import type { PhotoRef } from "../services/scanStore";
 import { ScannedBookRow } from "./ScannedBookRow";
 
 const noop = () => {};
@@ -12,7 +13,7 @@ const entry: ScannedBook = {
   candidates: [{ isbn: "9782800115948", title: "Strike", series: "Jeremiah", volume: 13, publisher: "Dupuis", year: 1988, french: true, score: 1 }],
 };
 
-function setup(book: ScannedBook, variant: "main" | "rescan" = "main") {
+function setup(book: ScannedBook, variant: "main" | "rescan" = "main", onShowPhoto?: (photo: PhotoRef) => void) {
   const onChoose = vi.fn();
   const onSearch = vi.fn();
   const onReplace = vi.fn();
@@ -21,7 +22,7 @@ function setup(book: ScannedBook, variant: "main" | "rescan" = "main") {
       <ul>
         <ScannedBookRow
           book={book} variant={variant} onCycleKind={noop} onConfirm={noop} onRescan={noop} onMoveBack={noop} onRelookup={noop} onRemove={noop}
-          onChoose={onChoose} onReplace={onReplace} onSearch={onSearch}
+          onChoose={onChoose} onReplace={onReplace} onSearch={onSearch} onShowPhoto={onShowPhoto}
         />
       </ul>
     </I18nProvider>
@@ -225,6 +226,60 @@ describe("ScannedBookRow: its texts follow the language", () => {
     window.localStorage.setItem(LANG_KEY, "fr");
     setup({ ...entry, status: "loading", isbn: "9782800115948", title: "", candidates: undefined, source: undefined, detected: undefined });
     expect(screen.getByText("Recherche…")).toBeInTheDocument();
+  });
+});
+
+describe("ScannedBookRow: the photo a book comes from", () => {
+  const photo: PhotoRef = { id: "p12", lot: 1, n: 12 };
+
+  it("shows the lot and number of the photo, above the title", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, photo });
+    const pill = screen.getByText("Lot 1 · Photo 12");
+    expect(pill.tagName).toBe("SPAN");
+    expect(pill.compareDocumentPosition(screen.getByText("Strike")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows it on every status, the text of a row being chosen or not found included", () => {
+    const statuses: ScannedBook[] = [
+      { ...entry, photo },
+      { ...entry, status: "notFound", candidates: [], photo },
+      { ...entry, status: "loading", isbn: "", title: "", candidates: undefined, source: undefined, detected: undefined, photo },
+    ];
+    for (const book of statuses) {
+      const { unmount } = render(
+        <I18nProvider>
+          <ul>
+            <ScannedBookRow
+              book={book} variant="main" onCycleKind={noop} onConfirm={noop} onRescan={noop} onMoveBack={noop} onRelookup={noop} onRemove={noop}
+              onChoose={noop} onReplace={noop} onSearch={noop}
+            />
+          </ul>
+        </I18nProvider>
+      );
+      expect(screen.getByText("Lot 1 · Photo 12")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("opens the photo from a button of at least 32 px when the page can show it", async () => {
+    const onShowPhoto = vi.fn();
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, photo }, "main", onShowPhoto);
+    const button = screen.getByRole("button", { name: "Show the photo: lot 1, photo 12" });
+    expect(button).toHaveTextContent("Lot 1 · Photo 12");
+    expect(button).toHaveClass("min-h-[32px]");
+    await userEvent.click(button);
+    expect(onShowPhoto).toHaveBeenCalledWith(photo);
+  });
+
+  it("writes the photo without a button when the page cannot show it", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, photo });
+    expect(screen.queryByRole("button", { name: /Show the photo/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Lot 1 · Photo 12")).toBeInTheDocument();
+  });
+
+  it("writes nothing for a book added without a photo", () => {
+    setup({ ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined });
+    expect(screen.queryByText(/Photo \d+/)).not.toBeInTheDocument();
   });
 });
 

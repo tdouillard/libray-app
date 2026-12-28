@@ -2,11 +2,14 @@ import { photoToCanvas } from "./image";
 
 /**
  * Tells why a shelf photo is not read: it is blurry (a shaky hand), or it holds more books than one photo can show.
- * The pure functions work on gray pixels, so they are tested without a browser; isBlurry is the thin DOM wrapper.
+ * The pure functions work on gray pixels, so they are tested without a browser; inspectPhoto is the thin DOM wrapper.
  */
 
 /** The long side the sharpness is measured at: the same whatever the size of the photo. */
 const SHARP_SIDE = 1000;
+/** The long side of the thumb kept with the photo: a small picture for the list. */
+const THUMB_SIDE = 160;
+const THUMB_QUALITY = 0.7;
 /** Side of the square tiles the photo is cut into, on the measured photo. */
 const TILE = 32;
 /** Share of the tiles kept: the ones with the strongest edges in a direction. */
@@ -93,31 +96,63 @@ export function grayOf(rgba: Uint8ClampedArray): Uint8ClampedArray {
   return gray;
 }
 
+/** What the photo looks like: whether it is blurry, and a small picture of it for the list. */
+export interface PhotoLook {
+  blurry: boolean;
+  /** Small JPEG data URL. Missing when the photo could not be drawn. */
+  thumb?: string;
+}
+
 /** One photo at a time: ten photos picked together would be decoded at once, more than an iPad has memory for. */
 let previous: Promise<unknown> = Promise.resolve();
 
 /**
- * The photo is blurry: too soft to read the spines. Never throws: a photo that cannot be decoded, or a browser
- * without canvas (the tests), is not called blurry.
+ * Looks at the photo once: its blur and its thumb, from one decode. Never throws: a photo that cannot be decoded, or
+ * a browser without canvas (the tests), is not called blurry and has no thumb.
  */
-export function isBlurry(photo: Blob): Promise<boolean> {
-  const measured = previous.then(() => measureBlur(photo));
-  previous = measured;
-  return measured;
+export function inspectPhoto(photo: Blob): Promise<PhotoLook> {
+  const looked = previous.then(() => look(photo));
+  previous = looked;
+  return looked;
 }
 
-async function measureBlur(photo: Blob): Promise<boolean> {
+async function look(photo: Blob): Promise<PhotoLook> {
+  let canvas: HTMLCanvasElement;
   try {
-    const canvas = await photoToCanvas(photo, SHARP_SIDE);
+    canvas = await photoToCanvas(photo, SHARP_SIDE);
+  } catch {
+    return { blurry: false };
+  }
+  try {
     const ctx = canvas.getContext("2d");
-    if (!ctx) return false;
+    if (!ctx) return { blurry: false };
     const { width, height } = canvas;
     const { data } = ctx.getImageData(0, 0, width, height);
+    const blurry = sharpness(grayOf(data), width, height) < BLUR_BELOW;
+    return { blurry, thumb: thumbOf(canvas) };
+  } catch {
+    return { blurry: false };
+  } finally {
+    // The decoded pixels go at once: the next photo is decoded after this one.
     canvas.width = 0;
     canvas.height = 0;
-    return sharpness(grayOf(data), width, height) < BLUR_BELOW;
+  }
+}
+
+/** A small JPEG of the decoded photo. Missing when the thumb cannot be drawn: the blur is still known. */
+function thumbOf(canvas: HTMLCanvasElement): string | undefined {
+  try {
+    const scale = Math.min(1, THUMB_SIDE / Math.max(canvas.width, canvas.height));
+    const thumb = document.createElement("canvas");
+    thumb.width = Math.max(1, Math.round(canvas.width * scale));
+    thumb.height = Math.max(1, Math.round(canvas.height * scale));
+    thumb.getContext("2d")?.drawImage(canvas, 0, 0, thumb.width, thumb.height);
+    const url = thumb.toDataURL("image/jpeg", THUMB_QUALITY);
+    thumb.width = 0;
+    thumb.height = 0;
+    return url;
   } catch {
-    return false;
+    return undefined;
   }
 }
 

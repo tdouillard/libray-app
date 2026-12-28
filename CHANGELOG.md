@@ -6,6 +6,18 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.54.0 - 2026-12-28
+
+### Minor Changes
+
+- Batch scan: the photos and the pictures of the spines are kept on the device. After a reload they are all back, and the photos not finished can be resumed.
+- Batch scan: each book shows the lot and the number of its photo ("Lot 1 · Photo 12"). Tap it to see the photo.
+- Batch scan: the list of the photos says which ones are done, stopped or not finished. A photo can be read again.
+
+### Patch Changes
+
+- Shelf photos: a long scan takes less memory, so that a tablet has less reason to reload the page.
+
 ## 0.53.0 - 2026-12-28
 
 ### Minor Changes
