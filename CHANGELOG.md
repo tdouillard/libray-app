@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.47.1 - 2026-12-28
+
+### Patch Changes
+
+- Shelf photos: with several photos in a row, the French national library could refuse requests and books ended as "not found". The app now waits and asks again, and sends about a quarter fewer requests.
+- Shelf photos: a book whose search was refused says so and stays in the list, to search again.
+
 ## 0.47.0 - 2026-12-28
 
 ### Minor Changes
