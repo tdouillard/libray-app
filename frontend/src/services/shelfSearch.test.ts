@@ -503,14 +503,16 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     expect(match.confidence).toBe("sure");
   });
 
-  it("asks at most five extra spellings in all for a spine, its alternatives included", async () => {
+  it("asks at most six steps for a spine, its alternatives included, and the last chance ones after them", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "Zorglub Pid Glonat Abcdefgh", alternatives: ["Zorglub Pid Glonat Xyzuvwrs", "Zorglub Qux Glonat Hijklmno"] });
-    // Per title: the whole text, the title and author, the pairs, the Open Library request (4 x 3); then the 5 extra BnF spellings.
+    // The three titles share six steps: the whole text, the title and author, the pairs, and three spellings. Then each
+    // title asks its last chance steps: the truncated words, and Open Library (not a BnF request).
     // The authority file is asked for the first and the last two words, and no more: two requests of its own.
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.filter((url) => url.includes("idref.fr"))).toHaveLength(2);
-    expect(urls.filter((url) => !url.includes("idref.fr"))).toHaveLength(17);
+    expect(urls.filter((url) => !url.includes("idref.fr"))).toHaveLength(6 + 3 + 3);
+    expect(urls.filter((url) => url.includes("openlibrary.org"))).toHaveLength(3);
   });
 });
 
@@ -552,7 +554,7 @@ describe("thorough steps: asked together, judged in the order of the steps", () 
   const ALPHA = album("9782800115948", "Alpha beta gamma", "1", "Dupuis");
   const BETA = album("9782010094279", "Alpha beta gamma", "1", "Hachette");
 
-  it("asks the steps that follow the first answer together, before any of them is answered", async () => {
+  it("asks the next step once the answer before it does not settle the match: one request at a time", async () => {
     const asked = holdCatalogues();
     const search = createShelfSearcher().thorough(SPINE);
     await flush();
@@ -560,11 +562,9 @@ describe("thorough steps: asked together, judged in the order of the steps", () 
 
     asked[0].answer(bnfXml());
     await flush();
-    const together = asked.slice(1).map((call) => call.url);
-    expect(together).toHaveLength(3);
-    expect(together.some((url) => url.includes('(bib.anywhere all "alpha beta gamma")'))).toBe(true);
-    expect(together.some((url) => url.includes("bib.author all"))).toBe(true);
-    expect(together.some((url) => url.includes("openlibrary.org"))).toBe(true);
+    // The next step is asked alone: its answer decides whether the steps after it are asked at all.
+    expect(asked).toHaveLength(2);
+    expect(asked[1].url).toContain('(bib.anywhere all "alpha beta gamma")');
     await answerUntilDone(search, asked);
   });
 

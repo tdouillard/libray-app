@@ -35,9 +35,13 @@ const SERIES_WORDS = 8;
 const QUICK_WAIT_MS = 8000;
 /** Quick searches and series are asked first (0); thorough searches wait behind them (1). */
 const THOROUGH_PRIORITY = 1;
+/** The steps after the first request of a spine (spellings, truncated words, the author's books) wait behind every first request. */
+const EXTRA_PRIORITY = 2;
 const OPEN_LIBRARY_PRIORITY = THOROUGH_PRIORITY;
 /** Extra BnF requests per spine, spent on spellings the catalogue may not know, when nothing convincing was found. */
-const EXTRA_REQUESTS = 5;
+const EXTRA_REQUESTS = 3;
+/** The requests of the steps of one spine (its quick search not counted): a spine that is still unsure after them is given up. */
+const SPINE_STEPS = 6;
 
 export const allWords = (words: string[]) => `(bib.anywhere all "${words.join(" ")}")`;
 
@@ -207,6 +211,8 @@ function truncatedQuery(words: string[]): string | undefined {
 
 interface ThoroughInput {
   bnf: Search;
+  /** The BnF at a lower priority: the spellings, the truncated words, the author's books. */
+  bnfExtra: Search;
   openLibrary: (query: string) => Asked<CatalogueRecord[]>;
   /** The names of the authority file close to a text (IdRef): one request per text, shared by the scan. */
   authors: (name: string) => Asked<string[]>;
@@ -217,20 +223,6 @@ interface ThoroughInput {
   confirmSeries: (series: string) => void;
   timer: ScanTimer;
 }
-
-/** A request asked ahead of the step that may need it: `outcome` never rejects, so nobody has to catch it. */
-interface Ahead {
-  outcome: Promise<{ records: CatalogueRecord[] } | { error: unknown }>;
-  drop: () => void;
-}
-
-const toAhead = (asked: Asked<CatalogueRecord[]>): Ahead => ({
-  outcome: asked.promise.then(
-    (records) => ({ records }),
-    (error: unknown) => ({ error })
-  ),
-  drop: asked.drop,
-});
 
 /** The authority file is asked for at most this many spans of a spine: each one is a request of about two seconds. */
 const IDREF_SPANS = 2;
@@ -336,25 +328,21 @@ async function byAuthor(spine: DetectedSpine, best: ShelfMatch, { bnf, authors, 
  * spelling variants, the whole series, Open Library, then the other titles. A match that is settled ("sure" or
  * "likely") ends the search, and the best match found so far is never lost.
  *
- * Once the first request did not settle, the next ones are asked together, but judged in the order of the steps:
- * a step is counted, and its answer ranked, only when it is needed as it is judged. The others are dropped.
+ * A step's request is made when the search reaches the step and the step is still needed: a request that the match
+ * no longer needs is never sent. The spellings, the truncated words and the author's books ask the BnF at a lower
+ * priority (EXTRA_PRIORITY), so that every spine gets its first requests before any spine gets its extras.
  */
-async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, authors, pool, complete, confirmSeries, timer }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
+async function thoroughSearch(spine: DetectedSpine, { bnf, bnfExtra, openLibrary, authors, pool, complete, confirmSeries, timer }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
   const known = timer.timeSync("rank", () => fromPool(spine, pool, complete));
   if (settled(known)) return known;
 
   let best: ShelfMatch = { confidence: "none", candidates: [] };
   let failure: unknown;
+  /** Spelling requests of the spine so far (EXTRA_REQUESTS at most). */
   let extra = 0;
+  /** Requests the steps of the spine made (SPINE_STEPS at most): the first request of the spine is not one of them. */
   let asked = 0;
   let widened = false;
-  /** Asked ahead and not judged yet: dropped when the search ends, so that the ones still waiting are never sent. */
-  const pending = new Set<Ahead>();
-  const ask = (request: Asked<CatalogueRecord[]>): Ahead => {
-    const ahead = toAhead(request);
-    pending.add(ahead);
-    return ahead;
-  };
   /** A match that the first request of the spine settles costs one request: only the ones found later confirm their series. */
   const settle = (match: ShelfMatch) => {
     const series = match.candidates[0]?.series;
@@ -362,125 +350,113 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, authors,
     return better(match, best);
   };
 
-  try {
-    for (const title of [spine.title, ...(spine.alternatives ?? [])]) {
-      const attempt = { ...spine, title };
-      const numbered = searchWords(title, spine);
-      if (numbered.length === 0) continue;
-      let words = numbered;
+  for (const title of [spine.title, ...(spine.alternatives ?? [])]) {
+    const attempt = { ...spine, title };
+    const numbered = searchWords(title, spine);
+    if (numbered.length === 0) continue;
+    let words = numbered;
 
-      const records: CatalogueRecord[] = [...pool];
-      let match = timer.timeSync("rank", () => rank(attempt, records));
-      const convincing = () => topScore(match) >= SURE_SCORE;
+    const records: CatalogueRecord[] = [...pool];
+    let match = timer.timeSync("rank", () => rank(attempt, records));
+    const convincing = () => topScore(match) >= SURE_SCORE;
 
-      /**
-       * Judges a request asked ahead, at its step: its answer is ranked when the step is `needed` now, and dropped
-       * otherwise. True when the match is settled.
-       */
-      const judge = async (step: string, request: Ahead | undefined, needed: boolean): Promise<boolean> => {
-        if (!request) return false;
-        pending.delete(request);
-        if (!needed) {
-          request.drop();
-          return false;
-        }
-        asked += 1;
-        const started = timer.now();
-        const outcome = await request.outcome;
-        if ("error" in outcome) {
-          if (signal?.aborted) throw outcome.error;
-          failure = outcome.error;
-        } else {
-          records.push(...outcome.records);
-          match = timer.timeSync("rank", () => rank(attempt, records));
-        }
-        const hit = settled(match);
-        timer.add(`step.${step}`, timer.now() - started, hit);
-        return hit;
-      };
+    /**
+     * One step: its request is made only when `needed` now, and only while the spine has steps left (`last`: one of
+     * the last chance steps, not counted in that limit: Open Library, the truncated words). Its answer is ranked.
+     * True when the match is then settled.
+     */
+    const step = async (name: string, needed: boolean, request: () => Asked<CatalogueRecord[]>, last = false): Promise<boolean> => {
+      if (!needed || (!last && asked >= SPINE_STEPS)) return false;
+      if (!last) asked += 1;
+      const started = timer.now();
+      const outcome = await request().promise.then(
+        (found) => ({ records: found }),
+        (error: unknown) => ({ error })
+      );
+      if ("error" in outcome) {
+        if (signal?.aborted) throw outcome.error;
+        failure = outcome.error;
+      } else {
+        records.push(...outcome.records);
+        match = timer.timeSync("rank", () => rank(attempt, records));
+      }
+      const hit = settled(match);
+      timer.add(`step.${name}`, timer.now() - started, hit);
+      return hit;
+    };
 
-      // "Dragon Ball 12" also appears in hundreds of notes and summaries: look in the titles first.
-      const volume = spine.volume === undefined ? [] : [String(spine.volume)];
-      const titled = `bib.title all "${[...words, ...volume].join(" ")}"`;
-      const whole = allWords([...words, ...volume]);
-      // The first request is the one quick asked already: the cache answers it, the others wait for its answer.
-      if (volume.length > 0 && (await judge("titled", ask(bnf(titled, 50)), true))) return settle(match);
-      const lone = volume.length === 0 ? loneWord(words) : undefined;
-      if (volume.length === 0 && !convincing() && (await judge("whole", ask(lone ? titlePages(lone, bnf) : bnf(whole, 20)), true))) return settle(match);
+    // "Dragon Ball 12" also appears in hundreds of notes and summaries: look in the titles first.
+    const volume = spine.volume === undefined ? [] : [String(spine.volume)];
+    const titled = `bib.title all "${[...words, ...volume].join(" ")}"`;
+    const whole = allWords([...words, ...volume]);
+    // The first request is the one quick asked already: the cache answers it, the others wait for its answer.
+    if (volume.length > 0 && (await step("titled", true, () => bnf(titled, 50)))) return settle(match);
+    const lone = volume.length === 0 ? loneWord(words) : undefined;
+    if (volume.length === 0 && !convincing() && (await step("whole", true, () => (lone ? titlePages(lone, bnf) : bnf(whole, 20))))) return settle(match);
+    if (volume.length > 0 && (await step("whole", !convincing(), () => bnf(whole, 20)))) return settle(match);
 
-      // Asked together from here, and judged below in the order of the steps.
-      const wholeAhead = volume.length > 0 && !convincing() ? ask(bnf(whole, 20)) : undefined;
-      // The number may not be part of the title ("POINTS P4883", "folio 939"): the next steps are asked without it.
-      const bare = searchWords(title, spine, false);
-      const differs = bare.join(" ") !== numbered.join(" ");
-      // The words the steps after the unnumbered one are asked with: the words it leaves, when it changes them.
-      const unnumberedWords = differs ? bare : numbered;
-      const unnumbered = allWords([...unnumberedWords, ...volume]);
-      const unnumberedAhead = differs && bare.length > 0 && !convincing() ? ask(bnf(unnumbered, 20)) : undefined;
-      // Two or more words: the author may be one of them, so the title and the author are asked in one request.
-      const byTitleAndAuthor = unnumberedWords.length >= 2 ? titleAuthorQuery(unnumberedWords) : undefined;
-      const titleAuthorAhead = byTitleAndAuthor && !convincing() ? ask(bnf(byTitleAndAuthor, 50)) : undefined;
-      const articles = tokensOf(title).filter((t) => ENGLISH_WORDS.has(t));
-      const openLibraryQuery = [...articles, ...unnumberedWords, spine.hint, ...volume].filter(Boolean).join(" ");
-      const openLibraryAhead = unnumberedWords.length > 0 && !convincing() ? ask(openLibrary(openLibraryQuery)) : undefined;
+    // The number may not be part of the title ("POINTS P4883", "folio 939"): the next steps are asked without it.
+    const bare = searchWords(title, spine, false);
+    const differs = bare.join(" ") !== numbered.join(" ");
+    // The words the steps after the unnumbered one are asked with: the words it leaves, when it changes them.
+    const unnumberedWords = differs ? bare : numbered;
+    const unnumbered = allWords([...unnumberedWords, ...volume]);
+    // Two or more words: the author may be one of them, so the title and the author are asked in one request.
+    const byTitleAndAuthor = unnumberedWords.length >= 2 ? titleAuthorQuery(unnumberedWords) : undefined;
+    const articles = tokensOf(title).filter((t) => ENGLISH_WORDS.has(t));
+    const openLibraryQuery = [...articles, ...unnumberedWords, spine.hint, ...volume].filter(Boolean).join(" ");
 
-      if (await judge("whole", wholeAhead, !convincing())) return settle(match);
-      if (differs && !convincing()) words = bare;
-      if (await judge("unnumbered", unnumberedAhead, differs && !convincing())) return settle(match);
-      if (await judge("titleAuthor", titleAuthorAhead, !convincing())) return settle(match);
+    if (differs && !convincing()) words = bare;
+    if (await step("unnumbered", differs && !convincing(), () => bnf(unnumbered, 20))) return settle(match);
+    if (byTitleAndAuthor && (await step("titleAuthor", !convincing(), () => bnf(byTitleAndAuthor, 50)))) return settle(match);
 
-      // Pairs and spellings, asked together. The spellings are the ones the step budget still allows.
-      const pairsAhead = words.length >= 2 && match.confidence === "none" ? ask(bnf(pairQuery(words), 50)) : undefined;
-      // The tolerant query (one word may be misspelt) comes last, and only when nothing likely is found yet.
-      const tolerant = tolerantQuery(words);
-      const wanted = [...variantQueries(words), ...(tolerant && topScore(match) < LIKELY_SCORE ? [tolerant] : [])];
-      const spellings = convincing() ? [] : wanted.slice(0, Math.max(0, EXTRA_REQUESTS - extra));
-      const variantAheads = spellings.map((query) => ask(bnf(query, 50)));
-      if (await judge("pairs", pairsAhead, words.length >= 2 && match.confidence === "none")) return settle(match);
+    // Pairs of words: nothing read yet, so the words are paired up.
+    if (words.length >= 2 && (await step("pairs", match.confidence === "none", () => bnf(pairQuery(words), 50)))) return settle(match);
+
+    // Spellings, in their order, each one only while the match is not settled and the spelling budget has room.
+    // The tolerant query (one word may be misspelt) comes last, and only when nothing likely is found yet.
+    const tolerant = tolerantQuery(words);
+    const wanted = [...variantQueries(words), ...(tolerant && topScore(match) < LIKELY_SCORE ? [tolerant] : [])];
+    for (const query of wanted) {
+      if (convincing() || settled(match) || extra >= EXTRA_REQUESTS) break;
+      extra += 1;
       // Judged while the match is not settled: a convincing wrong book ("Plus belle la série") must not hide the
-      // spelling that finds the right one. The requests were sent already, so nothing more is asked.
-      for (const variant of variantAheads) {
-        const needed = !settled(match);
-        if (needed) extra += 1;
-        if (await judge("variant", variant, needed)) return settle(match);
-      }
-
-      // The series is known but not its number: the whole series is asked once, so that no volume is missing.
-      const first = match.candidates[0];
-      const sameSeries = match.candidates.length >= 2 && match.candidates.slice(0, 2).every((candidate) => candidate.series === first?.series);
-      const seriesWords = tokensOf(first?.series).filter((t) => !STOPWORDS.has(t));
-      if (!widened && seriesWords.length > 0 && (match.askVolume || ((volumesRead(spine).length === 0 || partRead(spine) !== undefined) && sameSeries) || (partRead(spine) !== undefined && first?.volume !== partRead(spine)))) {
-        widened = true;
-        const surname = keywords(first?.author).slice(-1)[0];
-        const wholeSeries = `bib.title all "${seriesWords.join(" ")}"` + (surname ? ` and bib.author all "${surname}"` : "");
-        if (await judge("series", ask(bnf(wholeSeries, 100)), true)) return settle(match);
-      }
-
-      // Several good French editions: asking another catalogue would only add noise to the choice.
-      if (await judge("openLibrary", openLibraryAhead, !convincing() && words.length > 0)) return settle(match);
-      // The truncated words, last of all: asked only when nothing else has settled the match (no request for a spine that settles).
-      // It is one of the extra spellings of the spine: asked only while the budget has room.
-      const truncated = truncatedQuery(words);
-      if (truncated && extra < EXTRA_REQUESTS && !settled(match)) {
-        extra += 1;
-        if (await judge("truncated", ask(bnf(truncated, 50)), true)) return settle(match);
-      }
-      if (topScore(match) > topScore(best)) best = match;
-      if (best.candidates.length > 0) break;
+      // spelling that finds the right one.
+      if (await step("variant", true, () => bnfExtra(query, 50))) return settle(match);
     }
 
-    // Nothing convincing: the books of the author the spine names, when it misspells the name (see byAuthor).
-    if (topScore(best) < SURE_SCORE) {
-      const found = await byAuthor(spine, best, { bnf, authors, pool, timer, failed: (error) => (failure = error) }, signal);
-      if (found) return found;
+    // The series is known but not its number: the whole series is asked once, so that no volume is missing.
+    const first = match.candidates[0];
+    const sameSeries = match.candidates.length >= 2 && match.candidates.slice(0, 2).every((candidate) => candidate.series === first?.series);
+    const seriesWords = tokensOf(first?.series).filter((t) => !STOPWORDS.has(t));
+    if (!widened && seriesWords.length > 0 && (match.askVolume || ((volumesRead(spine).length === 0 || partRead(spine) !== undefined) && sameSeries) || (partRead(spine) !== undefined && first?.volume !== partRead(spine)))) {
+      widened = true;
+      const surname = keywords(first?.author).slice(-1)[0];
+      const wholeSeries = `bib.title all "${seriesWords.join(" ")}"` + (surname ? ` and bib.author all "${surname}"` : "");
+      if (await step("series", true, () => bnf(wholeSeries, 100))) return settle(match);
     }
-  } finally {
-    for (const request of pending) request.drop();
+
+    // Open Library only when the BnF answers nothing at all: it finds the books the BnF lacks, and the other
+    // editions it adds are noise to the choice.
+    if (await step("openLibrary", !convincing() && words.length > 0 && match.candidates.length === 0, () => openLibrary(openLibraryQuery), true)) return settle(match);
+
+    // The truncated words, last of all: one request, asked only when nothing else has settled the match.
+    const truncated = truncatedQuery(words);
+    if (truncated && !settled(match) && (await step("truncated", true, () => bnfExtra(truncated, 50), true))) return settle(match);
+    if (topScore(match) > topScore(best)) best = match;
+    if (best.candidates.length > 0) break;
+  }
+
+  // Nothing convincing: the books of the author the spine names, when it misspells the name (see byAuthor).
+  if (topScore(best) < SURE_SCORE) {
+    const found = await byAuthor(spine, best, { bnf: bnfExtra, authors, pool, timer, failed: (error) => (failure = error) }, signal);
+    if (found) return found;
   }
 
   if (best.candidates.length === 0 && failure) throw failure;
   return best;
 }
+
 
 export interface ShelfSearcher {
   /** Tells the searcher which texts were read so far; can be called after every spine. */
@@ -716,8 +692,9 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   async function thoroughFor(spine: DetectedSpine): Promise<ShelfMatch> {
     const { pool, complete } = await poolOf(spine);
     const bnf: Search = (cql, limit, start = 1) => mapAsked(bnfPage(cql, limit, start, THOROUGH_PRIORITY), (page) => page.records);
+    const bnfExtra: Search = (cql, limit, start = 1) => mapAsked(bnfPage(cql, limit, start, EXTRA_PRIORITY), (page) => page.records);
     const authors = (name: string): Asked<string[]> => once("idref", `idref:${name}`, gates.idref, THOROUGH_PRIORITY, () => findAuthors(name, signal));
-    return thoroughSearch(spine, { bnf, openLibrary, authors, pool, complete, confirmSeries, timer }, signal);
+    return thoroughSearch(spine, { bnf, bnfExtra, openLibrary, authors, pool, complete, confirmSeries, timer }, signal);
   }
 
   return {
