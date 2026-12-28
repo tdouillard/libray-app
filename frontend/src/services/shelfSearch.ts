@@ -3,7 +3,7 @@ import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, waitOf, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank } from "./shelfRank";
+import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank, unanswered } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
 import { findAuthors } from "./sources/idref";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
@@ -414,7 +414,7 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, bnfExtra, openLibrary
     if (byTitleAndAuthor && (await step("titleAuthor", !convincing(), () => bnf(byTitleAndAuthor, 50)))) return settle(match);
 
     // Pairs of words: nothing read yet, so the words are paired up.
-    if (words.length >= 2 && (await step("pairs", match.confidence === "none", () => bnf(pairQuery(words), 50)))) return settle(match);
+    if (words.length >= 2 && (await step("pairs", unanswered(attempt, match), () => bnf(pairQuery(words), 50)))) return settle(match);
 
     // Spellings, in their order, each one only while the match is not settled and the spelling budget has room.
     // The tolerant query (one word may be misspelt) comes last, and only when nothing likely is found yet.
@@ -441,13 +441,13 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, bnfExtra, openLibrary
 
     // Open Library only when the BnF answers nothing at all: it finds the books the BnF lacks, and the other
     // editions it adds are noise to the choice.
-    if (await step("openLibrary", !convincing() && words.length > 0 && match.candidates.length === 0, () => openLibrary(openLibraryQuery), true)) return settle(match);
+    if (await step("openLibrary", !convincing() && words.length > 0 && unanswered(attempt, match), () => openLibrary(openLibraryQuery), true)) return settle(match);
 
     // The truncated words, last of all: one request, asked only when nothing else has settled the match.
     const truncated = truncatedQuery(words);
     if (truncated && !settled(match) && (await step("truncated", true, () => bnfExtra(truncated, 50), true))) return settle(match);
     if (topScore(match) > topScore(best)) best = match;
-    if (best.candidates.length > 0) break;
+    if (!unanswered(attempt, best)) break;
   }
 
   // Nothing convincing: the books of the author the spine names, when it misspells the name (see byAuthor).

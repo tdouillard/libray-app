@@ -84,6 +84,9 @@ const fullNameRead = (record: CatalogueRecord, read: string[]): boolean => autho
 const isQuestion = (spine: DetectedSpine, record: CatalogueRecord): boolean =>
   coverage(ownWords(record), tokensOf(readText(spine)), true) === 0 && fullNameRead(record, readWords(spine));
 
+/** No book that answers the spine: nothing at all, or only other books of its author. The search must go on. */
+export const unanswered = (spine: DetectedSpine, match: ShelfMatch): boolean => match.candidates.every((candidate) => isQuestion(spine, candidate));
+
 /**
  * How alike the words of the spine that are not the author's name are to the own words of the title ("suke ianondlable"
  * is "suite inoubliable" misread): from 0 to 1, the mean of the best match of each word.

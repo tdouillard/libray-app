@@ -980,3 +980,18 @@ describe("'plu belle ches de le bande dessinée': the truncated words find the b
     expect(match.confidence).toBe("unsure");
   });
 });
+
+describe("only other books of the author", () => {
+  it("do not end the search: the book Open Library knows still comes first", async () => {
+    const other: Fields = [["010", { a: "978-2-08-201020-7" }], ["101", { a: "fre" }], ["200", { a: "Au pays du mésangeai" }], ["700", { a: "Hautala", b: "Hannu" }]];
+    const fetchMock = stubCatalogues({
+      bnf: bnfXml(other),
+      openLibrary: [{ title: "Quand l'hiver s'empare de la taïga finlandaise", author_name: ["Hannu Hautala"], isbn: ["9789511112655"] }],
+    });
+
+    const match = await findCandidates({ title: "Hannu Hautala Quand l'hiver s'empare de la Taïga finlandaise" });
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("openlibrary.org"))).toBe(true);
+    expect(match.candidates[0].title).toBe("Quand l'hiver s'empare de la taïga finlandaise");
+  });
+});
