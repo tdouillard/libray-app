@@ -507,7 +507,10 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "Zorglub Pid Glonat Abcdefgh", alternatives: ["Zorglub Pid Glonat Xyzuvwrs", "Zorglub Qux Glonat Hijklmno"] });
     // Per title: the whole text, the title and author, the pairs, the Open Library request (4 x 3); then the 5 extra BnF spellings.
-    expect(fetchMock).toHaveBeenCalledTimes(17);
+    // The authority file is asked for the first and the last two words, and no more: two requests of its own.
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.includes("idref.fr"))).toHaveLength(2);
+    expect(urls.filter((url) => !url.includes("idref.fr"))).toHaveLength(17);
   });
 });
 
@@ -584,7 +587,7 @@ describe("thorough steps: asked together, judged in the order of the steps", () 
 
   it("drops the requests of the steps it does not need, before they are sent", async () => {
     // Open Library's gate never opens: its request can only stay queued.
-    const gates = { bnf: createGate(1), openLibrary: createGate(0) };
+    const gates = { bnf: createGate(1), openLibrary: createGate(0), idref: createGate(1) };
     const asked = holdCatalogues();
     const spine: DetectedSpine = { title: "Strike 1984", volume: 13, series: "Jeremiah", author: "Hermann" };
     const search = createShelfSearcher(undefined, gates).thorough(spine);
@@ -687,7 +690,7 @@ describe("catalogue requests: timeouts, overload and the gate", () => {
   it("slows the BnF gate down only for an overloaded catalogue: not for a plain failure, nor an abort by the user", async () => {
     const gate = createGate(10, { limit: 4, ms: 60000 });
     const overloaded = vi.spyOn(gate, "overloaded");
-    const gates = { bnf: gate, openLibrary: createGate(2) };
+    const gates = { bnf: gate, openLibrary: createGate(2), idref: createGate(2) };
     const fetchStatus = (status: number) => vi.fn(async () => ({ ok: status < 400, status, text: async () => "" }));
 
     vi.stubGlobal("fetch", fetchStatus(429));
@@ -902,3 +905,63 @@ const POCKET_THILLIEZ: Fields = [
   ["210", { c: "Pocket", d: "DL 2023" }],
   ["700", { a: "Thilliez", b: "Franck" }],
 ];
+
+/**
+ * Answers the BnF by its query (`cql`, the first record of each page) and the authority file (IdRef, JSON) by its
+ * query. An IdRef answer is the names it finds for the query.
+ */
+function stubScan(bnf: (cql: string) => string, idref: (query: string) => string[]) {
+  const fetchMock = vi.fn(async (url: string) => {
+    const parsed = new URL(url);
+    if (parsed.host.includes("idref.fr")) {
+      const body = JSON.stringify({ response: { docs: idref(parsed.searchParams.get("q") ?? "").map((name) => ({ affcourt_z: name })) } });
+      return { ok: true, status: 200, text: async () => body, json: async () => JSON.parse(body) };
+    }
+    const reply = bnf(parsed.searchParams.get("query") ?? "");
+    return { ok: true, status: 200, text: async () => reply, json: async () => ({ docs: [] }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const idrefCalls = (fetchMock: ReturnType<typeof stubScan>) => fetchMock.mock.calls.filter(([url]) => String(url).includes("idref.fr"));
+
+describe("a misspelt name on the spine: the authority file gives the author, and his or her books are offered", () => {
+  const TROIS = novel(isbn13("978225324883"), "Trois", "Valérie Perrin", "Le livre de poche", "2023");
+  const OUBLIES = novel(isbn13("978222650700"), "Les oubliés du dimanche", "Valérie Perrin", "Albin Michel", "2025");
+  const VALERIE = novel(isbn13("978240701195"), "Valérie", "Émile Gines", "Éditions Saint-Honoré", "2019");
+
+  it("'VALERIE PERRN': the novels of Valérie Perrin are offered as a question, before the books titled 'Valérie'", async () => {
+    const fetchMock = stubScan(
+      (cql) => (cql === 'bib.author all "valerie perrin"' ? bnfXml(TROIS, OUBLIES) : cql.includes("valerie") ? bnfXml(VALERIE) : bnfXml()),
+      (query) => (query.includes("valerie~") && query.includes("perrn~") ? ["Perrin, Valérie"] : [])
+    );
+    const match = await findCandidates({ title: "VALERIE PERRN" });
+    expect(match.confidence).toBe("unsure");
+    const authors = match.candidates.map((candidate) => candidate.author);
+    expect(authors.slice(0, 2)).toEqual(["Valérie Perrin", "Valérie Perrin"]);
+    expect(authors.indexOf("Émile Gines")).toBeGreaterThan(authors.lastIndexOf("Valérie Perrin"));
+    expect(idrefCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it("with other words left, they are asked with the corrected name: likely at most, never sure", async () => {
+    const PUZZLE = novel(isbn13("978226633300"), "Puzzle", "Franck Thilliez", "Pocket", "2013");
+    stubScan(
+      (cql) => (cql.includes("franck") && cql.includes("puzzle") ? bnfXml(PUZZLE) : bnfXml()),
+      (query) => (query.includes("frank~") ? ["Thilliez, Franck"] : [])
+    );
+    const match = await findCandidates({ title: "FRANK THILIEZ PUZZLE" });
+    expect(match).toMatchObject({ confidence: "likely", candidates: [{ title: "Puzzle", author: "Franck Thilliez" }] });
+  });
+
+  it("asks the authority file once for a name, for the whole scan: a second spine with the same name finds it in the cache", async () => {
+    const fetchMock = stubScan(
+      () => bnfXml(),
+      () => []
+    );
+    const searcher = createShelfSearcher();
+    await searcher.thorough({ title: "VALERIE PERRN" });
+    await searcher.thorough({ title: "VALERIE PERRN" });
+    expect(idrefCalls(fetchMock)).toHaveLength(1);
+  });
+});
