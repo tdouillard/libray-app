@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ScanPhotoDialog } from "../components/ScanPhotoDialog";
+import { ScanPhotosPanel } from "../components/ScanPhotosPanel";
 import { ReplaceBookDialog } from "../components/ReplaceBookDialog";
 import { ScannedBookRow } from "../components/ScannedBookRow";
 import { ScanRestoreNotice } from "../components/ScanRestoreNotice";
@@ -19,6 +21,7 @@ import { AI_READING_AVAILABLE, useAiSettings } from "../aiSettings";
 import { ShelfProgress } from "../components/ShelfProgress";
 import { logError } from "../services/errorLogs";
 import { logScanFailure } from "../services/scanLogs";
+import type { PhotoRef } from "../services/scanStore";
 import { BOOK_KINDS, type BookKind } from "../types";
 
 const KIND_ICON: Record<BookKind, string> = { Book: "📖", BD: "🎨", Manga: "🈶" };
@@ -73,6 +76,8 @@ export function BatchScanPage() {
   const [toast, setToast] = useState<ScanToastMessage | null>(null);
   /** The row whose book is being replaced, and the text its search starts with (from the row's search field). */
   const [replacing, setReplacing] = useState<{ id: string; query?: string } | null>(null);
+  /** The photo shown full screen, to find a book on it. */
+  const [shownPhoto, setShownPhoto] = useState<PhotoRef | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   /** Books already in the library are not saved again, unless the user adds them for this batch. */
@@ -108,7 +113,11 @@ export function BatchScanPage() {
   }, []);
 
   const shelf = useShelfQueue({
-    addDetected: (spine, shelfKind, match) => batch.addDetected(spine, shelfKind, match),
+    owner: user?.id ?? null,
+    addDetected: (spine, shelfKind, match, photo) => batch.addDetected(spine, shelfKind, match, photo),
+    // The books of a photo are written before the photo is said to be done: a reload in between loses nothing.
+    beforeDone: batch.flush,
+    usedPhotos: () => [...batch.main, ...batch.rescan].flatMap((b) => (b.photo ? [b.photo] : [])),
     onIdle: (totals, count) => {
       // On a phone the list to validate is the one to look at once the photos are done.
       setTab("main");
@@ -199,13 +208,35 @@ export function BatchScanPage() {
   // The shown photo is the one being read, or else the last one that is searching.
   const focus = shelf.photos.find((photo) => photo.reading) ?? [...shelf.photos].reverse().find((photo) => !photo.over && !photo.queued);
 
+  /** The number the books of the photo show. The first photo alone needs none. */
+  const photoLabel = ({ lot, n }: { lot: number; n: number }) => {
+    const total = shelf.totalOf(lot);
+    if (lot > 1) return `${t("scan.photos.ref", { lot, n })}/${total}`;
+    return total > 1 ? t("scan.progress.photo", { n, total }) : undefined;
+  };
+
   const handleRemove = (id: string) => {
     const undo = batch.remove(id);
     showToast({ message: t("scanPage.removed"), undo });
   };
 
+  const busyPhotos = shelf.photos.filter((photo) => !photo.over).map((photo) => photo.id);
+  /** How many entries of the batch come from each photo. */
+  const booksByPhoto = [...batch.main, ...batch.rescan].reduce<Record<string, number>>((counts, { photo }) => {
+    if (photo) counts[photo.id] = (counts[photo.id] ?? 0) + 1;
+    return counts;
+  }, {});
+
+  /** Reads photos again: the ones a reload cut short, or one the user asks for. The books already found are kept. */
+  const resumePhotos = (ids: string[]) => {
+    setMessage("");
+    ids.forEach((id) => batch.dropUnread(id));
+    shelf.resume(ids, { useAi: aiOn });
+  };
+
   const clearList = () => {
     batch.clearAll();
+    shelf.forget(shelf.kept.map((photo) => photo.id).filter((id) => !busyPhotos.includes(id)));
     setRestoredNote(0);
     setIncludeOwned(false);
     setMessage("");
@@ -269,6 +300,7 @@ export function BatchScanPage() {
     },
     onReplace: (id: string) => setReplacing({ id }),
     onSearch: (id: string, text: string) => setReplacing({ id, query: text }),
+    onShowPhoto: setShownPhoto,
   };
 
   const renderList = (variant: "main" | "rescan") => {
@@ -448,6 +480,15 @@ export function BatchScanPage() {
           {restoredNote > 0 && (
             <ScanRestoreNotice count={restoredNote} onClear={clearList} onDismiss={() => setRestoredNote(0)} />
           )}
+          <ScanPhotosPanel
+            photos={shelf.kept}
+            busyIds={busyPhotos}
+            books={booksByPhoto}
+            notKept={shelf.notKept}
+            onShow={setShownPhoto}
+            onResume={resumePhotos}
+            onRemove={shelf.forget}
+          />
           {panelsOpen && (
             <div ref={progressRef} className="mb-3 scroll-mt-20">
               {/* On a phone the camera column is hidden now: the same pickers are here, above the panels. */}
@@ -482,7 +523,7 @@ export function BatchScanPage() {
                   <ShelfProgress
                     state={photo.state}
                     reader={photo.reader}
-                    photo={shelf.total > 1 ? t("scan.progress.photo", { n: photo.n, total: shelf.total }) : undefined}
+                    photo={photoLabel(photo)}
                     queued={photo.queued}
                     folded={photo.id !== focus?.id}
                     onStop={() => shelf.stop(photo.id)}
@@ -551,6 +592,8 @@ export function BatchScanPage() {
           onClose={() => setReplacing(null)}
         />
       )}
+
+      {shownPhoto && <ScanPhotoDialog key={shownPhoto.id} photo={shownPhoto} load={shelf.loadFile} onClose={() => setShownPhoto(null)} />}
 
       {toast && <ScanToast toast={toast} bottom={barHeight + 8} onDone={() => setToast(null)} />}
     </div>

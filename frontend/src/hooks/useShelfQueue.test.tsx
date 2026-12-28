@@ -1,6 +1,8 @@
 import { StrictMode, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { I18nProvider } from "../i18n/I18nContext";
+import type { PhotoLook } from "../services/photoQuality";
+import type { PhotoRef } from "../services/scanStore";
 import type { DetectedSpine, ShelfMatch } from "../services/shelfSearch";
 import type { DetectedResult } from "./useScanBatch";
 import { useShelfQueue } from "./useShelfQueue";
@@ -14,7 +16,7 @@ const mocks = vi.hoisted(() => {
     createSearcher: vi.fn<(signal?: AbortSignal, gates?: unknown) => unknown>(() => ({ learn: vi.fn(), quick, thorough })),
     readDevice: vi.fn(),
     readAi: vi.fn(),
-    isBlurry: vi.fn<(photo: unknown) => Promise<boolean>>(),
+    inspect: vi.fn<(photo: unknown) => Promise<PhotoLook>>(),
     logTiming: vi.fn(),
   };
 });
@@ -22,7 +24,16 @@ const mocks = vi.hoisted(() => {
 vi.mock("../services/shelfDeviceReader", () => ({ readShelfOnDevice: mocks.readDevice }));
 vi.mock("../services/photoQuality", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/photoQuality")>()),
-  isBlurry: mocks.isBlurry,
+  inspectPhoto: mocks.inspect,
+}));
+// Without IndexedDB the photos are not kept: the queue works as it did before the store.
+vi.mock("../services/scanStore", () => ({
+  storeAvailable: () => false,
+  savePhoto: async () => false,
+  updatePhoto: async () => {},
+  listPhotos: async () => [],
+  readPhotoFile: async () => null,
+  deletePhotos: async () => {},
 }));
 vi.mock("../services/shelfAi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/shelfAi")>()),
@@ -55,9 +66,9 @@ function deferred() {
 const wrapper = ({ children }: { children: ReactNode }) => <I18nProvider>{children}</I18nProvider>;
 
 function setup() {
-  const addDetected = vi.fn<(spine: DetectedSpine, kind: string, match: ShelfMatch | null) => DetectedResult>(() => "added");
+  const addDetected = vi.fn<(spine: DetectedSpine, kind: string, match: ShelfMatch | null, photo: PhotoRef) => DetectedResult>(() => "added");
   const onIdle = vi.fn();
-  const hook = renderHook(() => useShelfQueue({ addDetected, onIdle }), { wrapper });
+  const hook = renderHook(() => useShelfQueue({ owner: null, addDetected, onIdle }), { wrapper });
   return { ...hook, addDetected, onIdle };
 }
 
@@ -68,7 +79,7 @@ describe("useShelfQueue", () => {
     mocks.thorough.mockResolvedValue(none);
     mocks.readDevice.mockResolvedValue(undefined);
     mocks.readAi.mockResolvedValue(undefined);
-    mocks.isBlurry.mockResolvedValue(false);
+    mocks.inspect.mockResolvedValue({ blurry: false });
   });
 
   it("reads the next photo while the searches of the first one go on", async () => {
@@ -132,7 +143,7 @@ describe("useShelfQueue", () => {
     await waitFor(() => expect(result.current.photos[1].over).toBe(true));
     expect(result.current.photos[0]).toMatchObject({ over: true });
     expect(result.current.photos[0].state.phase).toBe("stopped");
-    expect(addDetected).toHaveBeenCalledWith({ title: "B" }, "Book", sure);
+    expect(addDetected).toHaveBeenCalledWith({ title: "B" }, "Book", sure, { id: result.current.photos[1].id, lot: 1, n: 2 });
     expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +204,7 @@ describe("useShelfQueue", () => {
       </StrictMode>
     );
     const onIdle = vi.fn();
-    const { result } = renderHook(() => useShelfQueue({ addDetected: () => "added", onIdle }), { wrapper: strict });
+    const { result } = renderHook(() => useShelfQueue({ owner: null, addDetected: () => "added", onIdle }), { wrapper: strict });
 
     act(() => result.current.enqueue([file("one.jpg")], { kind: "Book", useAi: false }));
 
@@ -222,7 +233,7 @@ describe("useShelfQueue", () => {
 
     expect(result.current.photos).toHaveLength(1);
     expect(result.current.photos[0]).toMatchObject({ n: 1, over: false });
-    expect(result.current.total).toBe(1);
+    expect(result.current.totalOf(1)).toBe(1);
   });
 
   /** Titles of spines: the ones in `known` are in the catalogue, the others are not found. */
@@ -239,7 +250,7 @@ describe("useShelfQueue", () => {
   };
 
   it("advises a blurry photo when fewer than half of its spines are read", async () => {
-    mocks.isBlurry.mockResolvedValue(true);
+    mocks.inspect.mockResolvedValue({ blurry: true });
     readTitles(["ONE", "TWO", "THREE", "FOUR"]);
     const { result, addDetected, onIdle } = setup();
     catalogue(["ONE"])(addDetected);
@@ -251,7 +262,7 @@ describe("useShelfQueue", () => {
   });
 
   it("gives no advice when most of the spines are read, even on a blurry photo", async () => {
-    mocks.isBlurry.mockResolvedValue(true);
+    mocks.inspect.mockResolvedValue({ blurry: true });
     readTitles(["ONE", "TWO", "THREE", "FOUR"]);
     const { result, addDetected, onIdle } = setup();
     catalogue(["ONE", "TWO", "THREE"])(addDetected);
@@ -371,7 +382,7 @@ describe("useShelfQueue", () => {
   });
 
   it("gives no advice to a photo that was stopped", async () => {
-    mocks.isBlurry.mockResolvedValue(true);
+    mocks.inspect.mockResolvedValue({ blurry: true });
     mocks.readDevice.mockImplementation(async (_photo, events) => {
       events.onSpines([{ id: "a" }, { id: "b" }]);
       events.onRead("a", [{ title: "ONE" }]);

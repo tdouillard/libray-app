@@ -10,6 +10,7 @@ import { findCandidates, looksLikeTitle, spineLabel, type Candidate, type Detect
 import type { Book, BookKind } from "../types";
 import { t } from "../i18n";
 import { readDraft, writeDraft, type BatchDraft } from "../services/batchDraft";
+import { deleteSpines, readSpines, saveSpines, storeAvailable, type PhotoRef } from "../services/scanStore";
 
 const MAX_LOOKUPS_IN_FLIGHT = 3;
 /** The draft is written at most once per this time: a burst of answers is saved in one write, at its end. */
@@ -68,6 +69,8 @@ export interface ScannedBook {
   detected?: string;
   /** Photo of the spine (small JPEG data URL). */
   spineImage?: string;
+  /** The shelf photo the entry was read on. */
+  photo?: PhotoRef;
   /** Possible books for the text of the spine, best first. Kept after the user picked one, to change it; none on a sure match. */
   candidates?: Candidate[];
   /** The title and author already come from the catalogue: kept as they are when the ISBN lookup fails. */
@@ -163,7 +166,14 @@ function titleKeys(book: ScannedBook): string[] {
 }
 
 /** A spine read from a shelf photo that waits for the user: its possible books, or none, to correct its text. */
-function choiceEntry(spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null, detected: string, spineImage?: string): ScannedBook {
+function choiceEntry(
+  spine: DetectedSpine,
+  kind: BookKind,
+  match: ShelfMatch | null,
+  detected: string,
+  spineImage: string | undefined,
+  photo: PhotoRef | undefined
+): ScannedBook {
   const candidates = match?.candidates ?? [];
   return {
     id: crypto.randomUUID(),
@@ -179,6 +189,7 @@ function choiceEntry(spine: DetectedSpine, kind: BookKind, match: ShelfMatch | n
     source: "shelf",
     detected,
     spineImage,
+    photo,
     candidates,
     askVolume: match?.askVolume,
     guessedVolume: match?.guessedVolume,
@@ -242,10 +253,12 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
   // Read on the first render only: a second read (StrictMode) would give the same batch anyway.
   const stateRef = useRef<BatchState>(null as unknown as BatchState);
   const restoredRef = useRef(0);
+  const restoredIdsRef = useRef<string[]>([]);
   if (!stateRef.current) {
     const draft = readDraft(owner);
     stateRef.current = draft ? restoreBatch(draft) : { main: [], rescan: [] };
     restoredRef.current = draft ? draft.main.length + draft.rescan.length : 0;
+    restoredIdsRef.current = [...stateRef.current.main, ...stateRef.current.rescan].map((b) => b.id);
   }
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
@@ -259,27 +272,98 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // A page that changed nothing writes nothing: leaving it must not overwrite the draft another tab has written since.
   const draftDirtyRef = useRef(false);
+  // The pictures of spines, kept in the store (IndexedDB): the draft leaves them out once they are there.
+  const storedRef = useRef(new Set<string>());
+  // Sent to the store and not answered yet.
+  const savingRef = useRef(new Set<string>());
+  // Refused by the store: not sent again on each change, so that a full store does not loop.
+  const refusedRef = useRef(new Set<string>());
+
+  /** Deletes the pictures of the entries that left the batch. */
+  const dropGone = useCallback(() => {
+    const { main, rescan } = stateRef.current;
+    const live = new Set([...main, ...rescan].map((b) => b.id));
+    const gone = [...storedRef.current].filter((id) => !live.has(id));
+    if (gone.length === 0) return;
+    for (const id of gone) storedRef.current.delete(id);
+    void deleteSpines(gone);
+  }, []);
 
   /** Writes the batch now: when the page is left, and at the end of a burst of changes. */
   const flushDraft = useCallback(() => {
     clearTimeout(draftTimerRef.current);
     draftTimerRef.current = undefined;
+    dropGone();
     if (!draftDirtyRef.current) return;
     draftDirtyRef.current = false;
-    writeDraft(stateRef.current, ownerRef.current);
-  }, []);
+    // A picture the store has stays out of the draft: the draft only keeps the pictures that are not stored yet.
+    const light = (list: ScannedBook[]) =>
+      list.map((b) => (b.spineImage && storedRef.current.has(b.id) ? { ...b, spineImage: undefined } : b));
+    const { main, rescan } = stateRef.current;
+    writeDraft({ main: light(main), rescan: light(rescan) }, ownerRef.current);
+  }, [dropGone]);
+
+  /** Writes the draft soon, once the burst of changes is over. Only while the page is open (see commit). */
+  const scheduleDraft = useCallback(() => {
+    draftDirtyRef.current = true;
+    if (!aliveRef.current || draftTimerRef.current !== undefined) return;
+    draftTimerRef.current = setTimeout(flushDraft, DRAFT_WRITE_MS);
+  }, [flushDraft]);
+
+  /**
+   * Sends to the store the pictures it does not have yet. Runs on each change, so it only looks at what is not sent
+   * (nor refused) yet. Without a store, nothing.
+   */
+  const keepSpines = useCallback(() => {
+    if (!storeAvailable()) return;
+    const fresh: Array<{ id: string; image: string }> = [];
+    const pick = (list: ScannedBook[]) => {
+      for (const b of list) {
+        if (b.spineImage && !storedRef.current.has(b.id) && !savingRef.current.has(b.id) && !refusedRef.current.has(b.id)) {
+          fresh.push({ id: b.id, image: b.spineImage });
+        }
+      }
+    };
+    pick(stateRef.current.main);
+    pick(stateRef.current.rescan);
+    if (fresh.length === 0) return;
+    for (const { id } of fresh) savingRef.current.add(id);
+
+    void saveSpines(ownerRef.current, fresh)
+      .catch(() => [] as string[])
+      .then((kept) => {
+        const keptIds = new Set(kept);
+        const { main, rescan } = stateRef.current;
+        const live = new Set([...main, ...rescan].map((b) => b.id));
+        let changed = false;
+        for (const { id } of fresh) {
+          savingRef.current.delete(id);
+          if (!keptIds.has(id)) {
+            refusedRef.current.add(id);
+          } else if (live.has(id)) {
+            storedRef.current.add(id);
+            changed = true;
+          } else {
+            // It left the batch while it was being saved: nothing must keep its picture.
+            void deleteSpines([id]);
+          }
+        }
+        if (changed && aliveRef.current) scheduleDraft();
+      });
+  }, [scheduleDraft]);
 
   const commit = useCallback(
     (next: BatchState) => {
       stateRef.current = next;
       draftDirtyRef.current = true;
+      keepSpines();
       // Only while the page is open: an answer that comes after leaving it must not overwrite a newer draft.
       // Such a row stays "loading" in the draft, and is looked up again on the next visit.
       if (!aliveRef.current) return;
       if (draftTimerRef.current === undefined) draftTimerRef.current = setTimeout(flushDraft, DRAFT_WRITE_MS);
       rerender();
     },
-    [flushDraft]
+    [flushDraft, keepSpines]
   );
 
   // Leaving the page, or closing the tab, keeps what is not written yet.
@@ -419,6 +503,41 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     };
   }, [flushLookups]);
 
+  // The pictures a reload brings back, read once: the draft kept without them. Only the draft's own ids are deleted
+  // from the store: the others may belong to another tab, and expire by age.
+  const pictureReadRef = useRef(false);
+  useEffect(() => {
+    if (pictureReadRef.current) return;
+    pictureReadRef.current = true;
+    if (!storeAvailable()) return;
+    void readSpines(ownerRef.current).then((pictures) => {
+      // Only while the page is open: the next visit reads them again.
+      if (!aliveRef.current) return;
+      const { main, rescan } = stateRef.current;
+      const live = new Set([...main, ...rescan].map((b) => b.id));
+      const gone = restoredIdsRef.current.filter((id) => pictures.has(id) && !live.has(id));
+      if (gone.length > 0) void deleteSpines(gone);
+
+      let hydrated = false;
+      const fill = (list: ScannedBook[]) =>
+        list.map((b) => {
+          if (!pictures.has(b.id)) return b;
+          storedRef.current.add(b.id);
+          if (b.spineImage) return b;
+          hydrated = true;
+          return { ...b, spineImage: pictures.get(b.id) };
+        });
+      const next = { main: fill(main), rescan: fill(rescan) };
+      // Nothing is marked dirty: a page that only got its pictures back writes nothing, as the draft is already right.
+      if (hydrated) {
+        stateRef.current = next;
+        rerender();
+      }
+      // The pictures of an older draft are not in the store yet.
+      keepSpines();
+    });
+  }, [keepSpines]);
+
   const add = useCallback(
     (rawIsbn: string, kind: BookKind, extra: Partial<ScannedBook> = {}): AddResult => {
       const isbn = normalizeIsbn(rawIsbn);
@@ -446,10 +565,10 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
    * Adds a spine read from a shelf photo, with the answer of the search (null: the search failed, or there is no
    * title to search). A sure or likely match goes through the normal ISBN lookup; a likely one is marked as picked
    * by the app. Otherwise the entry waits for the user, with the possible books or with the text to correct.
-   * Text that is not words is dropped.
+   * Text that is not words is dropped. The photo the spine was read on is kept on the entry.
    */
   const addDetected = useCallback(
-    (spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null): DetectedResult => {
+    (spine: DetectedSpine, kind: BookKind, match: ShelfMatch | null, photo?: PhotoRef): DetectedResult => {
       const detected = spineLabel(spine);
       const spineImage = spine.image;
       const isKnown = () =>
@@ -471,7 +590,7 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
           const otherBook = (c: Candidate) => !all.some((b) => b.isbn === normalizeIsbn(c.isbn));
           const other = likely && present.source === "shelf" ? candidates.slice(1).find(otherBook) : undefined;
           if (!other) return "duplicate";
-          commit({ main: [choiceEntry(spine, kind, match, detected, spineImage), ...main], rescan });
+          commit({ main: [choiceEntry(spine, kind, match, detected, spineImage, photo), ...main], rescan });
           return "choose";
         }
         // The other editions stay to be changed (and, for a likely match, the other books too).
@@ -479,6 +598,7 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
           source: "shelf",
           detected,
           spineImage,
+          photo,
           ...known(best),
           ...(likely || best.editions?.length ? { candidates } : {}),
           ...(likely ? { autoSelected: true, guessedVolume: match.guessedVolume } : {}),
@@ -489,10 +609,10 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
 
       const { main, rescan } = stateRef.current;
       if (candidates.length > 0) {
-        commit({ main: [choiceEntry(spine, kind, match, detected, spineImage), ...main], rescan });
+        commit({ main: [choiceEntry(spine, kind, match, detected, spineImage, photo), ...main], rescan });
         return "choose";
       }
-      commit({ main, rescan: [choiceEntry(spine, kind, match, detected, spineImage), ...rescan] });
+      commit({ main, rescan: [choiceEntry(spine, kind, match, detected, spineImage, photo), ...rescan] });
       return "unmatched";
     },
     [add, commit]
@@ -639,11 +759,25 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     [commit]
   );
 
-  /** Empties both lists. The draft goes with them, at once: an empty batch is not kept. */
+  /** Empties both lists. The draft goes with them, at once: an empty batch is not kept. Their pictures are deleted too. */
   const clearAll = useCallback(() => {
     commit({ main: [], rescan: [] });
     flushDraft();
   }, [commit, flushDraft]);
+
+  /**
+   * Drops the entries of a photo that hold no text and no ISBN, before the photo is read again: the ones with a text
+   * are recognised as the same spines, the others would be added twice.
+   */
+  const dropUnread = useCallback(
+    (photoId: string) => {
+      const unread = (b: ScannedBook) => b.photo?.id === photoId && !b.detected && !b.isbn;
+      const { main, rescan } = stateRef.current;
+      if (!main.some(unread) && !rescan.some(unread)) return;
+      commit({ main: main.filter((b) => !unread(b)), rescan: rescan.filter((b) => !unread(b)) });
+    },
+    [commit]
+  );
 
   // "Owned" and "other edition owned" are derived at render time so they stay right when the library finishes loading after the first scans.
   const withOwned = (list: ScannedBook[]) =>
@@ -666,6 +800,9 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     remove,
     removeMany,
     clearAll,
+    dropUnread,
     relookup,
+    /** Writes the draft now, rather than at the end of the burst of changes. */
+    flush: flushDraft,
   };
 }

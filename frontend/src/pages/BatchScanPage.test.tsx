@@ -169,7 +169,7 @@ describe("BatchScanPage (shelf photos)", () => {
       /^Stopped: 0 found, 1 not found/
     );
     expect(screen.getAllByText(/GOETZ FANE/).length).toBeGreaterThan(0);
-    expect(screen.getByText("Stopped", { selector: "span" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Shelf scan" })).getByText("Stopped", { selector: "span" })).toBeInTheDocument();
   });
 
   it("does not suggest AI reading when it is off", () => {

@@ -29,6 +29,13 @@ export function poolSize(memory: number | undefined, cores: number): number {
 /** How long the workers wait for the next photo before they are stopped, to free the memory of the phone. */
 const IDLE_MS = 60_000;
 
+/**
+ * Photos read by one pool before its workers are restarted. The WebAssembly memory of a worker only grows, so a long
+ * scan on an iPad ends with the page closed: a fresh pool every few photos gives that memory back. The value is a guess,
+ * not measured: tune it on the device.
+ */
+const PHOTOS_PER_POOL = 6;
+
 interface Slot {
   worker: Worker;
   /** The request in flight: its answer, or the error that stopped the worker, settles it. */
@@ -50,6 +57,8 @@ let pool: Slot[] = [];
 let queue: Promise<unknown> = Promise.resolve();
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let scans = 0;
+/** Photos read by the current pool: see PHOTOS_PER_POOL. */
+let photosInPool = 0;
 /** True while a photo is read: the warm-up then leaves the pool to the scan. */
 let scanning = false;
 /** Bumped when the workers are stopped: a warm-up that was waiting for the models then starts no worker. */
@@ -122,6 +131,7 @@ function retire(slot: Slot): void {
 
 function stopWorkers(): void {
   epoch += 1;
+  photosInPool = 0;
   for (const slot of pool) slot.worker.terminate();
   pool = [];
 }
@@ -198,6 +208,9 @@ async function readOnce(photo: Blob, events: ShelfReadEvents): Promise<void> {
   const { signal } = events;
   if (signal?.aborted) throw abortError();
   clearTimeout(idleTimer);
+  // Checked before the photo starts, never during it: the photo then keeps the workers it began with.
+  if (photosInPool >= PHOTOS_PER_POOL) stopWorkers();
+  photosInPool += 1;
   let onAbort = () => {};
   const stopped = new Promise<never>((_, reject) => {
     onAbort = () => {
