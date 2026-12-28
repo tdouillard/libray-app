@@ -25,7 +25,7 @@ export { CatalogueError, isOverload, retryAfterMs, waitOf, type WaitHint } from 
  * Fetches a catalogue URL, giving up after `timeoutMs`. An abort by the user is thrown as it is (an AbortError),
  * a timeout or a network failure as a CatalogueError.
  */
-export async function get(url: string, signal?: AbortSignal, timeoutMs = TIMEOUT_MS): Promise<Response> {
+export async function get(url: string, signal?: AbortSignal, timeoutMs = TIMEOUT_MS, init: RequestInit = {}): Promise<Response> {
   const controller = new AbortController();
   let timedOut = false;
   const abort = () => controller.abort();
@@ -37,7 +37,7 @@ export async function get(url: string, signal?: AbortSignal, timeoutMs = TIMEOUT
   try {
     let response: Response;
     try {
-      response = await fetch(url, { signal: controller.signal });
+      response = await fetch(url, { ...init, signal: controller.signal });
     } catch (error) {
       if (signal?.aborted) throw error;
       if (timedOut) throw new CatalogueError(`timeout after ${timeoutMs} ms`, undefined, true);
