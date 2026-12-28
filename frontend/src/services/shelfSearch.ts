@@ -3,7 +3,7 @@ import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, waitOf, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank } from "./shelfRank";
+import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank, unanswered } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
 import { findAuthors } from "./sources/idref";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
@@ -294,18 +294,21 @@ async function byAuthor(spine: DetectedSpine, best: ShelfMatch, { bnf, authors, 
   const others = best.candidates.filter((candidate) => !explains(candidate));
 
   // The closest names of the authority file, the first two: "Perain" is closer than "Perrin" for "PEROIN".
-  const readings = found.flatMap(({ rest, names }) => names.slice(0, NAMES_PER_SPAN).map((author) => ({ rest, author })));
+  // The first name of a span is the closest one: its books are asked only when the title search finds nothing at all.
+  const readings = found.flatMap(({ rest, names }) => names.slice(0, NAMES_PER_SPAN).map((author, index) => ({ rest, author, first: index === 0 })));
   const outcomes = await Promise.all(
-    readings.map(async ({ rest, author }) => {
+    readings.map(async ({ rest, author, first }) => {
       const words = tokensOf(author);
       if (rest.length === 0) return { list: booksBy(spine, words, await authorBooks(words)), likely: undefined };
       const records = await guard(bnf(allWords([...rest, ...words]), 20).promise, []);
       const corrected: DetectedSpine = { ...spine, title: rest.join(" "), author, series: undefined };
       const match = timer.timeSync("rank", () => rank(corrected, [...pool, ...records]));
       const top = match.candidates[0];
-      // A correction is never sure; it is likely only when the title is read well too.
+      // A correction is never sure; it is likely only when the title is read well too. When neither the spine nor the
+      // corrected title finds a book, the books of the author are a question too, the ones closest to the rest first.
       const titled = top !== undefined && nameFit(corrected, top, true) >= LIKELY_FIT;
-      return { list: match.candidates, likely: settled(match) && titled ? match : undefined };
+      const books = first && best.candidates.length === 0 && match.candidates.length === 0 ? booksBy(spine, words, await authorBooks(words)) : [];
+      return { list: [...match.candidates, ...books], likely: settled(match) && titled ? match : undefined };
     })
   );
 
@@ -411,7 +414,7 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, bnfExtra, openLibrary
     if (byTitleAndAuthor && (await step("titleAuthor", !convincing(), () => bnf(byTitleAndAuthor, 50)))) return settle(match);
 
     // Pairs of words: nothing read yet, so the words are paired up.
-    if (words.length >= 2 && (await step("pairs", match.confidence === "none", () => bnf(pairQuery(words), 50)))) return settle(match);
+    if (words.length >= 2 && (await step("pairs", unanswered(attempt, match), () => bnf(pairQuery(words), 50)))) return settle(match);
 
     // Spellings, in their order, each one only while the match is not settled and the spelling budget has room.
     // The tolerant query (one word may be misspelt) comes last, and only when nothing likely is found yet.
@@ -438,13 +441,13 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, bnfExtra, openLibrary
 
     // Open Library only when the BnF answers nothing at all: it finds the books the BnF lacks, and the other
     // editions it adds are noise to the choice.
-    if (await step("openLibrary", !convincing() && words.length > 0 && match.candidates.length === 0, () => openLibrary(openLibraryQuery), true)) return settle(match);
+    if (await step("openLibrary", !convincing() && words.length > 0 && unanswered(attempt, match), () => openLibrary(openLibraryQuery), true)) return settle(match);
 
     // The truncated words, last of all: one request, asked only when nothing else has settled the match.
     const truncated = truncatedQuery(words);
     if (truncated && !settled(match) && (await step("truncated", true, () => bnfExtra(truncated, 50), true))) return settle(match);
     if (topScore(match) > topScore(best)) best = match;
-    if (best.candidates.length > 0) break;
+    if (!unanswered(attempt, best)) break;
   }
 
   // Nothing convincing: the books of the author the spine names, when it misspells the name (see byAuthor).

@@ -1,3 +1,4 @@
+import { editSimilarity } from "./shelfAnalysis";
 import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, coverage, isSeriesWord, isVolumeNumber, keywords, partRead, readText, readWords, sameWord, spineLabel, tokensOf, volumesRead } from "./shelfText";
 
@@ -72,6 +73,35 @@ export function authorRead(spine: DetectedSpine, record: CatalogueRecord, loose:
   const named = new Set([...keywords(record.title), ...keywords(record.series)]);
   return surnames(record).some((surname) => !named.has(surname) && coverage([surname], read, loose) === 1);
 }
+
+/** The first and the last name of an author of the record are both read: the spine names the author in full. */
+const fullNameRead = (record: CatalogueRecord, read: string[]): boolean => authorWords(record).some((words) => words.length >= 2 && coverage(words, read) === 1);
+
+/**
+ * A question, not a book: the author is read in full and no word of the title is. Its books are proposed only while
+ * no title is read well (see rank), never likely by themselves.
+ */
+const isQuestion = (spine: DetectedSpine, record: CatalogueRecord): boolean =>
+  coverage(ownWords(record), tokensOf(readText(spine)), true) === 0 && fullNameRead(record, readWords(spine));
+
+/** No book that answers the spine: nothing at all, or only other books of its author. The search must go on. */
+export const unanswered = (spine: DetectedSpine, match: ShelfMatch): boolean => match.candidates.every((candidate) => isQuestion(spine, candidate));
+
+/**
+ * How alike the words of the spine that are not the author's name are to the own words of the title ("suke ianondlable"
+ * is "suite inoubliable" misread): from 0 to 1, the mean of the best match of each word.
+ */
+export function restLikeness(spine: DetectedSpine, record: CatalogueRecord): number {
+  const name = new Set(authorWords(record).flat());
+  const rest = readWords(spine).filter((word) => word.length >= 3 && !name.has(word));
+  const own = ownWords(record);
+  if (rest.length === 0 || own.length === 0) return 0;
+  const best = (word: string) => Math.max(0, ...own.map((other) => editSimilarity(word, other)));
+  return rest.reduce((sum, word) => sum + best(word), 0) / rest.length;
+}
+
+/** The books of an author read in full, with no word of the title read: this much of the score is the rest of the text. */
+const REST_WEIGHT = 0.1;
 
 /** How well the name of the record is read (its title, or its series when the volume has its own title), from 0 to 1. */
 export function nameFit(spine: DetectedSpine, record: CatalogueRecord, loose: boolean): number {
@@ -186,6 +216,9 @@ export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): numb
   // The French edition is preferred when both fit, unless the spine is written in the other language.
   if (isForeign(record) && !spineWritesAbroad(spine, everything)) score -= 0.1;
   if (spine.hint && coverage(tokensOf(spine.hint), everything) < 1) score *= 0.7;
+  // A question (see isQuestion): the author's books the closest to the rest of the text come first, and a record that
+  // already scores higher keeps its score.
+  if (isQuestion(spine, record)) score = Math.max(score, AUTHORS_ONLY + REST_WEIGHT * restLikeness(spine, record));
   // A common word alone is not the book when the rest of a long spine is left unexplained.
   if (sharesOnlyOneWord(spine, everything)) score = Math.min(score, MIN_SCORE - 0.01);
   return score;
@@ -497,9 +530,14 @@ export function rank(spine: DetectedSpine, records: CatalogueRecord[]): ShelfMat
     const known = byIsbn.get(record.isbn);
     if (!known || candidate.score > known.score) byIsbn.set(record.isbn, candidate);
   }
-  const scored = [...byIsbn.values()];
-  const groups = namesLast(spine, genericLast(spine, groupEditions(spine, scored.filter((candidate) => candidate.score >= MIN_SCORE))), records);
-  const [first, second] = groups;
+  // The questions (the books of an author read in full) only while no title is read well: they never push one aside.
+  const titled = Math.max(0, ...[...byIsbn.values()].filter((candidate) => !isQuestion(spine, candidate)).map((candidate) => candidate.score));
+  const scored = [...byIsbn.values()].filter((candidate) => titled < LIKELY_SCORE || !isQuestion(spine, candidate));
+  // The questions come after the titled books, and are no rival of the first one: they never change its confidence.
+  const titledFirst = namesLast(spine, genericLast(spine, groupEditions(spine, scored.filter((candidate) => candidate.score >= MIN_SCORE))), records);
+  const groups = [...titledFirst.filter((group) => !isQuestion(spine, group)), ...titledFirst.filter((group) => isQuestion(spine, group))];
+  const first = groups[0];
+  const second = groups.slice(1).find((group) => !isQuestion(spine, group));
   if (!first) return { confidence: "none", candidates: [] };
   const volumes = volumesToAsk(spine, first, scored);
   if (volumes) return { confidence: "unsure", askVolume: true, candidates: volumes };
@@ -513,14 +551,15 @@ export const writtenBy = (words: string[], record: CatalogueRecord): boolean => 
 };
 
 /**
- * The books of the author named by `words`, newest French editions first, one candidate per book. A question, never
- * sure: the spine only names the author. Records by another author with the same surname are left out.
+ * The books of the author named by `words`, the ones closest to the rest of the spine first, then the newest French
+ * editions, one candidate per book. A question, never sure: the spine only names the author. Records by another
+ * author with the same surname are left out.
  */
 export function booksBy(spine: DetectedSpine, words: string[], records: CatalogueRecord[], limit = MAX_CANDIDATES): Candidate[] {
   const books = records
     .filter((record) => writtenBy(words, record))
     .sort((a, b) => Number(Boolean(b.french)) - Number(Boolean(a.french)) || (b.year ?? 0) - (a.year ?? 0))
-    .map((record) => ({ ...record, score: AUTHORS_ONLY }));
+    .map((record) => ({ ...record, score: AUTHORS_ONLY + REST_WEIGHT * restLikeness(spine, record) }));
   return groupEditions(spine, books).slice(0, limit);
 }
 

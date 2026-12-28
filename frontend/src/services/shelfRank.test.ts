@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
-import { MIN_SCORE, fromPool, groupEditions, isGoodChoice, isSameBook, rank, scoreRecord, subtitleBonus } from "./shelfRank";
+import { MIN_SCORE, booksBy, fromPool, groupEditions, isGoodChoice, isSameBook, rank, scoreRecord, subtitleBonus } from "./shelfRank";
 
 let count = 0;
 /** A catalogue record with its own ISBN: rank keeps one record per ISBN. */
@@ -460,5 +460,44 @@ describe("8. the subtitle read on the spine tells the edition; a title that many
     const spine: DetectedSpine = { title: "SOUS LES VENTS DE NEPTUNE" };
     const vargas = record({ isbn: "9782210762657", title: "Sous les vents de Neptune", author: "Fred Vargas", publisher: "Magnard", year: 2019 });
     expect(rank(spine, [vargas]).confidence).toBe("likely");
+  });
+});
+
+describe("9. an author read in full, and no word of the title: a question, the closest books first", () => {
+  const spine: DetectedSpine = { title: "fole Akira Mizubayashi Suke ianondlable" };
+  const suite = record({ title: "Suite inoubliable", author: "Akira Mizubayashi", publisher: "Gallimard", year: 2016 });
+  const forest = record({ title: "La forêt de flammes et d'ombres", author: "Akira Mizubayashi", publisher: "Gallimard", year: 2018 });
+  const queen = record({ title: "Reine de coeur", author: "Akira Mizubayashi", publisher: "Gallimard", year: 2010 });
+
+  it("proposes the book whose title is misread the closest to the rest of the spine, first", () => {
+    const match = rank(spine, [forest, queen, suite]);
+    expect(match.candidates[0].title).toBe("Suite inoubliable");
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("never selects such a book by itself: alone, it is a question too", () => {
+    const match = rank(spine, [suite]);
+    expect(match.candidates[0].title).toBe("Suite inoubliable");
+    expect(match.confidence).toBe("unsure");
+    expect(isGoodChoice(match)).toBe(false);
+  });
+
+  it("does not let the books of the author push a book whose title is read aside", () => {
+    const michel = record({ title: "Michel Vaillant", series: "Michel Vaillant", volume: 16, author: "Jean Graton", publisher: "Dupuis", year: 1990 });
+    const avant = record({ title: "Michel avant Vaillant", series: "Michel Vaillant", volume: 4, author: "Jean Graton", publisher: "Dupuis", year: 1980 });
+    const match = rank({ title: "Jean Graton MICHEL VAILLANT 16" }, [avant, michel]);
+    expect(match.candidates[0].volume).toBe(16);
+    expect(match.confidence).not.toBe("unsure");
+  });
+});
+
+describe("10. the books of an author named on the spine, the closest to the rest of the spine first", () => {
+  it("lists them as a question, the book whose title is misread the closest to the rest first", () => {
+    const spine: DetectedSpine = { title: "Batrick Suskind Le Rartum" };
+    const perfume = record({ title: "Le parfum", author: "Patrick Süskind", publisher: "Fayard", year: 1986 });
+    const other = record({ title: "Le pigeon", author: "Patrick Süskind", publisher: "Fayard", year: 1987 });
+    const books = booksBy(spine, ["patrick", "suskind"], [other, perfume]);
+    expect(books.map((book) => book.title)).toEqual(["Le parfum", "Le pigeon"]);
+    expect(books.every((book) => book.score < MIN_SCORE + 0.2)).toBe(true);
   });
 });
