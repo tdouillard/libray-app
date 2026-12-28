@@ -416,6 +416,25 @@ const lonelyKeyword = (spine: DetectedSpine, record: CatalogueRecord, everything
   return readWords(spine).some((word) => /^[a-z]{4,}$/.test(word) && !publishers.has(word) && !everything.some((other) => sameWord(word, other, true)));
 };
 
+/** Other books that carry the title of the first one: from this many, the title is a common phrase. */
+const COMMON_PHRASE = 2;
+
+/**
+ * The title of the first book is a phrase that several other books of the answer carry too ("Chemins de Compostelle"
+ * beside the guides "Sur les chemins de Compostelle", "Merveilles des chemins de Compostelle"): the title alone does
+ * not tell which one is on the shelf, so nothing but the title confirms it.
+ */
+const commonPhrase = (first: Candidate, records: CatalogueRecord[]): boolean => {
+  const words = ownWords(first);
+  if (words.length === 0) return false;
+  const others = new Set(
+    records
+      .filter((record) => !isSameBook(first, record) && words.every((word) => keywords(record.title).some((other) => sameWord(word, other))))
+      .map(titleKey)
+  );
+  return others.size >= COMMON_PHRASE;
+};
+
 /** Sure, likely or unsure for the first book, against the next different book. */
 function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined, records: CatalogueRecord[]): ShelfMatch["confidence"] {
   if (titleIsAuthor(spine, first, records)) return "unsure";
@@ -441,6 +460,7 @@ function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate 
   if (possible && !second && aloneEnough(spine, first)) return "likely";
   const likely =
     possible &&
+    (isConfirmed(spine, first) || !commonPhrase(first, records)) &&
     nameFit(spine, first, true) >= LIKELY_FIT &&
     first.score >= LIKELY_SCORE &&
     evidence(spine, first) &&
