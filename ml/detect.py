@@ -18,7 +18,8 @@ OWN = os.environ.get("DETECTOR") != "stairscutter"
 if not OWN:
     MODEL, SIZE = os.path.join(HERE, "models/stairscutter/stairscutter.onnx"), 1280
 else:
-    MODEL, SIZE = os.environ.get("SPINES", os.path.join(HERE, "models/own/detector.onnx")), 1024
+    # 1280: the shipped weights read at a bigger input than they were trained at (see ml/README.md). Set from the model file on load.
+    MODEL, SIZE = os.environ.get("SPINES", os.path.join(HERE, "models/own/detector.onnx")), 1280
 # Boxes that share this much of the smaller one are the same spine found twice (rule and value of the model's author).
 MAX_OVERLAP = 0.35
 # Share of a box that better boxes may cover together, and least agreement of the cells inside it (own network).
@@ -31,6 +32,8 @@ MIN_SHARED = 0.5
 THIN = 20
 ZOOM_PARTS, ZOOM_SHARE = 2, 0.6
 MIN_SCORE = 0.15 if OWN else 0.25
+# Pieces of one spine are stretched into one box (_join_pieces). Off: each cell-fitted box stays as it is.
+JOIN_PIECES = True
 
 # Grey border added around the photo, as a share of its longest side: books that run from edge to edge are cut wrongly without it.
 BORDER = 0.1
@@ -39,11 +42,12 @@ _session = None
 
 
 def _load():
-    # Loaded once, on first use.
-    global _session
+    # Loaded once, on first use. The input size is the one the file was exported at.
+    global _session, SIZE
     if _session is None:
         ort.set_default_logger_severity(3)
         _session = ort.InferenceSession(MODEL, providers=["CPUExecutionProvider"])
+        SIZE = int(_session.get_inputs()[0].shape[2])
     return _session
 
 
@@ -151,6 +155,12 @@ def _best(boxes, support):
     return kept
 
 
+def _lengthwise(box):
+    # The same box with the long side as width.
+    cx, cy, w, h, angle = box
+    return (cx, cy, h, w, angle + math.pi / 2) if w < h else (cx, cy, w, h, angle)
+
+
 def _join_pieces(boxes, kept):
     # A long thin spine is sometimes found in pieces: the best one is stretched, along its length, over the
     # others that lie on the same line and are about as thick.
@@ -196,7 +206,7 @@ def _find(image_bgr, conf):
         solid = [k for k, value in enumerate(support) if value >= MIN_SUPPORT]
         boxes, scores = np.array(settled).reshape(-1, 5)[solid], np.array(support)[solid]
         kept = list(range(len(solid)))
-    found = _join_pieces(boxes, kept)
+    found = _join_pieces(boxes, kept) if JOIN_PIECES else [_lengthwise(boxes[i]) for i in kept]
     # Two pieces of one spine are both stretched over it: keep it once.
     once = _best(found, scores[kept]) if OWN else _nms(found, scores[kept])
     # Undo the letterbox: photo pixels = (square pixels - padding) / scale.
