@@ -2,6 +2,8 @@ import { isbn13To10 } from "./isbn";
 import { hub } from "./hub";
 import BOOKSTORE_HTML from "./__fixtures__/leslibraires-9782413091851.html?raw";
 import { buildBookFormFromMetadata, cleanBnfCreator, fromCatalogueRecord, lookupBookByIsbn, lookupBookReport } from "./bookLookup";
+import { setSourceRows } from "./sources/registry";
+import type { SourceRow } from "./sources/types";
 import { parseSruPage } from "./sources/swisscovery";
 import labyrinthesXml from "./sources/__fixtures__/swisscovery-labyrinthes.xml?raw";
 import isbnAnswers from "./sources/__fixtures__/inventaire-isbn-labyrinthes.json";
@@ -35,9 +37,13 @@ function mockProviders(handlers: {
   inventaire?: (uris: string[]) => unknown;
   /** The bookstore page request fails (HTTP error). */
   bookstoreError?: boolean;
+  /** Any other address: its answer, or undefined to fall through to the handlers above. */
+  other?: (url: string) => Response | undefined;
 }) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    const elsewhere = handlers.other?.(url);
+    if (elsewhere) return elsewhere;
     if (url.includes("openlibrary.org/search.json")) {
       return handlers.failOpenLibrary
         ? new Response("quota", { status: 429 })
@@ -445,5 +451,95 @@ describe("buildBookFormFromMetadata", () => {
   it("keeps current values when metadata is missing fields", () => {
     const form = buildBookFormFromMetadata({ title: "Goetz" }, { author: "Me", year: 2020, tags: ["x"], cover: "c" });
     expect(form).toMatchObject({ title: "Goetz", author: "Me", year: 2020, tags: ["x"], cover: "c" });
+  });
+});
+
+describe("the sources switched off or added in the settings", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "Image",
+      class {
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          queueMicrotask(() => this.onerror?.());
+        }
+      }
+    );
+  });
+  afterEach(() => {
+    setSourceRows([]);
+    vi.unstubAllGlobals();
+  });
+
+  const row = (id: string, enabled: boolean): SourceRow => ({ id, name: id, enabled, definition: null, daily_limit: null, cache_days: 7, has_key: false });
+  const urlsOf = (fetchMock: ReturnType<typeof mockProviders>) => fetchMock.mock.calls.map(([input]) => String(input));
+  /** An added source that answers the ISBN by a JSON record. */
+  const addedByIsbn: SourceRow = {
+    id: "mine",
+    name: "Mine",
+    enabled: true,
+    definition: {
+      transport: "browser",
+      format: "json",
+      headers: {},
+      operations: { isbn: { method: "GET", url: "https://mine.test/isbn/{query}", items: "", fields: { title: "title", isbn: "isbn" } } },
+    },
+    daily_limit: null,
+    cache_days: 7,
+    has_key: false,
+  };
+
+  it("asks nothing when every built-in source is switched off", async () => {
+    setSourceRows(["bnf", "openlibrary", "sudoc", "swisscovery", "inventaire"].map((id) => row(id, false)));
+    const fetchMock = mockProviders({ bnf: BNF_XML });
+
+    const report = await lookupBookReport("978-2-344-05948-7");
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(report).toEqual({ result: null, trace: [] });
+  });
+
+  it("does not ask nor trace a switched-off source, and keeps asking the others", async () => {
+    setSourceRows(["bnf", "openlibrary", "sudoc"].map((id) => row(id, false)));
+    const fetchMock = mockProviders({ swisscovery: labyrinthesXml });
+
+    const report = await lookupBookReport("978-2-344-05948-7");
+
+    const names = report.trace.map((entry) => entry.name);
+    expect(names).not.toEqual(expect.arrayContaining(["BnF", "Open Library", "Open Library search", "Sudoc"]));
+    expect(names).toContain("swisscovery");
+    expect(urlsOf(fetchMock).some((url) => url.includes("catalogue.bnf.fr") || url.includes("openlibrary.org") || url.includes("sudoc.fr"))).toBe(false);
+  });
+
+  it("does not ask AniList for a manga when it is switched off", async () => {
+    setSourceRows([row("anilist", false)]);
+    const fetchMock = mockProviders({ bnf: BNF_XML });
+
+    const report = await lookupBookReport("978-2-344-05948-7", { kind: "Manga" });
+
+    expect(urlsOf(fetchMock).some((url) => url.includes("anilist"))).toBe(false);
+    expect(report.trace.map((entry) => entry.name)).not.toContain("AniList");
+  });
+
+  it("an added source fills a missing title, after the built-in ones", async () => {
+    setSourceRows([addedByIsbn]);
+    mockProviders({
+      other: (url) => (url.startsWith("https://mine.test/") ? new Response(JSON.stringify({ title: "Labyrinthes", isbn: "9782344059487" })) : undefined),
+    });
+
+    const report = await lookupBookReport("978-2-344-05948-7");
+
+    expect(report.result).toMatchObject({ title: "Labyrinthes", sources: ["Mine"] });
+    expect(report.trace).toContainEqual(expect.objectContaining({ name: "Mine", status: "found" }));
+  });
+
+  it("an added source is not asked when the book already has a title and an author", async () => {
+    setSourceRows([addedByIsbn]);
+    const fetchMock = mockProviders({ bnf: BNF_XML });
+
+    const report = await lookupBookReport("978-2-344-05948-7");
+
+    expect(report.result).toMatchObject({ title: "Goetz", author: "Fane" });
+    expect(urlsOf(fetchMock).some((url) => url.includes("mine.test"))).toBe(false);
   });
 });

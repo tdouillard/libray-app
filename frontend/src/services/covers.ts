@@ -1,4 +1,5 @@
 import { normalizeIsbn } from "./isbn";
+import { isEnabled } from "./sources/registry";
 
 /**
  * Cover URLs derived from an ISBN.
@@ -31,7 +32,7 @@ export function isbnCoverCandidates(isbn: string | undefined): string[] {
   if (!isbn) {
     return [];
   }
-  return [epagineCoverUrl(isbn), openLibraryCoverUrl(isbn)].filter((url): url is string => Boolean(url));
+  return [isEnabled("epagine") && epagineCoverUrl(isbn), isEnabled("openlibrary") && openLibraryCoverUrl(isbn)].filter((url): url is string => Boolean(url));
 }
 
 /** Resolves to the URL only when the image loads and is not a "no cover" placeholder. */

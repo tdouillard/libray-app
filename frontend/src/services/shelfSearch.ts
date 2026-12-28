@@ -7,6 +7,7 @@ import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./sh
 import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank, unanswered } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
 import { findAuthors } from "./sources/idref";
+import { isEnabled, sourcesReady } from "./sources/registry";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
 
 export type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
@@ -94,6 +95,9 @@ export interface Asked<T> {
 }
 
 const mapAsked = <T, U>(asked: Asked<T>, map: (value: T) => U): Asked<U> => ({ promise: asked.promise.then(map), drop: asked.drop });
+
+/** A request that is not sent (its source is switched off): it answers `empty` at once. */
+const notAsked = <T>(empty: T): Asked<T> => ({ promise: Promise.resolve(empty), drop: () => undefined });
 
 type Search = (cql: string, limit: number, start?: number) => Asked<CatalogueRecord[]>;
 
@@ -556,6 +560,8 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   /** Requests to the authority file that timed out in this scan. */
   let idrefLate = 0;
 
+  // The switches are read once the rows are known (never rejects); the scan's requests wait for it.
+  const ready = sourcesReady();
   const stopped = new Promise<never>((_, reject) => {
     if (signal?.aborted) reject(abortError());
     else signal?.addEventListener("abort", () => reject(abortError()), { once: true });
@@ -619,6 +625,8 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   }
 
   const bnfPage = (cql: string, limit: number, start = 1, priority = 0): Asked<BnfPage> => {
+    // Switched off: no request, not even the shared cache.
+    if (!isEnabled("bnf")) return notAsked({ records: [], fetched: 0 });
     const url = bnfUrl(cql, limit, start);
     const timeout = limit >= LONG_REQUEST ? LONG_TIMEOUT_MS : TIMEOUT_MS;
     return once("bnf", url, bnfGate, priority, async () => {
@@ -635,6 +643,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   };
 
   const openLibrary = (query: string): Asked<CatalogueRecord[]> => {
+    if (!isEnabled("openlibrary")) return notAsked([]);
     const url = openLibraryUrl(query);
     return once("openLibrary", url, openLibraryGate, OPEN_LIBRARY_PRIORITY, async () => {
       const body = await timer.time("openLibrary.fetch", async () => (await get(url, signal)).json());
@@ -759,8 +768,8 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
         }
       }
     },
-    quick: (spine) => interruptible(quickSearch(withPlausibleVolume(spine))),
-    thorough: (spine) => interruptible(thoroughFor(withPlausibleVolume(spine))),
+    quick: (spine) => interruptible(ready.then(() => quickSearch(withPlausibleVolume(spine)))),
+    thorough: (spine) => interruptible(ready.then(() => thoroughFor(withPlausibleVolume(spine)))),
   };
 }
 

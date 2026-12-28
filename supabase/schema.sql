@@ -530,6 +530,296 @@ begin
       requested_at = excluded.requested_at, fetched_at = null;
 end $$;
 
+-- Sources: the catalogues an administrator adds in the settings (frontend/src/services/sources/types.ts). A row is either
+-- built-in (definition null: the row only says whether the source is on) or described by data (definition: see types.ts).
+-- Members read the list. Administrators write it, through the row-level policies below and the columns granted at the end.
+-- has_key is only ever set by set_source_key(). The key itself (source_secrets) has no grant: only the security definer
+-- functions below read it, and they send it only to the hosts it was saved for (a changed host forgets the key).
+create table if not exists library.sources (
+  id text primary key check (id ~ '^[a-z0-9-]{1,40}$'),
+  name text not null check (char_length(name) between 1 and 80),
+  enabled boolean not null default true,
+  definition jsonb check (definition is null or jsonb_typeof(definition) = 'object'),
+  daily_limit integer check (daily_limit > 0),          -- requests a day for everybody (server transport); null = none
+  cache_days integer not null default 30 check (cache_days between 0 and 365),  -- how long an answer is kept
+  has_key boolean not null default false,
+  created_at timestamptz not null default now()
+);
+alter table library.sources enable row level security;
+
+create table if not exists library.source_secrets (
+  source_id text primary key references library.sources (id) on delete cascade,
+  secret text not null,
+  hosts text[] not null                                  -- source_hosts() when the key was saved
+);
+alter table library.source_secrets enable row level security;
+
+create table if not exists library.source_usage (
+  source_id text not null references library.sources (id) on delete cascade,
+  day date not null,                                     -- UTC
+  requests integer not null default 0,
+  primary key (source_id, day)
+);
+alter table library.source_usage enable row level security;
+
+create table if not exists library.source_answers (
+  source_id text not null references library.sources (id) on delete cascade,
+  key text not null,                                     -- sha256 of capability, query and the definition's md5 (source_fetch)
+  status integer not null,
+  body text not null,
+  fetched_at timestamptz not null default now(),
+  primary key (source_id, key)
+);
+alter table library.source_answers enable row level security;
+
+drop policy if exists "sources: read" on library.sources;
+drop policy if exists "sources: admin insert" on library.sources;
+drop policy if exists "sources: admin update" on library.sources;
+drop policy if exists "sources: admin delete" on library.sources;
+
+create policy "sources: read" on library.sources for select to authenticated
+  using (public.has_app('library'));
+create policy "sources: admin insert" on library.sources for insert to authenticated
+  with check (public.has_app('library') and (select library.is_admin()));
+create policy "sources: admin update" on library.sources for update to authenticated
+  using (public.has_app('library') and (select library.is_admin()))
+  with check (public.has_app('library') and (select library.is_admin()));
+create policy "sources: admin delete" on library.sources for delete to authenticated
+  using (public.has_app('library') and (select library.is_admin()));
+
+-- The hosts of the operations' urls, lower-case, distinct and sorted: the addresses a key is bound to.
+create or replace function library.source_hosts(definition jsonb) returns text[]
+language sql immutable set search_path = '' as $$
+  select coalesce(array_agg(distinct lower(h.host) order by lower(h.host)), '{}'::text[])
+  from (
+    select substring(op.value ->> 'url' from '^[A-Za-z]+://([^/?#]+)') as host
+    from jsonb_each(case when jsonb_typeof(source_hosts.definition -> 'operations') = 'object'
+                         then source_hosts.definition -> 'operations' else '{}'::jsonb end) op
+  ) h
+  where h.host is not null
+$$;
+
+-- When the hosts of a definition change, the key saved for the old hosts is forgotten: it never goes to a new host.
+create or replace function library.sources_forget_key() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if library.source_hosts(new.definition) is distinct from library.source_hosts(old.definition) then
+    delete from library.source_secrets s where s.source_id = new.id;
+    new.has_key := false;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists sources_forget_key on library.sources;
+create trigger sources_forget_key before update of definition on library.sources
+  for each row when (old.definition is distinct from new.definition)
+  execute function library.sources_forget_key();
+
+-- The stored key of a source, only when it was saved for the hosts of this definition; null otherwise.
+create or replace function library.source_key_for(source_id text, definition jsonb) returns text
+language sql stable security definer set search_path = '' as $$
+  select s.secret
+  from library.source_secrets s
+  where s.source_id = source_key_for.source_id
+    and s.hosts = library.source_hosts(source_key_for.definition)
+$$;
+
+-- The query as it is looked for: trimmed, 1 to 300 characters, else 'bad_query'.
+create or replace function library.source_query(query text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare
+  max_chars constant integer := 300;
+  clean text := btrim(coalesce(source_query.query, ''));
+begin
+  if char_length(clean) not between 1 and max_chars then raise exception 'bad_query'; end if;
+  return clean;
+end $$;
+
+-- Replaces {query} and {key} in one pass: a placeholder that arrives inside a filled value (the query typed as
+-- "{key}", or a key that contains "{query}") is never replaced again. The values are filled already encoded for their place.
+create or replace function library.source_fill(template text, filled_query text, filled_key text) returns text
+language sql immutable set search_path = '' as $$
+  select coalesce(string_agg(
+    case m.part[1] when '{query}' then source_fill.filled_query when '{key}' then source_fill.filled_key else m.part[1] end,
+    '' order by m.n), '')
+  from regexp_matches(source_fill.template, '\{key\}|\{query\}|[^{]+|\{', 'g') with ordinality as m(part, n)
+$$;
+
+-- A text as it stands inside a JSON string: escaped, without the quotes around it.
+create or replace function library.source_json_text(s text) returns text
+language sql immutable set search_path = '' as $$
+  select substr(to_jsonb(source_json_text.s)::text, 2, char_length(to_jsonb(source_json_text.s)::text) - 2)
+$$;
+
+-- The one function that sends a source's request. Private: only the security definer functions below call it.
+-- Returns {status, body}. A request that gets no answer (network, timeout, TLS) returns status 0 and no body: the
+-- caller still counts it. The secret is never put in an exception or a notice.
+create or replace function library.source_request(definition jsonb, capability text, query text, secret text)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  capabilities constant text[] := array['isbn', 'search', 'series'];
+  timeout_seconds constant integer := 8;
+  max_chars constant integer := 2000000;          -- a longer answer is not returned
+  too_large constant integer := 413;
+  unreachable constant integer := 0;
+  user_agent constant text := 'Mozilla/5.0 (compatible; libray-app catalogue lookup)';
+  op jsonb;
+  verb text;
+  template text;
+  secret_text text := coalesce(source_request.secret, '');
+  header_map jsonb;
+  url_text text;
+  body_text text;
+  headers extensions.http_header[];
+  response extensions.http_response;
+begin
+  if source_request.capability is null or not source_request.capability = any (capabilities) then raise exception 'bad_source'; end if;
+  op := source_request.definition -> 'operations' -> source_request.capability;
+  if jsonb_typeof(op) is distinct from 'object' then raise exception 'bad_source'; end if;
+  verb := upper(coalesce(op ->> 'method', 'GET'));
+  template := op ->> 'url';
+  if verb not in ('GET', 'POST') or template is null then raise exception 'bad_source'; end if;
+
+  -- On the template, before any replacement: a placeholder cannot be in the host. Public DNS names only.
+  if template !~* '^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(/|\?|$)'
+     or substring(template from '^https://([^/?]+)') ~* '\.(local|internal|localhost)$' then
+    raise exception 'bad_address';
+  end if;
+
+  header_map := case when jsonb_typeof(source_request.definition -> 'headers') = 'object'
+                     then source_request.definition -> 'headers' else '{}'::jsonb end;
+  if secret_text = '' and position('{key}' in template || coalesce(op ->> 'body', '') || header_map::text) > 0 then
+    raise exception 'key_needed';
+  end if;
+  -- A key goes into a header as it is: no line break or control character.
+  if secret_text ~ '[[:cntrl:]]' then raise exception 'bad_secret'; end if;
+
+  url_text := library.source_fill(template, library.catalogue_encode(source_request.query), library.catalogue_encode(secret_text));
+  if verb = 'POST' and op ->> 'body' is not null then
+    body_text := library.source_fill(op ->> 'body', library.source_json_text(source_request.query), library.source_json_text(secret_text));
+  end if;
+  headers := array(
+    select extensions.http_header(h.key, replace(h.value, '{key}', secret_text))
+    from jsonb_each_text(header_map) h
+  );
+  if not exists (select 1 from jsonb_each_text(header_map) h where lower(h.key) = 'user-agent') then
+    headers := headers || extensions.http_header('User-Agent', user_agent);
+  end if;
+
+  begin
+    perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', timeout_seconds::text);
+    response := extensions.http((
+      verb,
+      url_text,
+      headers,
+      case when verb = 'POST' then 'application/json' end,
+      body_text
+    )::extensions.http_request);
+  exception when others then
+    return jsonb_build_object('status', unreachable, 'body', '');
+  end;
+  if char_length(response.content) > max_chars then
+    return jsonb_build_object('status', too_large, 'body', '');
+  end if;
+  return jsonb_build_object('status', response.status, 'body', coalesce(response.content, ''));
+end $$;
+
+-- A source's answer for a query, for a signed-in library user. Order: a kept answer younger than cache_days is returned
+-- with no count; else one request is counted for the UTC day (raises 'source_limit' when the daily limit is reached, and
+-- the count is rolled back with it); then the request is sent. Only 2xx answers are kept (when cache_days > 0).
+-- Raises 'source_off' for a built-in, disabled or unknown source. Kept answers and usage older than their limits are deleted.
+create or replace function library.source_fetch(source_id text, capability text, query text)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  keep_usage_days constant integer := 30;
+  first_ok constant integer := 200;
+  last_ok constant integer := 299;
+  today date := (now() at time zone 'utc')::date;
+  src library.sources%rowtype;
+  q text;
+  k text;
+  kept library.source_answers%rowtype;
+  used integer;
+  sent jsonb;
+  reply_status integer;
+begin
+  if (select auth.uid()) is null or not public.has_app('library') then raise exception 'no_access'; end if;
+  select * into src from library.sources s where s.id = source_fetch.source_id;
+  if not found or not src.enabled or src.definition is null then raise exception 'source_off'; end if;
+  q := library.source_query(source_fetch.query);
+
+  k := encode(sha256(convert_to(source_fetch.capability || chr(10) || lower(q) || chr(10) || md5(src.definition::text), 'UTF8')), 'hex');
+  select * into kept from library.source_answers a
+    where a.source_id = source_fetch.source_id and a.key = k
+      and a.fetched_at > now() - make_interval(days => src.cache_days);
+  if found then return jsonb_build_object('status', kept.status, 'body', kept.body); end if;
+
+  -- Atomic: the row is locked by the conflict, so two calls at the same time cannot both pass the limit.
+  insert into library.source_usage as u (source_id, day, requests) values (source_fetch.source_id, today, 1)
+  on conflict on constraint source_usage_pkey do update set requests = u.requests + 1
+    where src.daily_limit is null or u.requests < src.daily_limit
+  returning u.requests into used;
+  if used is null then raise exception 'source_limit'; end if;
+
+  sent := library.source_request(src.definition, source_fetch.capability, q,
+    library.source_key_for(source_fetch.source_id, src.definition));
+
+  reply_status := (sent ->> 'status')::integer;
+  if src.cache_days > 0 and reply_status between first_ok and last_ok then
+    insert into library.source_answers as a (source_id, key, status, body, fetched_at)
+      values (source_fetch.source_id, k, reply_status, sent ->> 'body', now())
+    on conflict on constraint source_answers_pkey do update set
+      status = excluded.status, body = excluded.body, fetched_at = excluded.fetched_at;
+  end if;
+
+  delete from library.source_answers a
+    where a.source_id = source_fetch.source_id and a.fetched_at < now() - make_interval(days => src.cache_days);
+  delete from library.source_usage u
+    where u.source_id = source_fetch.source_id and u.day < today - keep_usage_days;
+  return sent;
+end $$;
+
+-- What an administrator sees when testing a definition that may not be saved yet. Nothing is kept or counted. A key
+-- typed in the form is used; with no key and a source_id, the stored key is used only for the hosts it was saved for.
+create or replace function library.test_source(definition jsonb, capability text, query text, secret text, source_id text)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  q text := library.source_query(test_source.query);
+  secret_text text := coalesce(test_source.secret, '');
+begin
+  if not public.has_app('library') or not library.is_admin() then raise exception 'no_access'; end if;
+  if secret_text = '' and test_source.source_id is not null then
+    secret_text := coalesce(library.source_key_for(test_source.source_id, test_source.definition), '');
+  end if;
+  return library.source_request(test_source.definition, test_source.capability, q, secret_text);
+end $$;
+
+-- Saves a key for a described source (empty or null: forgets it). The key is kept with the hosts of the current definition.
+create or replace function library.set_source_key(source_id text, secret text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  src library.sources%rowtype;
+  secret_text text := coalesce(set_source_key.secret, '');
+begin
+  if not public.has_app('library') or not library.is_admin() then raise exception 'no_access'; end if;
+  select * into src from library.sources s where s.id = set_source_key.source_id;
+  if not found then raise exception 'unknown_source'; end if;
+  if src.definition is null then raise exception 'bad_source'; end if;
+
+  if secret_text = '' then
+    delete from library.source_secrets s where s.source_id = set_source_key.source_id;
+    update library.sources s set has_key = false where s.id = set_source_key.source_id;
+  else
+    insert into library.source_secrets as k (source_id, secret, hosts)
+      values (set_source_key.source_id, secret_text, library.source_hosts(src.definition))
+    on conflict on constraint source_secrets_pkey do update set secret = excluded.secret, hosts = excluded.hosts;
+    update library.sources s set has_key = true where s.id = set_source_key.source_id;
+  end if;
+end $$;
+
 -- Grants. Usage on the schema is open to anon only so that shared_library() can be called; anon gets no table.
 revoke all on schema library from public;
 grant usage on schema library to anon, authenticated;
@@ -562,6 +852,27 @@ revoke all on function library.catalogue_page(text, integer) from public, anon;
 grant execute on function library.catalogue_page(text, integer) to authenticated;
 revoke all on function library.keep_catalogue_page(text, integer) from public, anon;
 grant execute on function library.keep_catalogue_page(text, integer) to authenticated;
+
+-- Sources. The key, the counts and the kept answers have no grant at all. has_key is not granted either: set_source_key()
+-- is its only writer. The id is granted because the upsert of PostgREST sets every column it is sent, the id too.
+revoke all on library.sources, library.source_secrets, library.source_usage, library.source_answers from public, anon, authenticated;
+grant select on library.sources to authenticated;
+grant insert (id, name, enabled, definition, daily_limit, cache_days) on library.sources to authenticated;
+grant update (id, name, enabled, definition, daily_limit, cache_days) on library.sources to authenticated;
+grant delete on library.sources to authenticated;
+revoke all on function library.source_hosts(jsonb) from public, anon, authenticated;
+revoke all on function library.source_fill(text, text, text) from public, anon, authenticated;
+revoke all on function library.source_json_text(text) from public, anon, authenticated;
+revoke all on function library.source_query(text) from public, anon, authenticated;
+revoke all on function library.source_key_for(text, jsonb) from public, anon, authenticated;
+revoke all on function library.source_request(jsonb, text, text, text) from public, anon, authenticated;
+revoke all on function library.sources_forget_key() from public, anon, authenticated;
+revoke all on function library.source_fetch(text, text, text) from public, anon;
+grant execute on function library.source_fetch(text, text, text) to authenticated;
+revoke all on function library.test_source(jsonb, text, text, text, text) from public, anon;
+grant execute on function library.test_source(jsonb, text, text, text, text) to authenticated;
+revoke all on function library.set_source_key(text, text) from public, anon;
+grant execute on function library.set_source_key(text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keep-alive for the OLD project B only. Project A (the shared project) is kept awake by the platform; this block is

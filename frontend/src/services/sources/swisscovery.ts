@@ -2,6 +2,7 @@ import { normalizeIsbn } from "../isbn";
 import type { CatalogueRecord } from "../shelfMatchTypes";
 import { CatalogueError, get, isFrenchIsbn } from "../shelfCatalogue";
 import { keywords } from "../shelfText";
+import { builtinName } from "./registry";
 import { personName, withParams } from "./shared";
 import type { TextSource } from "./types";
 
@@ -152,7 +153,7 @@ export async function swisscoveryRecordOfIsbn(isbn: string, signal?: AbortSignal
 }
 
 export const swisscovery: TextSource = {
-  name: "swisscovery",
+  name: builtinName("swisscovery"),
   async search(text, signal) {
     const words = keywords(text);
     if (words.length === 0) return [];

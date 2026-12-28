@@ -31,7 +31,8 @@ export type BuiltinId = keyof typeof BUILTINS;
 
 export const BUILTIN_SOURCES: BuiltinSource[] = Object.entries(BUILTINS).map(([id, source]) => ({ id, ...source }));
 export const builtinName = (id: BuiltinId): string => BUILTINS[id].name;
-export const isBuiltin = (id: string): id is BuiltinId => Object.hasOwn(BUILTINS, id);
+// Object.hasOwn is Safari 15.4+: the older form works everywhere the app runs.
+export const isBuiltin = (id: string): id is BuiltinId => Object.prototype.hasOwnProperty.call(BUILTINS, id);
 
 /** How long the rows are used before they are read again. */
 const FRESH_MS = 5 * 60_000;

@@ -167,6 +167,17 @@ order by times desc;
 - **Empty it**: as the project owner, in the SQL editor: `delete from library.catalogue_pages;`. The next searches fill it again.
 - **Never expose `net`.** The `pg_net` tables (`net._http_response`, `net.http_request_queue`) are readable and writable by every role on the Supabase image. `net` must never be added to the exposed schemas (Settings → API → Exposed schemas). Checked on production: `net` answers PGRST106 (not exposed). If pg_net is missing, the cache does nothing and raises no error.
 
+## Sources
+
+Catalogues an administrator adds in the settings (`docs/plans/sources-module.md`). Schema: `library.sources`, `source_secrets`, `source_usage`, `source_answers`.
+
+- **Who reads and writes**: members read `library.sources`; administrators write it (RLS on `library.is_admin()`). `has_key` is set only by `library.set_source_key(source_id, secret)`: a column grant refuses the direct write. An empty secret forgets the key.
+- **The key**: `library.source_secrets`, no grant and no policy. It goes only to the hosts it was saved for: changing a host in the definition forgets it (trigger `sources_forget_key`). Only `library.source_request()` sends, and it is private: `source_fetch()` (members, server transport) and `test_source()` (administrators, nothing kept) are the only callers.
+- **Addresses**: `https` only, a public DNS name, no port, no user info, no IP literal, no `localhost`, `.local`, `.internal` or `.localhost`. Checked on the template, before `{query}` and `{key}` are replaced. The query and the key are encoded for their place (URL, JSON string, header). A typed `{key}` is not expanded.
+- **Limits**: `daily_limit` requests a day for everybody (UTC, counted before the request, `source_limit` when reached). An answer is kept `cache_days` days (0 to 365) when its status is 2xx; a kept answer is returned without a count. Timeout 8 s, answers over 2 000 000 characters are not returned (status 413). A request with no answer returns status 0 and is counted.
+- **Test**: `scripts/test-sources-db.sh` starts a disposable `supabase/postgres` container, applies `schema.sql` twice and runs the checks as anon, a member and an administrator. The live request to services.dnb.de runs only when that host answers.
+- **Not covered by the test**: the status-2xx storage and the 413 path (they need a network answer that is not in the container).
+
 ## Deployment
 
 The frontend deploys to GitHub Pages (custom domain `library.tdouillard.fr`) through `.github/workflows/deploy-pages.yml` on every push to `dev` (or manually). The build reads the repository variables `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `OAUTH_CLIENT_ID`, and copies `index.html` to `404.html`.

@@ -6,10 +6,14 @@ import { isbn13To10, normalizeIsbn } from "./isbn";
 import { parseBookstorePage } from "./bookstore";
 import { hub, rest } from "./hub";
 import type { CatalogueRecord } from "./shelfMatchTypes";
+import { askSource, toLookupResult } from "./sources/custom";
 import { swisscoveryRecordOfIsbn } from "./sources/swisscovery";
 import { inventaireRecordOfIsbn } from "./sources/inventaire";
+import { builtinName, customSources, isEnabled, sourcesReady, type BuiltinId } from "./sources/registry";
+import type { CustomSource } from "./sources/types";
 
-const BOOKSTORE = "Leslibraires.fr";
+const BOOKSTORE = builtinName("leslibraires");
+const ANILIST = builtinName("anilist");
 
 /**
  * Looks a book up from its ISBN using open, CORS-enabled catalogues in parallel and
@@ -109,6 +113,8 @@ export function extractVolume(title: string | undefined): string | undefined {
 /** `url` points at the record that was found, so the UI can link to it. */
 type ProviderResult = (Omit<LookupResult, "sources"> & { url?: string }) | null;
 type Provider = { name: string; run: (isbn: string, signal: AbortSignal) => Promise<ProviderResult> };
+/** A built-in source: its id says whether the settings switch it on. */
+type BuiltinProvider = Provider & { id: BuiltinId };
 interface ProviderAnswer {
   name: string;
   value: ProviderResult;
@@ -151,8 +157,9 @@ interface OpenLibraryBook {
   url?: string;
 }
 
-const openLibraryProvider: Provider = {
-  name: "Open Library",
+const openLibraryProvider: BuiltinProvider = {
+  id: "openlibrary",
+  name: builtinName("openlibrary"),
   async run(isbn, signal) {
     const data = await fetchJson<Record<string, OpenLibraryBook>>(
       `https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`,
@@ -285,8 +292,9 @@ function seriesVolumeNumber(raw: string | undefined): string | undefined {
   return raw?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".");
 }
 
-const bnfProvider: Provider = {
-  name: "BnF",
+const bnfProvider: BuiltinProvider = {
+  id: "bnf",
+  name: builtinName("bnf"),
   async run(isbn, signal) {
     // The BnF may index only the ISBN-10 or the ISBN-13 (with or without hyphens), so every
     // variant is tried, from the most precise query to the loosest full-text one.
@@ -470,8 +478,9 @@ interface SudocIsbnResponse {
 }
 
 /** isbn2ppn answers 404 or an `error` key when the ISBN is unknown: that is "not found", not a failure. */
-const sudocProvider: Provider = {
-  name: "Sudoc",
+const sudocProvider: BuiltinProvider = {
+  id: "sudoc",
+  name: builtinName("sudoc"),
   async run(isbn, signal) {
     const lookup = await fetch(`https://www.sudoc.fr/services/isbn2ppn/${isbn}&format=text/json`, { signal });
     if (lookup.status === 404) {
@@ -514,8 +523,9 @@ interface OpenLibrarySearchDoc {
 }
 
 /** The search endpoint knows editions that the strict /api/books lookup misses (most BD / manga). */
-const openLibrarySearchProvider: Provider = {
-  name: "Open Library search",
+const openLibrarySearchProvider: BuiltinProvider = {
+  id: "openlibrary",
+  name: `${builtinName("openlibrary")} search`,
   async run(isbn, signal) {
     const fields = "key,title,subtitle,author_name,publisher,first_publish_year,cover_i,subject";
     const isbn10 = isbn13To10(isbn);
@@ -664,14 +674,15 @@ async function enrichFromAniList(title: string): Promise<ProviderResult> {
 /* ------------------------------------------------------------------ cover fallback */
 
 /** Cover sources tried in order when no catalogue returned one. */
-const COVER_SOURCES: Array<{ name: string; url: (isbn: string) => string | null }> = [
-  { name: "Epagine covers", url: epagineCoverUrl },
-  { name: "Open Library covers", url: openLibraryCoverUrl },
+const COVER_SOURCES: Array<{ id: BuiltinId; url: (isbn: string) => string | null }> = [
+  { id: "epagine", url: epagineCoverUrl },
+  { id: "openlibrary", url: openLibraryCoverUrl },
 ];
+const coversName = (id: BuiltinId) => `${builtinName(id)} covers`;
 
 /* ------------------------------------------------------------------ merge + public API */
 
-const providers: Provider[] = [openLibraryProvider, bnfProvider, sudocProvider, openLibrarySearchProvider];
+const providers: BuiltinProvider[] = [openLibraryProvider, bnfProvider, sudocProvider, openLibrarySearchProvider];
 
 /* ------------------------------------------------------------------ free text catalogues, by ISBN (fallback only) */
 
@@ -693,20 +704,31 @@ export function fromCatalogueRecord(record: CatalogueRecord | null): ProviderRes
  * completed, and an ordinary lookup makes no more requests. Each one has its own timeout, and every record is the
  * one that carries the ISBN asked for.
  */
-const fallbackProviders: Provider[] = [
+const fallbackProviders: BuiltinProvider[] = [
   {
-    name: "swisscovery",
+    id: "swisscovery",
+    name: builtinName("swisscovery"),
     async run(isbn, signal) {
       return fromCatalogueRecord(await swisscoveryRecordOfIsbn(isbn, signal));
     },
   },
   {
-    name: "Inventaire",
+    id: "inventaire",
+    name: builtinName("inventaire"),
     async run(isbn, signal) {
       return fromCatalogueRecord(await inventaireRecordOfIsbn(isbn, signal));
     },
   },
 ];
+
+/** A source the administrators added, as a fallback. readAnswer already left out the records of another ISBN. */
+const addedProvider = (source: CustomSource): Provider => ({
+  name: source.name,
+  async run(isbn, signal) {
+    const [record] = await askSource(source, "isbn", isbn, signal);
+    return toLookupResult(record);
+  },
+});
 
 /** One provider, with its own timeout (the shared one may be spent by the time a fallback runs). */
 async function runProvider(provider: Provider, isbn: string): Promise<ProviderAnswer> {
@@ -778,13 +800,14 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
   if (!isbn) {
     return { result: null, trace: [] };
   }
+  await sourcesReady();
 
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   try {
     const settled: ProviderAnswer[] = await Promise.all(
-      providers.map(async (provider) => {
+      providers.filter((provider) => isEnabled(provider.id)).map(async (provider) => {
         try {
           const value = await provider.run(isbn, controller.signal);
           return { name: provider.name, value, status: (value ? "found" : "not-found") as ProviderStatus };
@@ -798,7 +821,7 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
     const answers: ProviderAnswer[] = [...settled];
     const trace: ProviderTrace[] = settled.map(toTrace);
     let merged = mergeResults(answers);
-    if (!merged && hub.session) {
+    if (!merged && hub.session && isEnabled("leslibraires")) {
       // Last resort: the bookstore page, fetched by the database (no CORS on the site) and parsed here.
       try {
         const html = await rest<string | null>("/rpc/bookstore_page", { method: "POST", body: { isbn } });
@@ -814,8 +837,12 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
     }
     // The free catalogues by ISBN come after the bookstore, one after the other, while the book has no title or no
     // author yet: this holds when the bookstore is unavailable too. The merge keeps the first value of each field,
-    // so a fallback only fills what is still empty.
-    for (const provider of fallbackProviders) {
+    // so a fallback only fills what is still empty. The sources the administrators added come last.
+    const fallbacks: Provider[] = [
+      ...fallbackProviders.filter((provider) => isEnabled(provider.id)),
+      ...customSources("isbn").map(addedProvider),
+    ];
+    for (const provider of fallbacks) {
       if (merged?.title && merged.author) break;
       const answer = await runProvider(provider, isbn);
       answers.push(answer);
@@ -834,6 +861,7 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
 
     if (
       options.kind === "Manga" &&
+      isEnabled("anilist") &&
       merged.title &&
       (!merged.description || !merged.tags?.length || !merged.originalTitle)
     ) {
@@ -845,20 +873,20 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
           merged.description ||= extra.description;
           merged.originalTitle ||= extra.originalTitle;
           if (!merged.tags?.length) merged.tags = extra.tags;
-          merged.sources = [...(merged.sources ?? []), "AniList"];
+          merged.sources = [...(merged.sources ?? []), ANILIST];
         }
-        trace.push({ name: "AniList", status: useful ? "found" : "not-found", url: useful ? extra?.url : undefined });
+        trace.push({ name: ANILIST, status: useful ? "found" : "not-found", url: useful ? extra?.url : undefined });
       } catch (error) {
-        console.info("AniList lookup failed", error);
-        trace.push({ name: "AniList", status: "error" });
+        console.info(`${ANILIST} lookup failed`, error);
+        trace.push({ name: ANILIST, status: "error" });
       }
     }
 
-    for (const source of COVER_SOURCES) {
+    for (const source of COVER_SOURCES.filter((one) => isEnabled(one.id))) {
       if (merged.cover) break;
       const candidate = source.url(isbn);
       merged.cover = candidate ? await probeCover(candidate, COVER_TIMEOUT_MS) : undefined;
-      trace.push({ name: source.name, status: merged.cover ? "found" : "not-found", url: merged.cover });
+      trace.push({ name: coversName(source.id), status: merged.cover ? "found" : "not-found", url: merged.cover });
     }
 
     return { result: merged, trace };

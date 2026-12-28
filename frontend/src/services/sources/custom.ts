@@ -1,5 +1,5 @@
 import type { LookupResult } from "../bookLookup";
-import { CatalogueError } from "../catalogueError";
+import { CatalogueError, abortError } from "../catalogueError";
 import { rest } from "../hub";
 import { get, isFrenchIsbn } from "../shelfCatalogue";
 import type { CatalogueRecord } from "../shelfMatchTypes";
@@ -51,7 +51,8 @@ export async function askSource(source: CustomSource, capability: Capability, qu
     definition.transport === "browser"
       ? await fromBrowser(definition, capability, query, signal)
       : bodyOf(await rest<ServerAnswer>("/rpc/source_fetch", { method: "POST", body: { source_id: id, capability, query } }));
-  signal?.throwIfAborted();
+  // throwIfAborted is Safari 15.4+: the same check by hand.
+  if (signal?.aborted) throw abortError();
   return readAnswer(body, definition.format, definition.operations[capability]!, capability, query);
 }
 
