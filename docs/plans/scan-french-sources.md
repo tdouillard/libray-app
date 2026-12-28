@@ -67,3 +67,6 @@ Work journal, started 2026-12-27 23:31. Times are local. An entry is written whe
 - Version 0.47.1 goes to `dev`.
 - 04:51 Spines still not found on the real photos: mostly authors read with several wrong letters ("Batrick Suskind", "SORT CRALANDON"). Being tried: a small list of authors kept in the app (Wikidata, CC0), to correct the name without a slow request. Released only if it brings at least 5 more books and no wrong one.
 - 04:53 0.47.1 is live (tests passed on GitHub, version read in the served script).
+- 06:04 Author list kept in the app: tried, not kept. 150 KB of names cover 85 of the 183 authors of the labelled shelves, and bring 1 more book.
+- 06:17 Kept instead: with an unreadable title, the books of the author read are proposed, the closest to the text first, always as a question. The search check found a fault before the release: these proposals ended the search too early, and "Quand l'hiver s'empare de la Taïga finlandaise" was lost. Corrected, with a test.
+- 06:22 Real scans: rn_deed152f 4 not found instead of 9, IMG_0170 3 instead of 5, not slower (13 to 19 s). Of 8 hard texts, the right book is first for 5, second for 1, absent for 2 (Sharko, Les oubliés du dimanche). Replay: 74 right, 0 wrong, 234 requests; 9 right, 0 wrong. Version 0.48.0 goes to `dev`.
