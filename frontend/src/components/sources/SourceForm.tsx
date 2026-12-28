@@ -71,7 +71,8 @@ export function SourceForm({ source, taken, onDone }: Props) {
   const canSave = !nameMissing && problems.length === 0;
   const messages = [...here.map((problem) => t(`sources.problem.${problem}`)), ...(step === 3 && problems.length > 0 ? [t("sources.fixBeforeSave")] : [])];
 
-  // A template replaces the definition and the defaults; the tests of the previous start do not apply to it.
+  // A template replaces the definition, and the defaults of a new source; an edited one keeps its name and its limits.
+  // The tests of the previous start do not apply to it.
   const applyTemplate = (id: string) => {
     const template = SOURCE_TEMPLATES.find((item) => item.id === id);
     const empty = EMPTY_TEMPLATES.find((item) => item.id === id);
@@ -79,13 +80,20 @@ export function SourceForm({ source, taken, onDone }: Props) {
       setDefinition(structuredClone(template.definition));
       patch({
         templateId: id,
-        name: template.name,
-        dailyLimit: template.dailyLimit === null ? "" : String(template.dailyLimit),
-        cacheDays: String(template.cacheDays),
+        ...(source
+          ? {}
+          : {
+              name: template.name,
+              dailyLimit: template.dailyLimit === null ? "" : String(template.dailyLimit),
+              cacheDays: String(template.cacheDays),
+            }),
       });
     } else if (empty) {
       setDefinition(emptyDefinition(empty.format));
       patch({ templateId: id });
+    } else if (source) {
+      setDefinition(source.definition);
+      patch({ templateId: "" });
     }
     setTests({});
     setSkipped(false);
@@ -96,7 +104,7 @@ export function SourceForm({ source, taken, onDone }: Props) {
     const body = await tryDefinition(definition, capability, query, settings.key, source?.id ?? null);
     setTests((current) => ({ ...current, [capability]: { query, body } }));
     if (Object.keys(definition.operations[capability]?.fields ?? {}).length === 0) {
-      const suggestion = suggestMapping(body, definition.format);
+      const suggestion = suggestMapping(body, definition.format, capability);
       setDefinition((current) =>
         patchOperation(current, capability, (operation) => ({ ...operation, items: suggestion.items, fields: suggestion.fields }))
       );

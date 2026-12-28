@@ -1,5 +1,5 @@
 import { isReadablePath } from "./readAnswer";
-import { CAPABILITIES, SOURCE_FIELDS, SOURCE_FORMATS, TRANSPORTS, type Capability, type SourceDefinition, type SourceFormat, type Transport } from "./types";
+import { CAPABILITIES, OPERATION_FIELDS, SOURCE_FIELDS, SOURCE_FORMATS, TRANSPORTS, type Capability, type SourceDefinition, type SourceFormat, type Transport } from "./types";
 
 /**
  * Checks a source described by an administrator, before it is saved or tried. Problems are stable codes: the screen
@@ -76,9 +76,10 @@ function operationProblems(operation: unknown, capability: Capability, transport
   // The items may be the answer itself (""); a where or field path may not.
   const innerPaths = [...wherePaths, ...Object.values(fieldMap)];
   if (!isReadablePath(items) || !innerPaths.every((path) => path !== "" && isReadablePath(path))) problems.push("path");
-  if ((capability === "isbn" || capability === "search") && fieldMap.title === undefined) problems.push("title-missing");
-  if (capability === "search" && fieldMap.isbn === undefined) problems.push("isbn-missing");
-  if (capability === "series" && fieldMap.volumes === undefined) problems.push("volumes-missing");
+  for (const field of OPERATION_FIELDS[capability].required) {
+    const missing = `${field}-missing`;
+    if (fieldMap[field] === undefined && oneOf(DEFINITION_PROBLEMS, missing)) problems.push(missing);
+  }
   return problems;
 }
 

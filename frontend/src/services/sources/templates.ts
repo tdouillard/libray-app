@@ -22,6 +22,14 @@ const MANGA_NEWS_CSV = "https://www.data.gouv.fr/api/1/datasets/r/964ffe25-8a20-
 const EDITION_BY_ISBN =
   'query EditionByIsbn($isbn: String!) { editions(where: { isbn_13: { _eq: $isbn } }, limit: 5) { title subtitle isbn_13 release_year publisher { name } image { url } contributions { author { name } } book { slug description } } }';
 
+const HARDCOVER_API = "https://api.hardcover.app/v1/graphql";
+/** The search of Hardcover: books or series by words. */
+const hardcoverSearch = (type: "Book" | "Series") =>
+  JSON.stringify({
+    query: `query Find($words: String!) { search(query: $words, query_type: "${type}", per_page: 10, page: 1) { results } }`,
+    variables: { words: "{query}" },
+  });
+
 const googleBooksFields = {
   isbn: "volumeInfo.industryIdentifiers[type=ISBN_13].identifier",
   title: "volumeInfo.title",
@@ -87,7 +95,7 @@ export const SOURCE_TEMPLATES: SourceTemplate[] = [
       operations: {
         isbn: {
           method: "POST",
-          url: "https://api.hardcover.app/v1/graphql",
+          url: HARDCOVER_API,
           body: `{"query":"${EDITION_BY_ISBN}","variables":{"isbn":"{query}"}}`,
           items: "data.editions",
           fields: {
@@ -100,6 +108,29 @@ export const SOURCE_TEMPLATES: SourceTemplate[] = [
             authors: "contributions.author.name",
             description: "book.description",
           },
+        },
+        search: {
+          method: "POST",
+          url: HARDCOVER_API,
+          body: hardcoverSearch("Book"),
+          items: "data.search.results.hits",
+          fields: {
+            isbn: "document.isbns",
+            title: "document.title",
+            subtitle: "document.subtitle",
+            series: "document.series_names",
+            volume: "document.featured_series_position",
+            authors: "document.author_names",
+            year: "document.release_year|document.release_date",
+          },
+        },
+        series: {
+          method: "POST",
+          url: HARDCOVER_API,
+          body: hardcoverSearch("Series"),
+          items: "data.search.results.hits",
+          // The numbered volumes, without the box sets and the specials.
+          fields: { series: "document.name", volumes: "document.primary_books_count" },
         },
       },
     },

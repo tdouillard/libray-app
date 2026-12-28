@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useI18n } from "../../i18n/I18nContext";
-import type { Capability, SourceField, SourceFormat, SourceOperation, SourceRecord } from "../../services/sources/types";
+import { suggestMapping } from "../../services/sources/readAnswer";
+import { OPERATION_FIELDS, type Capability, type SourceField, type SourceFormat, type SourceOperation, type SourceRecord } from "../../services/sources/types";
 import { describeError } from "./sourceErrors";
 import { Field, buttonClass, inputClass } from "./Field";
 import { SourceMapping } from "./SourceMapping";
@@ -22,12 +23,26 @@ interface Props {
 
 const INPUT_KEY = { isbn: "sources.input.isbn", search: "sources.input.search", series: "sources.input.series" } as const;
 
-/* One answer of step 2: type an example, test it, see what was read, and place the fields that were not found. */
+/* One answer of step 2: type an example, test it, see what was read. Only the main fields of this answer are shown;
+   the ones that complete them, and how the list is read, are under Advanced. */
 export function SourceTestCapability({ capability, example, operation, format, test, records, onTest, onOperation }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState(test?.query ?? example);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const body = test?.body;
+  const paths = useMemo(() => (body === undefined ? [] : suggestMapping(body, format, capability).paths), [body, format, capability]);
+  const { main, more, required } = OPERATION_FIELDS[capability];
+  const mapping = (show: SourceField[]) => (
+    <SourceMapping
+      show={show}
+      required={required}
+      paths={paths}
+      fields={operation.fields}
+      onField={(field, value) => onOperation((op) => ({ ...op, fields: withField(op.fields, field, value) }))}
+    />
+  );
 
   const run = async (e: FormEvent) => {
     e.preventDefault();
@@ -61,17 +76,13 @@ export function SourceTestCapability({ capability, example, operation, format, t
       {test && (
         <>
           <SourceRecords records={records} />
-          <SourceMapping
-            body={test.body}
-            format={format}
-            fields={operation.fields}
-            onField={(field: SourceField, value) => onOperation((op) => ({ ...op, fields: withField(op.fields, field, value) }))}
-          />
+          {mapping(main)}
         </>
       )}
       <details className="rounded-lg border border-slate-200 p-2">
         <summary className="cursor-pointer text-sm text-slate-700">{t("sources.advanced")}</summary>
         <div className="mt-2 space-y-3">
+          {test && more.length > 0 && mapping(more)}
           <Field label={t("sources.items")} hint={t("sources.itemsHint")}>
             {(id) => (
               <input
