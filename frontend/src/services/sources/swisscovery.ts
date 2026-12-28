@@ -131,6 +131,26 @@ async function searchWords(words: string[], signal?: AbortSignal): Promise<Catal
   return parseSruPage(await response.text());
 }
 
+/** One search by ISBN (the lookup of a book): `alma.isbn` is the catalogue's own ISBN index. */
+export function swisscoveryIsbnUrl(isbn: string): string {
+  return withParams(SRU, {
+    version: "1.2",
+    operation: "searchRetrieve",
+    recordSchema: "marcxml",
+    maximumRecords: "5",
+    query: `alma.isbn=${isbn}`,
+  });
+}
+
+/**
+ * The record that carries this very ISBN, or null. Wrong-book protection: a record of the answer that carries another
+ * ISBN is not used, even when the catalogue found it for the words of the query.
+ */
+export async function swisscoveryRecordOfIsbn(isbn: string, signal?: AbortSignal): Promise<CatalogueRecord | null> {
+  const response = await get(swisscoveryIsbnUrl(isbn), signal);
+  return parseSruPage(await response.text()).find((record) => record.isbn === isbn) ?? null;
+}
+
 export const swisscovery: TextSource = {
   name: "swisscovery",
   async search(text, signal) {

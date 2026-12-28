@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CACHE_SIZE, MIN_SCORE, PAUSE_MS } from "./inventaire";
 import type { TextSource } from "./types";
+import type { CatalogueRecord } from "../shelfMatchTypes";
 import blacksad from "./__fixtures__/inventaire-blacksad.json";
 import sageFemme from "./__fixtures__/inventaire-sage-femme.json";
 import annaStuart from "./__fixtures__/inventaire-search-anna-stuart.json";
 import atomka from "./__fixtures__/inventaire-atomka.json";
+import isbnAnswers from "./__fixtures__/inventaire-isbn-labyrinthes.json";
 
 /** The module keeps the pause and the answers: each test loads a fresh one, and localStorage is cleared. */
 let inventaire: TextSource;
+let recordOfIsbn: (isbn: string, signal?: AbortSignal) => Promise<CatalogueRecord | null>;
 
 beforeEach(async () => {
   vi.resetModules();
   localStorage.clear();
-  ({ inventaire } = await import("./inventaire"));
+  ({ inventaire, inventaireRecordOfIsbn: recordOfIsbn } = await import("./inventaire"));
 });
 
 afterEach(() => {
@@ -470,5 +473,123 @@ describe("inventaire: the answers kept for the page load", () => {
     expect(fetch).toHaveBeenCalledTimes(CACHE_SIZE + 1);
     await inventaire.search("zz1");
     expect(fetch).toHaveBeenCalledTimes(CACHE_SIZE + 2);
+  });
+});
+
+/** An answer of by-uris: the entities, the redirects and the uris not found, as the API gives them. */
+interface ByUris {
+  entities: Record<string, unknown>;
+  redirects?: Record<string, string>;
+  notFound?: string[];
+}
+
+/**
+ * by-uris from answers: a uri the answers hold comes back under its own key; an `isbn:` uri with no redirect comes back
+ * as the edition that carries the ISBN (the API does so too); anything else is notFound. `redirect` adds a redirection.
+ */
+function serveByUris(answers: ByUris[], redirect: Record<string, string> = {}) {
+  const entities: Record<string, unknown> = Object.assign({}, ...answers.map((answer) => answer.entities));
+  const redirects: Record<string, string> = Object.assign({}, ...answers.map((answer) => answer.redirects ?? {}), redirect);
+  const carries = (entity: unknown, isbn: string) =>
+    [...((entity as { claims?: Record<string, unknown[]> }).claims?.["wdt:P212"] ?? []), ...((entity as { claims?: Record<string, unknown[]> }).claims?.["wdt:P957"] ?? [])].some((value) =>
+      String(value).replace(/[^0-9X]/gi, "").includes(isbn)
+    );
+  return vi.fn(async (url: string) => {
+    const parsed = new URL(url);
+    if (!parsed.pathname.endsWith("/entities/by-uris")) throw new Error(`unexpected request ${url}`);
+    const found: Record<string, unknown> = {};
+    const answered: Record<string, string> = {};
+    const notFound: string[] = [];
+    for (const uri of (parsed.searchParams.get("uris") ?? "").split("|")) {
+      if (uri in redirects) {
+        answered[uri] = redirects[uri];
+        if (redirects[uri] in entities) found[redirects[uri]] = entities[redirects[uri]];
+      } else if (uri in entities) {
+        found[uri] = entities[uri];
+      } else if (uri.startsWith("isbn:")) {
+        const key = Object.keys(entities).find((entityUri) => carries(entities[entityUri], uri.slice(5)));
+        if (key) found[key] = entities[key];
+        else notFound.push(uri);
+      } else {
+        notFound.push(uri);
+      }
+    }
+    return ok({ entities: found, redirects: answered, ...(notFound.length > 0 ? { notFound } : {}) });
+  });
+}
+
+const labyrinthes: ByUris[] = [isbnAnswers["isbn-9782266332576"], isbnAnswers["work-labyrinthes"], isbnAnswers["names-labyrinthes"]] as ByUris[];
+
+describe("inventaire by ISBN (the lookup of one book), with the real answers", () => {
+  it("gives the record of 9782266332576 from the real answers: title, author, publisher, year", async () => {
+    vi.stubGlobal("fetch", serveByUris(labyrinthes));
+    expect(await recordOfIsbn("9782266332576")).toMatchObject({
+      isbn: "9782266332576",
+      title: "Labyrinthes",
+      author: "Franck Thilliez",
+      publisher: "Pocket",
+      year: 2023,
+      french: true,
+    });
+  });
+
+  it("finds the edition by its ISBN claim, whatever key it is given under", async () => {
+    const rekeyed = structuredClone(labyrinthes) as ByUris[];
+    const [edition] = Object.keys(rekeyed[0].entities);
+    rekeyed[0].entities = { "inv:some-other-key": rekeyed[0].entities[edition] };
+    rekeyed[0].redirects = {};
+    vi.stubGlobal("fetch", serveByUris(rekeyed));
+    expect((await recordOfIsbn("9782266332576"))?.title).toBe("Labyrinthes");
+  });
+
+  it("finds the edition by its ISBN-10 claim (P957) when the ISBN-13 claim is missing", async () => {
+    const onlyTen = structuredClone(labyrinthes) as ByUris[];
+    for (const entity of Object.values(onlyTen[0].entities) as Array<{ claims: Record<string, unknown[]> }>) {
+      delete entity.claims["wdt:P212"];
+    }
+    vi.stubGlobal("fetch", serveByUris(onlyTen));
+    expect(await recordOfIsbn("9782266332576")).toMatchObject({ isbn: "9782266332576" });
+  });
+
+  it("gives nothing for the unknown 9782290411667 (the real notFound answer)", async () => {
+    vi.stubGlobal("fetch", serveByUris([isbnAnswers["isbn-9782290411667"] as ByUris]));
+    expect(await recordOfIsbn("9782290411667")).toBeNull();
+  });
+
+  it("does not use an edition that carries another ISBN (wrong-book protection)", async () => {
+    // A redirection sends the unknown ISBN to the Labyrinthes edition: that edition does not carry it.
+    vi.stubGlobal("fetch", serveByUris(labyrinthes, { "isbn:9782290411667": "inv:593a7ebbadc204c8b303d4a52475de33" }));
+    expect(await recordOfIsbn("9782290411667")).toBeNull();
+  });
+
+  it("gives the series and volume of a volume of Blacksad", async () => {
+    vi.stubGlobal("fetch", serveByUris([blacksad as ByUris]));
+    expect(await recordOfIsbn("9782205147254")).toMatchObject({
+      isbn: "9782205147254",
+      series: "Blacksad",
+      volume: 3,
+      author: "Juan Díaz Canales, Juanjo Guarnido",
+      publisher: "Dargaud",
+      year: 2005,
+    });
+  });
+
+  it("gives nothing, and sets the pause, on a 429; the next ISBN asks nothing while paused", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-28T10:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn(async () => status(429)));
+    expect(await recordOfIsbn("9782266332576")).toBeNull();
+    expect(localStorage.getItem("inventaire.pausedUntil")).toBe(String(Date.now() + PAUSE_MS));
+
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(await recordOfIsbn("9782266332576")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("rejects another HTTP error, so the lookup reports the source as failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => status(500)));
+    await expect(recordOfIsbn("9782266332576")).rejects.toHaveProperty("name", "CatalogueError");
   });
 });

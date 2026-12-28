@@ -334,6 +334,42 @@ async function search(text: string, signal?: AbortSignal): Promise<CatalogueReco
   }
 }
 
+/**
+ * The record of one ISBN, for the lookup of a book (not a text search): the edition that carries this ISBN, its work
+ * and the names. Null when no edition carries the ISBN asked for (wrong-book protection) or it has no work. Paused,
+ * nothing is asked; a 429 starts the pause and gives null.
+ */
+export async function inventaireRecordOfIsbn(isbn: string, signal?: AbortSignal): Promise<CatalogueRecord | null> {
+  if (isPaused()) return null;
+  try {
+    const known: Known = new Map();
+    await fetchEntities(known, [`isbn:${isbn}`], signal);
+    // The edition is found by its ISBN claims (ISBN-13 P212, ISBN-10 P957), whatever key the answer gives it under.
+    const carriesIsbn = (entity: Entity) =>
+      [...claim(entity, "wdt:P212"), ...claim(entity, "wdt:P957")].some(
+        (value) => normalizeIsbn(value.split(/[(:;]/)[0]) === isbn
+      );
+    const edition = [...known.values()].find((entity) => carriesIsbn(entity) && claim(entity, "wdt:P629").length > 0);
+    const workUri = firstClaim(edition, "wdt:P629");
+    if (!edition || !workUri) return null;
+
+    await fetchEntities(known, [workUri], signal);
+    const work = known.get(workUri);
+    const label = nameOf(known, workUri);
+    if (!work || !label) return null;
+
+    const names = [...new Set([...claim(work, "wdt:P50"), ...claim(edition, "wdt:P123"), ...claim(work, "wdt:P179")])];
+    await fetchEntities(known, names.filter((uri) => !known.has(uri)), signal);
+    return recordOf(known, { hit: { uri: workUri, label }, work, edition, isbn });
+  } catch (error) {
+    if (isRateLimited(error)) {
+      pause();
+      return null;
+    }
+    throw error;
+  }
+}
+
 export const inventaire: TextSource = {
   name: "Inventaire",
   lastResort: true,
