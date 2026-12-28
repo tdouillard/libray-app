@@ -2,9 +2,10 @@ import { editSimilarity } from "./shelfAnalysis";
 import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
-import type { CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, fromPool, nameFit, rank } from "./shelfRank";
+import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
+import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
+import { findAuthors } from "./sources/idref";
 import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, isSeriesWord, isVolumeNumber, keywords, partRead, readText, sameWord, tokensOf, volumesRead, withPlausibleVolume } from "./shelfText";
 
 export type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
@@ -189,9 +190,26 @@ function variantQueries(words: string[]): string[] {
   return queries;
 }
 
+/**
+ * Truncated words, all of them ANDed in the title index: the end of a long word is cut ("belles" read "belle", the
+ * plural and the end of "dessinée" differ), a short one is a beginning ("plu*" for "plus"). A four-letter word is left
+ * out: a cut beginning ("ches" of "planches") matches nothing. Four words at most. Undefined with fewer than two.
+ */
+function truncatedQuery(words: string[]): string | undefined {
+  const named = [...new Set(words.filter((word) => !isVolumeNumber(word)))];
+  const truncated = named
+    .filter((word) => word.length === 3 || word.length >= 5)
+    .sort(byLength)
+    .slice(0, 4)
+    .map((word) => (word.length === 3 ? `${word}*` : `${word.slice(0, -1)}*`));
+  return truncated.length >= 2 ? `(bib.title all "${truncated.join(" ")}")` : undefined;
+}
+
 interface ThoroughInput {
   bnf: Search;
   openLibrary: (query: string) => Asked<CatalogueRecord[]>;
+  /** The names of the authority file close to a text (IdRef): one request per text, shared by the scan. */
+  authors: (name: string) => Asked<string[]>;
   /** Records of the series requests that concern the spine, and whether they are every edition of their series. */
   pool: CatalogueRecord[];
   complete: boolean;
@@ -214,6 +232,105 @@ const toAhead = (asked: Asked<CatalogueRecord[]>): Ahead => ({
   drop: asked.drop,
 });
 
+/** The authority file is asked for at most this many spans of a spine: each one is a request of about two seconds. */
+const IDREF_SPANS = 2;
+/** A match that explains this much of the text (strictly read) stays first when the author is asked: a surname alone does not. */
+const KEPT_EXPLAINED = 0.8;
+/** The closest names of the authority file that are looked for, per span: their books are asked too. */
+const NAMES_PER_SPAN = 2;
+
+/** A span of a spine that may be the name of an author, and the other words of the text beside it. */
+interface NameSpan {
+  name: string[];
+  rest: string[];
+}
+
+/**
+ * The spans that may be a name: the whole text when it has two words, else its first and last two words ("FRANCK
+ * THILIEZ PUZZLE": the name is the first two; "PUZZLE THILIEZ FRANCK": the last two). Publishers, numbers and short
+ * words are left out, so a spine with no name gives none.
+ */
+function nameSpans(spine: DetectedSpine): NameSpan[] {
+  const words = [...new Set(tokensOf([spine.title, spine.series, spine.author].filter(Boolean).join(" ")))].filter(
+    (word) => !STOPWORDS.has(word) && !PUBLISHERS.has(word) && /^[a-z]{3,}$/.test(word)
+  );
+  if (words.length < 2) return [];
+  const spans = words.length === 2 ? [words] : [words.slice(0, 2), words.slice(-2)];
+  return spans.slice(0, IDREF_SPANS).map((name) => ({ name, rest: words.filter((word) => !name.includes(word)) }));
+}
+
+interface AuthorInput {
+  bnf: Search;
+  authors: (name: string) => Asked<string[]>;
+  pool: CatalogueRecord[];
+  timer: ScanTimer;
+  /** Keeps the failure of a request that the search reports when nothing at all is found. */
+  failed: (error: unknown) => void;
+}
+
+/**
+ * Nothing convincing, and the spine may misspell an author's name ("VALERIE PERRN"): the authority file gives the
+ * name. With other words left, they are asked with the name and the books are ranked with the author corrected: a
+ * correction is never sure, and likely only when the title is also well read. With no word left, the books of the
+ * author are offered as a question. The matches that already read the title are kept first, when they explain the
+ * text (a book titled "Valérie" does not explain "VALERIE PERRN").
+ */
+async function byAuthor(spine: DetectedSpine, best: ShelfMatch, { bnf, authors, pool, timer, failed }: AuthorInput, signal?: AbortSignal): Promise<ShelfMatch | undefined> {
+  const spans = nameSpans(spine);
+  const raw = nameWords(spine);
+  if (spans.length === 0 && !raw) return undefined;
+
+  /** A request that fails gives nothing; an aborted scan still stops. */
+  const guard = <T>(work: Promise<T>, empty: T): Promise<T> =>
+    work.catch((error: unknown) => {
+      if (signal?.aborted) throw error;
+      failed(error);
+      return empty;
+    });
+  const written = new Map<string, Promise<CatalogueRecord[]>>();
+  const authorBooks = (words: string[]) => {
+    const cql = `bib.author all "${words.join(" ")}"`;
+    if (!written.has(cql)) written.set(cql, guard(bnf(cql, 50).promise, []));
+    return written.get(cql) ?? Promise.resolve([]);
+  };
+
+  const found = await Promise.all(spans.map(async (span) => ({ ...span, names: await guard(authors(span.name.join(" ")).promise, []) })));
+  // The matches that explain the text stay first ("NATATION ... CE RÉVE D'OR" is the book with the subtitle); those that
+  // only share a word come after the books of the author ("Valérie par Valérie" is not "VALERIE PERRN").
+  const explains = (candidate: Candidate) => explained(spine, candidate, false) >= KEPT_EXPLAINED;
+  const kept = best.candidates.filter(explains);
+  const others = best.candidates.filter((candidate) => !explains(candidate));
+
+  // The closest names of the authority file, the first two: "Perain" is closer than "Perrin" for "PEROIN".
+  const readings = found.flatMap(({ rest, names }) => names.slice(0, NAMES_PER_SPAN).map((author) => ({ rest, author })));
+  const outcomes = await Promise.all(
+    readings.map(async ({ rest, author }) => {
+      const words = tokensOf(author);
+      if (rest.length === 0) return { list: booksBy(spine, words, await authorBooks(words)), likely: undefined };
+      const records = await guard(bnf(allWords([...rest, ...words]), 20).promise, []);
+      const corrected: DetectedSpine = { ...spine, title: rest.join(" "), author, series: undefined };
+      const match = timer.timeSync("rank", () => rank(corrected, [...pool, ...records]));
+      const top = match.candidates[0];
+      // A correction is never sure; it is likely only when the title is read well too.
+      const titled = top !== undefined && nameFit(corrected, top, true) >= LIKELY_FIT;
+      return { list: match.candidates, likely: settled(match) && titled ? match : undefined };
+    })
+  );
+
+  const likely = outcomes.find((outcome) => outcome.likely)?.likely;
+  if (likely) return { confidence: "likely", candidates: likely.candidates };
+
+  // The name of the raw words too, as it was asked before the authority file (the same request when they are equal).
+  const rawBooks = raw ? booksBy(spine, raw, await authorBooks(raw)) : [];
+  const seen = new Set<string>();
+  const list = [...kept, ...outcomes.flatMap((outcome) => outcome.list), ...rawBooks, ...others].filter((candidate) => {
+    if (seen.has(candidate.isbn)) return false;
+    seen.add(candidate.isbn);
+    return true;
+  });
+  return list.length > 0 ? { confidence: "unsure", candidates: list.slice(0, MAX_CANDIDATES) } : undefined;
+}
+
 /**
  * Runs the steps of findCandidates: the series pool, whole text, title and author together, pairs of words,
  * spelling variants, the whole series, Open Library, then the other titles. A match that is settled ("sure" or
@@ -222,7 +339,7 @@ const toAhead = (asked: Asked<CatalogueRecord[]>): Ahead => ({
  * Once the first request did not settle, the next ones are asked together, but judged in the order of the steps:
  * a step is counted, and its answer ranked, only when it is needed as it is judged. The others are dropped.
  */
-async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, complete, confirmSeries, timer }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
+async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, authors, pool, complete, confirmSeries, timer }: ThoroughInput, signal?: AbortSignal): Promise<ShelfMatch> {
   const known = timer.timeSync("rank", () => fromPool(spine, pool, complete));
   if (settled(known)) return known;
 
@@ -320,8 +437,10 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
       const spellings = convincing() ? [] : wanted.slice(0, Math.max(0, EXTRA_REQUESTS - extra));
       const variantAheads = spellings.map((query) => ask(bnf(query, 50)));
       if (await judge("pairs", pairsAhead, words.length >= 2 && match.confidence === "none")) return settle(match);
+      // Judged while the match is not settled: a convincing wrong book ("Plus belle la série") must not hide the
+      // spelling that finds the right one. The requests were sent already, so nothing more is asked.
       for (const variant of variantAheads) {
-        const needed = !convincing();
+        const needed = !settled(match);
         if (needed) extra += 1;
         if (await judge("variant", variant, needed)) return settle(match);
       }
@@ -339,23 +458,21 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, pool, co
 
       // Several good French editions: asking another catalogue would only add noise to the choice.
       if (await judge("openLibrary", openLibraryAhead, !convincing() && words.length > 0)) return settle(match);
+      // The truncated words, last of all: asked only when nothing else has settled the match (no request for a spine that settles).
+      // It is one of the extra spellings of the spine: asked only while the budget has room.
+      const truncated = truncatedQuery(words);
+      if (truncated && extra < EXTRA_REQUESTS && !settled(match)) {
+        extra += 1;
+        if (await judge("truncated", ask(bnf(truncated, 50)), true)) return settle(match);
+      }
       if (topScore(match) > topScore(best)) best = match;
       if (best.candidates.length > 0) break;
     }
 
-    // Nothing convincing and the spine reads as a name: the books of that author, as a question, never selected.
-    const name = nameWords(spine);
-    if (topScore(best) < SURE_SCORE && name) {
-      const written = await bnf(`bib.author all "${name.join(" ")}"`, 50).promise.catch((error: unknown) => {
-        if (signal?.aborted) throw error;
-        failure = error;
-        return [] as CatalogueRecord[];
-      });
-      // The title or the series that fits the words stays first: a spine "HARRY POTTER" is not answered with the books by
-      // a Harry Potter when the novels of the series are found. The books of the author follow them.
-      const kept = best.candidates.filter((candidate) => nameFit(spine, candidate, true) >= LIKELY_FIT);
-      const books = booksBy(spine, name, written, MAX_CANDIDATES - kept.length).filter((book) => !kept.some((other) => other.isbn === book.isbn));
-      if (books.length > 0) return { confidence: "unsure", candidates: [...kept, ...books] };
+    // Nothing convincing: the books of the author the spine names, when it misspells the name (see byAuthor).
+    if (topScore(best) < SURE_SCORE) {
+      const found = await byAuthor(spine, best, { bnf, authors, pool, timer, failed: (error) => (failure = error) }, signal);
+      if (found) return found;
     }
   } finally {
     for (const request of pending) request.drop();
@@ -444,7 +561,7 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
    * One request per URL for this scan. A failed one is dropped, so that it can be asked again. Its `drop` gives it up
    * for one step: a request that nobody wants and that still waits for a slot is never sent.
    */
-  function once<T>(catalogue: "bnf" | "openLibrary", url: string, run: Gate, priority: number, load: () => Promise<T>): Asked<T> {
+  function once<T>(catalogue: "bnf" | "openLibrary" | "idref", url: string, run: Gate, priority: number, load: () => Promise<T>): Asked<T> {
     const known = cache.get(url);
     let entry: Cached;
     if (known) {
@@ -595,7 +712,8 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   async function thoroughFor(spine: DetectedSpine): Promise<ShelfMatch> {
     const { pool, complete } = await poolOf(spine);
     const bnf: Search = (cql, limit, start = 1) => mapAsked(bnfPage(cql, limit, start, THOROUGH_PRIORITY), (page) => page.records);
-    return thoroughSearch(spine, { bnf, openLibrary, pool, complete, confirmSeries, timer }, signal);
+    const authors = (name: string): Asked<string[]> => once("idref", `idref:${name}`, gates.idref, THOROUGH_PRIORITY, () => findAuthors(name, signal));
+    return thoroughSearch(spine, { bnf, openLibrary, authors, pool, complete, confirmSeries, timer }, signal);
   }
 
   return {

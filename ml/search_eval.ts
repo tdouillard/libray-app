@@ -15,7 +15,10 @@ const dom = new JSDOM("", { url: "http://localhost" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, DOMParser: dom.window.DOMParser, localStorage: dom.window.localStorage });
 const { findCandidates } = await import(path.join(app, "src/services/shelfSearch.ts"));
 
-/** The text, a word of the author ("" when unknown), and the title. No title: any answer the app selects is wrong. */
+/**
+ * The text, a word of the author ("" when unknown), and the title. No title: any answer the app selects is wrong.
+ * A title of "*": any book of the author is right (the title is misread, the author is what the answer must give).
+ */
 const CASES: Array<[text: string, author: string, title: string]> = [
   ["labyrinthes frank thilliez", "thilliez", "labyrinthes"],
   ["LABYRINTHES FRANCK THILLIEZ", "thilliez", "labyrinthes"],
@@ -32,6 +35,11 @@ const CASES: Array<[text: string, author: string, title: string]> = [
   ["IC Lattes Un tesson d'éternité VALERIE TONG CUONG", "tong", "un tesson d'eternite"],
   ["UN PEU DE BOIS ET D'ACIER", "chaboute", "un peu de bois et d'acier"],
   ["FIDJI CANO· GOUX · PINCHUK", "cano", "fidji"],
+  ["VALERIE PERRN", "perrin", "*"],
+  ["FRANCK THILIEZ PUZZLE", "thilliez", "puzzle"],
+  ["TRED VARGAS SANS FEU NI LIEU", "vargas", "sans feu ni lieu"],
+  ["GUILLAUME MUSS0 CENTRAL PARK", "musso", "central park"],
+  ["Compostelle CHEMINS DE", "servais", "les chemins de compostelle"],
 ];
 
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -41,7 +49,10 @@ for (const [text, author, title] of CASES.filter(([text]) => plain(text).include
   const start = Date.now();
   const match = await findCandidates({ title: text }).catch((error: unknown) => ({ confidence: `failed: ${error}`, candidates: [] as Book[] }));
   const selected = match.confidence === "sure" || match.confidence === "likely";
-  const right = (book: Book) => title !== "" && plain(book.title).includes(plain(title)) && plain([book.author, book.authors, book.extra].join(" ")).includes(author);
+  const right = (book: Book) =>
+    title === "*"
+      ? author !== "" && plain([book.author, book.authors].join(" ")).includes(author)
+      : title !== "" && plain(book.title).includes(plain(title)) && plain([book.author, book.authors, book.extra].join(" ")).includes(author);
   const at = (match.candidates as Book[]).findIndex(right);
   const result = !title ? (selected ? "WRONG" : "ok, not selected") : at === 0 ? (selected ? "selected" : "first") : selected ? "WRONG" : at > 0 ? "offered" : "missing";
   count[result] = (count[result] ?? 0) + 1;
