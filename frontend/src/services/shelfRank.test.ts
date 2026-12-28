@@ -462,3 +462,31 @@ describe("8. the subtitle read on the spine tells the edition; a title that many
     expect(rank(spine, [vargas]).confidence).toBe("likely");
   });
 });
+
+describe("9. an author read in full, and no word of the title: a question, the closest books first", () => {
+  const spine: DetectedSpine = { title: "fole Akira Mizubayashi Suke ianondlable" };
+  const suite = record({ title: "Suite inoubliable", author: "Akira Mizubayashi", publisher: "Gallimard", year: 2016 });
+  const forest = record({ title: "La forêt de flammes et d'ombres", author: "Akira Mizubayashi", publisher: "Gallimard", year: 2018 });
+  const queen = record({ title: "Reine de coeur", author: "Akira Mizubayashi", publisher: "Gallimard", year: 2010 });
+
+  it("proposes the book whose title is misread the closest to the rest of the spine, first", () => {
+    const match = rank(spine, [forest, queen, suite]);
+    expect(match.candidates[0].title).toBe("Suite inoubliable");
+    expect(match.confidence).toBe("unsure");
+  });
+
+  it("never selects such a book by itself: alone, it is a question too", () => {
+    const match = rank(spine, [suite]);
+    expect(match.candidates[0].title).toBe("Suite inoubliable");
+    expect(match.confidence).toBe("unsure");
+    expect(isGoodChoice(match)).toBe(false);
+  });
+
+  it("does not let the books of the author push a book whose title is read aside", () => {
+    const michel = record({ title: "Michel Vaillant", series: "Michel Vaillant", volume: 16, author: "Jean Graton", publisher: "Dupuis", year: 1990 });
+    const avant = record({ title: "Michel avant Vaillant", series: "Michel Vaillant", volume: 4, author: "Jean Graton", publisher: "Dupuis", year: 1980 });
+    const match = rank({ title: "Jean Graton MICHEL VAILLANT 16" }, [avant, michel]);
+    expect(match.candidates[0].volume).toBe(16);
+    expect(match.confidence).not.toBe("unsure");
+  });
+});
