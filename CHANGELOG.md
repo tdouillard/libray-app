@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.48.1 - 2026-12-28
+
+### Patch Changes
+
+- Shelf photos: the end of a scan no longer waits up to a minute for the service that corrects the names of authors when it is slow.
+
 ## 0.48.0 - 2026-12-28
 
 ### Minor Changes
