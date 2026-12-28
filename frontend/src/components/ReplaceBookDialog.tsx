@@ -7,6 +7,7 @@ import { searchCatalogues, type CatalogueSearchUpdate } from "../services/catalo
 import type { Candidate } from "../services/shelfSearch";
 import { TEXT_SOURCES } from "../services/sources";
 import { findAuthors } from "../services/sources/idref";
+import { findSpellings } from "../services/sources/wikipedia";
 import type { BookKind } from "../types";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import { BookCover } from "./BookCover";
@@ -109,7 +110,7 @@ export function ReplaceBookDialog({ book, query, onPick, onClose }: ReplaceBookD
         setSearch({ phase, candidates: update.candidates, pending: update.pending, failed: update.failed });
       };
       setSearch({ ...IDLE, phase: "searching" });
-      searchCatalogues(wanted, { sources: TEXT_SOURCES, authors: findAuthors, signal: controller.signal, onUpdate: (update) => show("searching", update) }).then(
+      searchCatalogues(wanted, { sources: TEXT_SOURCES, authors: findAuthors, spellings: findSpellings, signal: controller.signal, onUpdate: (update) => show("searching", update) }).then(
         (update) => show("done", update),
         () => {
           if (!controller.signal.aborted) setSearch({ ...IDLE, phase: "error" });
