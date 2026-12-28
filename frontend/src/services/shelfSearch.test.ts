@@ -1033,3 +1033,24 @@ describe("the last request also finds a title with one word misread, and an auth
     expect(match.candidates[0]?.title).toBe("La belle mort");
   });
 });
+
+describe("special editions", () => {
+  const edition = (isbn: string, year: string, statement?: string): Fields => [
+    ...novel(isbn, "Hoka hey !", "Neyef", "Rue de Sèvres", year),
+    ...(statement ? [["205", { a: statement }] as Fields[number]] : []),
+  ];
+  const ORDINARY = edition(isbn13("978281020229"), "2022");
+
+  it.each(["Éd. à tirage limité", "Éd. noir et blanc", "Éd. en gros caractères", "Édition collector"])("the ordinary edition comes before a newer one marked '%s'", async (statement) => {
+    stubScan(() => bnfXml(edition(isbn13("978237650117"), "2024", statement), ORDINARY), () => []);
+    const match = await findCandidates({ title: "HOKA HEY! NEYEF" });
+    expect(match.candidates[0]).toMatchObject({ isbn: isbn13("978281020229") });
+    expect(match.candidates[0].editions).toHaveLength(1);
+  });
+
+  it("a plain new edition is not special: the newest still comes first", async () => {
+    stubScan(() => bnfXml(ORDINARY, edition(isbn13("978237650117"), "2024", "Nouvelle édition")), () => []);
+    const match = await findCandidates({ title: "HOKA HEY! NEYEF" });
+    expect(match.candidates[0].isbn).toBe(isbn13("978237650117"));
+  });
+});

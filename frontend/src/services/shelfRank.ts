@@ -285,7 +285,7 @@ const mainAuthorRead = (spine: DetectedSpine, record: CatalogueRecord) =>
   record.author !== undefined && authorRead(spine, { ...record, authors: [record.author] }, true);
 
 /**
- * Which record of a book represents it: the publisher printed on the spine, its main author, a book club last, a
+ * Which record of a book represents it: the publisher printed on the spine, its main author, a special edition and a book club last, a
  * volume number that was read, French, not to check, the usual series of the album, the newest. Stable: records that tie keep the order of the list.
  */
 export function editionOrder(spine: DetectedSpine, group: CatalogueRecord[] = []): (a: CatalogueRecord, b: CatalogueRecord) => number {
@@ -294,7 +294,7 @@ export function editionOrder(spine: DetectedSpine, group: CatalogueRecord[] = []
   for (const record of group) inSeries.set(seriesKey(record), (inSeries.get(seriesKey(record)) ?? 0) + 1);
   const keys = (record: CatalogueRecord): number[] => {
     const onSpine = publisherOnSpine(spine, record);
-    return [onSpine, mainAuthorRead(spine, record), !(isBookClub(record) && !onSpine), record.volume !== undefined && volumes.includes(record.volume), record.french, !record.needsCheck, inSeries.get(seriesKey(record)) ?? 0, record.year ?? 0].map(Number);
+    return [onSpine, mainAuthorRead(spine, record), !record.special, !(isBookClub(record) && !onSpine), record.volume !== undefined && volumes.includes(record.volume), record.french, !record.needsCheck, inSeries.get(seriesKey(record)) ?? 0, record.year ?? 0].map(Number);
   };
   return (a, b) => {
     const x = keys(a);
