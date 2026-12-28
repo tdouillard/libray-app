@@ -1,7 +1,9 @@
 import { isbn13To10 } from "./isbn";
 import { hub } from "./hub";
 import BOOKSTORE_HTML from "./__fixtures__/leslibraires-9782413091851.html?raw";
-import { buildBookFormFromMetadata, cleanBnfCreator, lookupBookByIsbn, lookupBookReport } from "./bookLookup";
+import { buildBookFormFromMetadata, cleanBnfCreator, fromCatalogueRecord, lookupBookByIsbn, lookupBookReport } from "./bookLookup";
+import { parseSruPage } from "./sources/swisscovery";
+import labyrinthesXml from "./sources/__fixtures__/swisscovery-labyrinthes.xml?raw";
 
 const BNF_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <srw:searchRetrieveResponse xmlns:srw="http://www.loc.gov/zing/srw/">
@@ -16,6 +18,8 @@ const BNF_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </srw:recordData></srw:record></srw:records>
 </srw:searchRetrieveResponse>`;
 
+const EMPTY_SRU = '<?xml version="1.0"?><srw:searchRetrieveResponse xmlns:srw="http://www.loc.gov/zing/srw/"><srw:numberOfRecords>0</srw:numberOfRecords></srw:searchRetrieveResponse>';
+
 function mockProviders(handlers: {
   openLibrary?: unknown;
   openLibrarySearch?: unknown;
@@ -23,6 +27,11 @@ function mockProviders(handlers: {
   failOpenLibrary?: boolean;
   /** HTML the bookstore_page RPC answers (null = the bookstore has no page either). */
   bookstore?: string | null;
+  /** swisscovery answer (SRU XML) by ISBN, and its HTTP status when it fails. */
+  swisscovery?: string;
+  swisscoveryStatus?: number;
+  /** Inventaire answer for the by-uris requests. */
+  inventaire?: unknown;
 }) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -45,6 +54,12 @@ function mockProviders(handlers: {
     }
     if (url.includes("/rest/v1/rpc/bookstore_page")) {
       return new Response(JSON.stringify(handlers.bookstore ?? null), { status: 200 });
+    }
+    if (url.includes("swisscovery.slsp.ch")) {
+      return new Response(handlers.swisscovery ?? EMPTY_SRU, { status: handlers.swisscoveryStatus ?? 200 });
+    }
+    if (url.includes("inventaire.io")) {
+      return new Response(JSON.stringify(handlers.inventaire ?? { entities: {}, redirects: {} }), { status: 200 });
     }
     throw new Error(`unexpected url ${url}`);
   });
@@ -190,6 +205,8 @@ describe("lookupBookReport", () => {
       { name: "BnF", status: "not-found" },
       { name: "Sudoc", status: "not-found" },
       { name: "Open Library search", status: "not-found" },
+      { name: "swisscovery", status: "not-found" },
+      { name: "Inventaire", status: "not-found" },
     ]);
   });
 
@@ -228,6 +245,130 @@ describe("lookupBookReport", () => {
 
       expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/rpc/bookstore_page"))).toBe(false);
     });
+  });
+});
+
+describe("free catalogues by ISBN (fallback when the book lacks a title or an author)", () => {
+  const LABYRINTHES = "9782265155558";
+  const labyrinthesRecord = parseSruPage(labyrinthesXml).find((record) => record.isbn === LABYRINTHES);
+  // Open Library knows the title only: no author, no publisher, no year.
+  const titleOnly = { [`ISBN:${LABYRINTHES}`]: { title: "Les Labyrinthes" } };
+  // Inventaire: the edition carries the ISBN (redirected by its isbn: uri), its work has one author.
+  const inventaireAnswer = {
+    entities: {
+      "inv:edition": { uri: "inv:edition", claims: { "wdt:P212": [LABYRINTHES], "wdt:P629": ["wd:work"] } },
+      "wd:work": {
+        uri: "wd:work",
+        labels: { fr: "Les Labyrinthes" },
+        claims: { "wdt:P50": ["wd:author"] },
+      },
+      "wd:author": { uri: "wd:author", labels: { fr: "Jean Dupont" } },
+    },
+    redirects: { [`isbn:${LABYRINTHES}`]: "inv:edition" },
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "Image",
+      class {
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          queueMicrotask(() => this.onerror?.());
+        }
+      }
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const askedFreeCatalogues = (fetchMock: ReturnType<typeof mockProviders>) =>
+    fetchMock.mock.calls.some(([url]) => /swisscovery\.slsp\.ch|inventaire\.io/.test(String(url)));
+
+  it("is not asked when the catalogues gave a title and an author", async () => {
+    const fetchMock = mockProviders({
+      openLibrary: { [`ISBN:${LABYRINTHES}`]: { title: "Goetz", authors: [{ name: "Fane" }] } },
+      bnf: BNF_XML,
+    });
+
+    const { trace } = await lookupBookReport(LABYRINTHES);
+
+    expect(trace.map((entry) => entry.name)).not.toContain("swisscovery");
+    expect(trace.map((entry) => entry.name)).not.toContain("Inventaire");
+    expect(askedFreeCatalogues(fetchMock)).toBe(false);
+  });
+
+  it("fills a missing author from swisscovery, for the ISBN asked", async () => {
+    const fetchMock = mockProviders({ openLibrary: titleOnly, swisscovery: labyrinthesXml });
+
+    const { result, trace } = await lookupBookReport(LABYRINTHES);
+
+    expect(result).toMatchObject({ title: "Les Labyrinthes", author: labyrinthesRecord?.author, sources: ["Open Library", "swisscovery"] });
+    expect(trace).toContainEqual({ name: "swisscovery", status: "found" });
+    // Once the title and the author are known, Inventaire is not asked.
+    expect(trace.map((entry) => entry.name)).not.toContain("Inventaire");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("inventaire.io"))).toBe(false);
+  });
+
+  it("does not take the record of another book (its ISBN is not the one asked)", async () => {
+    mockProviders({ openLibrary: { "ISBN:9782709668644": { title: "Un tesson d'éternité" } }, swisscovery: labyrinthesXml });
+
+    const { result, trace } = await lookupBookReport("9782709668644");
+
+    expect(trace).toContainEqual({ name: "swisscovery", status: "not-found" });
+    expect(result?.author).toBeUndefined();
+  });
+
+  it("asks Inventaire when swisscovery knows nothing, and takes the author from the edition's work", async () => {
+    const fetchMock = mockProviders({ openLibrary: titleOnly, swisscovery: EMPTY_SRU, inventaire: inventaireAnswer });
+
+    const { result, trace } = await lookupBookReport(LABYRINTHES);
+
+    expect(result).toMatchObject({ title: "Les Labyrinthes", author: "Jean Dupont", sources: ["Open Library", "Inventaire"] });
+    expect(trace).toEqual(
+      expect.arrayContaining([
+        { name: "swisscovery", status: "not-found" },
+        { name: "Inventaire", status: "found", url: undefined },
+      ])
+    );
+    expect(fetchMock.mock.calls.some(([url]) => decodeURIComponent(String(url)).includes(`isbn:${LABYRINTHES}`))).toBe(true);
+  });
+
+  it("goes on to Inventaire when swisscovery fails, and still reports the failure", async () => {
+    mockProviders({ openLibrary: titleOnly, swisscoveryStatus: 500, inventaire: inventaireAnswer });
+
+    const { result, trace } = await lookupBookReport(LABYRINTHES);
+
+    expect(trace).toContainEqual({ name: "swisscovery", status: "error" });
+    expect(result?.author).toBe("Jean Dupont");
+  });
+
+  it("asks both free catalogues when no catalogue knows the book, and the trace says so", async () => {
+    mockProviders({ openLibrary: {}, bnf: "<r/>" });
+
+    const { result, trace } = await lookupBookReport(LABYRINTHES);
+
+    expect(result).toBeNull();
+    expect(trace.slice(-2)).toEqual([
+      { name: "swisscovery", status: "not-found" },
+      { name: "Inventaire", status: "not-found" },
+    ]);
+  });
+});
+
+describe("fromCatalogueRecord", () => {
+  it("keeps the series first, as the BnF writes a numbered volume", () => {
+    expect(
+      fromCatalogueRecord({ isbn: "9782205147254", title: "Âme rouge", series: "Blacksad", volume: 3, french: true, publisher: "Dargaud", year: 2005 })
+    ).toMatchObject({ title: "Blacksad - Âme rouge", volume: "3", publisher: "Dargaud", year: 2005 });
+  });
+
+  it("does not repeat a series that the title already starts with", () => {
+    expect(fromCatalogueRecord({ isbn: "9782000000001", title: "Blacksad - L'intégrale", series: "Blacksad", french: true })).toMatchObject({
+      title: "Blacksad - L'intégrale",
+    });
+  });
+
+  it("gives nothing for a record without title", () => {
+    expect(fromCatalogueRecord(null)).toBeNull();
   });
 });
 

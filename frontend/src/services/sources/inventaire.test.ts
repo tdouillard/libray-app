@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CACHE_SIZE, MIN_SCORE, PAUSE_MS } from "./inventaire";
 import type { TextSource } from "./types";
+import type { CatalogueRecord } from "../shelfMatchTypes";
 import blacksad from "./__fixtures__/inventaire-blacksad.json";
 import sageFemme from "./__fixtures__/inventaire-sage-femme.json";
 import annaStuart from "./__fixtures__/inventaire-search-anna-stuart.json";
@@ -8,11 +9,12 @@ import atomka from "./__fixtures__/inventaire-atomka.json";
 
 /** The module keeps the pause and the answers: each test loads a fresh one, and localStorage is cleared. */
 let inventaire: TextSource;
+let recordOfIsbn: (isbn: string, signal?: AbortSignal) => Promise<CatalogueRecord | null>;
 
 beforeEach(async () => {
   vi.resetModules();
   localStorage.clear();
-  ({ inventaire } = await import("./inventaire"));
+  ({ inventaire, inventaireRecordOfIsbn: recordOfIsbn } = await import("./inventaire"));
 });
 
 afterEach(() => {
@@ -470,5 +472,84 @@ describe("inventaire: the answers kept for the page load", () => {
     expect(fetch).toHaveBeenCalledTimes(CACHE_SIZE + 1);
     await inventaire.search("zz1");
     expect(fetch).toHaveBeenCalledTimes(CACHE_SIZE + 2);
+  });
+});
+
+/**
+ * Inventaire for one ISBN, as by-uris answers it: the `isbn:` uri is redirected to its edition, the edition and the
+ * work come with their claims. `wrongEdition` answers with an edition that carries another ISBN.
+ */
+function serveIsbn(fixture: Fixture, { wrongEdition = false }: { wrongEdition?: boolean } = {}) {
+  const carries = (entity: unknown, isbn: string) =>
+    ((entity as { claims?: Record<string, unknown[]> }).claims?.["wdt:P212"] ?? []).some((value) =>
+      String(value).replace(/\D/g, "").includes(isbn)
+    );
+  return vi.fn(async (url: string) => {
+    const parsed = new URL(url);
+    if (!parsed.pathname.endsWith("/entities/by-uris")) throw new Error(`unexpected request ${url}`);
+    const entities: Record<string, unknown> = {};
+    const redirects: Record<string, string> = {};
+    for (const uri of (parsed.searchParams.get("uris") ?? "").split("|")) {
+      if (uri.startsWith("isbn:")) {
+        const asked = uri.slice(5);
+        const edition = Object.keys(fixture.entities).find((key) =>
+          wrongEdition
+            ? !carries(fixture.entities[key], asked) && (fixture.entities[key] as { claims?: Record<string, unknown[]> }).claims?.["wdt:P212"]?.length
+            : carries(fixture.entities[key], asked)
+        );
+        if (edition) {
+          redirects[uri] = edition;
+          entities[edition] = fixture.entities[edition];
+        }
+      } else if (uri in fixture.entities) {
+        entities[uri] = fixture.entities[uri];
+      }
+    }
+    return ok({ entities, redirects });
+  });
+}
+
+describe("inventaire by ISBN (the lookup of one book)", () => {
+  it("gives the record of the edition that carries the ISBN, with its work, series and publisher", async () => {
+    vi.stubGlobal("fetch", serveIsbn(blacksad as Fixture));
+    const record = await recordOfIsbn("9782205147254");
+    expect(record).toMatchObject({
+      isbn: "9782205147254",
+      series: "Blacksad",
+      volume: 3,
+      author: "Juan Díaz Canales, Juanjo Guarnido",
+      publisher: "Dargaud",
+      year: 2005,
+      french: true,
+    });
+  });
+
+  it("gives nothing for an ISBN that no edition of the fixture carries", async () => {
+    vi.stubGlobal("fetch", serveIsbn(blacksad as Fixture));
+    expect(await recordOfIsbn("9782000000002")).toBeNull();
+  });
+
+  it("does not use an edition that carries another ISBN (wrong-book protection)", async () => {
+    vi.stubGlobal("fetch", serveIsbn(blacksad as Fixture, { wrongEdition: true }));
+    expect(await recordOfIsbn("9782205147254")).toBeNull();
+  });
+
+  it("gives nothing, and sets the pause, on a 429; the next ISBN asks nothing while paused", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-28T10:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn(async () => status(429)));
+    expect(await recordOfIsbn("9782205147254")).toBeNull();
+    expect(localStorage.getItem("inventaire.pausedUntil")).toBe(String(Date.now() + PAUSE_MS));
+
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(await recordOfIsbn("9782205147254")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("rejects another HTTP error, so the lookup reports the source as failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => status(500)));
+    await expect(recordOfIsbn("9782205147254")).rejects.toHaveProperty("name", "CatalogueError");
   });
 });
