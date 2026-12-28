@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.47.0 - 2026-12-28
+
+### Minor Changes
+
+- Barcodes and ISBNs: when the usual catalogues do not know a book, or not its author, swisscovery and Inventaire are asked too.
+
 ## 0.46.1 - 2026-12-28
 
 ### Patch Changes
