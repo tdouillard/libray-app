@@ -199,6 +199,33 @@ describe("the catalogues: each one answers on its own, a failed one is listed", 
     expect(final.candidates[0]).toMatchObject({ title: "Labyrinthes", publisher: "Pocket" });
   });
 
+  it("asks the BnF and Open Library for both forms of a typed ISBN-10, and lists the book with its ISBN-13", async () => {
+    const fetchMock = stubCatalogues(
+      (cql) => (cql.includes('bib.isbn adj "2012100015"') ? bnfXml(book("9782012100015", "Titre", "Ada Lovelace", "Éd", "2012")) : EMPTY),
+      [{ title: "Titre", author_name: ["Ada Lovelace"], isbn: ["9782012100015"], language: ["fre"] }]
+    );
+    const final = await searchCatalogues("2012100015");
+    expect(queriesOf(fetchMock)).toContain('bib.isbn adj "9782012100015" or bib.isbn adj "2012100015"');
+    const openLibraryQueries = fetchMock.mock.calls
+      .map(([url]) => new URL(url))
+      .filter((url) => url.hostname.includes("openlibrary"))
+      .map((url) => url.searchParams.get("q"));
+    expect(openLibraryQueries).toEqual(["isbn:9782012100015 OR isbn:2012100015"]);
+    expect(final.candidates.map((candidate) => candidate.isbn)).toEqual(["9782012100015"]);
+  });
+
+  it("asks one form only for a 979 ISBN, which has no ISBN-10", async () => {
+    const isbn = isbn13("979103230566");
+    const fetchMock = stubCatalogues(() => EMPTY, []);
+    await searchCatalogues(isbn);
+    expect(queriesOf(fetchMock)).toEqual([`bib.isbn adj "${isbn}"`]);
+    const openLibraryQueries = fetchMock.mock.calls
+      .map(([url]) => new URL(url))
+      .filter((url) => url.hostname.includes("openlibrary"))
+      .map((url) => url.searchParams.get("q"));
+    expect(openLibraryQueries).toEqual([`isbn:${isbn}`]);
+  });
+
   it("rejects only when aborted", async () => {
     stubCatalogues(() => EMPTY);
     const controller = new AbortController();

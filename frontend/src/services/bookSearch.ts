@@ -34,7 +34,10 @@ export function matchesBook(book: Book, query: string): boolean {
   const words = foldText(query).split(" ").filter(Boolean);
   if (words.length === 0) return true;
   const text = haystack(book);
-  return words.every((word) => text.includes(word));
+  if (words.every((word) => text.includes(word))) return true;
+  // A whole ISBN also matches the same ISBN in the other form (ISBN-10 or ISBN-13).
+  const isbn = normalizeIsbn(query);
+  return isbn !== null && normalizeIsbn(book.isbn) === isbn;
 }
 
 /** A book of the library that looks like the one being added: the same ISBN, else the same title and volume. */

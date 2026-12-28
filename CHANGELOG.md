@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.55.1 - 2026-12-28
+
+### Patch Changes
+
+- Library and shared library search: a 10-digit ISBN finds the book saved with its 13-digit ISBN, and the other way round.
+- Catalogue search and ISBN fields: "ISBN-10:" or "ISBN-13:" in front of the number is ignored, and Open Library is asked for both forms of the ISBN.
+
 ## 0.55.0 - 2026-12-28
 
 ### Minor Changes

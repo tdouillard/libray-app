@@ -95,6 +95,14 @@ describe("the templates read the answers the services send", () => {
     });
   });
 
+  it("finds a Google Books volume that only has an ISBN-10, for its ISBN-13", () => {
+    const body = JSON.stringify({
+      items: [{ volumeInfo: { title: "Labyrinthes", industryIdentifiers: [{ type: "ISBN_10", identifier: "2012100015" }] } }],
+    });
+    const [record] = readAnswer(body, "json", templateOperation("google-books", "isbn"), "isbn", "9782012100015");
+    expect(record).toMatchObject({ isbn: "9782012100015", title: "Labyrinthes" });
+  });
+
   it("drops the DNB record when the query is another ISBN", () => {
     expect(readAnswer(DNB_ISBN_ANSWER, "xml", templateOperation("dnb", "isbn"), "isbn", "9782070612758")).toEqual([]);
   });

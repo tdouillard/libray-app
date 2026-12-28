@@ -37,6 +37,15 @@ describe("matchesSharedQuery", () => {
     expect(matchesSharedQuery(book, "dune")).toBe(false);
     expect(matchesSharedQuery(book, "9789999")).toBe(false);
   });
+
+  it("matches an ISBN-13 by its ISBN-10, and the other way round", () => {
+    const stored13 = { title: "Dune", author: "Frank Herbert", isbn: "9782070612888", kind: "Book" };
+    const stored10 = { ...stored13, isbn: "2070612880" };
+    expect(matchesSharedQuery(stored13, "2-07-061288-0")).toBe(true);
+    expect(matchesSharedQuery(stored10, "9782070612888")).toBe(true);
+    expect(matchesSharedQuery(stored13, "2012100015")).toBe(false);
+    expect(matchesSharedQuery(stored13, "2070612881")).toBe(false);
+  });
 });
 
 describe("highlightParts", () => {
@@ -49,6 +58,16 @@ describe("highlightParts", () => {
       { text: "Éric", hit: true },
       { text: " Chevillard", hit: false },
     ]);
+  });
+
+  it("highlights the whole ISBN when the query is the same ISBN in another form", () => {
+    expect(highlightParts("9782070612888", "2070612880")).toEqual([{ text: "9782070612888", hit: true }]);
+    expect(highlightParts("2070612880", "978-2-07-061288-8")).toEqual([{ text: "2070612880", hit: true }]);
+  });
+
+  it("does not highlight a title for an ISBN query", () => {
+    expect(highlightParts("Le Bâtard de Kosigan", "2070612880")).toEqual([{ text: "Le Bâtard de Kosigan", hit: false }]);
+    expect(highlightParts("1984", "9782070612888")).toEqual([{ text: "1984", hit: false }]);
   });
 
   it("marks a match in the middle of the text", () => {
