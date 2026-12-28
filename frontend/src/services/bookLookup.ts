@@ -1,5 +1,7 @@
 import type { Book, BookKind } from "../types";
 import { epagineCoverUrl, openLibraryCoverUrl, probeCover } from "./covers";
+import { CatalogueError, retryAfterMs, waitOf } from "./catalogueError";
+import { LOOKUP_PRIORITY, sharedCatalogueGates } from "./catalogueGate";
 import { isbn13To10, normalizeIsbn } from "./isbn";
 import { parseBookstorePage } from "./bookstore";
 import { hub, rest } from "./hub";
@@ -293,10 +295,19 @@ const bnfProvider: Provider = {
     const queries = [exact, `bib.anywhere all "${isbn}"`];
     if (isbn10) queries.push(`bib.anywhere all "${isbn10}"`);
 
+    // Shared with the shelf photos and the typed search: a refusal to wait pauses all of them, and is asked again.
     const search = (cql: string, schema: string) =>
-      fetch(
-        `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}&recordSchema=${schema}&maximumRecords=1`,
-        { signal }
+      sharedCatalogueGates().bnf(
+        async () => {
+          const response = await fetch(
+            `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}&recordSchema=${schema}&maximumRecords=1`,
+            { signal }
+          );
+          if (!response.ok) throw new CatalogueError(`HTTP ${response.status}`, response.status, false, retryAfterMs(response.headers.get("Retry-After")));
+          return response;
+        },
+        LOOKUP_PRIORITY,
+        { signal, waitFor: waitOf }
       );
 
     for (const cql of queries) {

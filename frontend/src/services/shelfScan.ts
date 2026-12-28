@@ -12,7 +12,8 @@ import { spineLabel, type DetectedSpine, type ShelfMatch, type ShelfSearcher } f
  * it receives through onChange.
  */
 
-export type ShelfItemStatus = "waiting" | "reading" | "unclear" | "searching" | "found" | "likely" | "choose" | "notFound" | "duplicate" | "stopped";
+/** "error": the catalogue refused the last search of the spine and found nothing: the spine is not "not found", it can be searched again. */
+export type ShelfItemStatus = "waiting" | "reading" | "unclear" | "searching" | "found" | "likely" | "choose" | "notFound" | "error" | "duplicate" | "stopped";
 
 export interface ShelfItem {
   id: string;
@@ -39,6 +40,8 @@ export interface ShelfScanState {
   likely: number;
   choose: number;
   notFound: number;
+  /** Spines whose last search was refused by the catalogue, with nothing found: in the batch as failed searches. */
+  errors: number;
   duplicate: number;
   ignored: number;
 }
@@ -112,6 +115,8 @@ interface Entry {
   final?: ShelfMatch | null;
   /** Waits for the end of the scan, where it is settled in photo order. */
   held: boolean;
+  /** The last search of the spine was refused by the catalogue. */
+  refused: boolean;
   /** The one more try given after the searches, with the words known at the end, was done. */
   retried: boolean;
   /** Added to the batch. */
@@ -122,9 +127,18 @@ interface Entry {
 
 const label = (spine: DetectedSpine) => spineLabel(spine).trim();
 
-/** A search that throws or rejects counts as no answer, for the quick pass and the thorough one alike. */
-const attempt = (run: () => Promise<ShelfMatch>): Promise<ShelfMatch | null> =>
-  new Promise<ShelfMatch>((resolve) => resolve(run())).catch(() => null);
+/** The answer of one search, and whether the catalogue refused it. */
+interface Outcome {
+  match: ShelfMatch | null;
+  refused: boolean;
+}
+
+/** A search that throws or rejects counts as no answer, and as refused, for the quick pass and the thorough one alike. */
+const attempt = (run: () => Promise<ShelfMatch>): Promise<Outcome> =>
+  new Promise<ShelfMatch>((resolve) => resolve(run())).then(
+    (match) => ({ match, refused: false }),
+    () => ({ match: null, refused: true })
+  );
 
 export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
   const { photo, read, searcher, add, signal, onChange } = options;
@@ -156,6 +170,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
       likely: count("likely"),
       choose: count("choose"),
       notFound: count("notFound"),
+      errors: count("error"),
       duplicate: count("duplicate"),
       ignored,
     });
@@ -193,6 +208,19 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         entry.status = OUTCOME[result];
       }
       emit();
+    };
+
+    /**
+     * Settles an entry that has its answer. When its last search was refused and found nothing, it goes to the batch
+     * without an answer (a failed search, that the user can start again or replace) and is shown as an error.
+     */
+    const finish = (entry: Entry, publishers: Map<string, string>) => {
+      const refused = entry.refused && !entry.best?.candidates.length;
+      settle(entry, refused ? null : shelfAnswer(entry, publishers));
+      if (refused && entry.status === "notFound") {
+        entry.status = "error";
+        emit();
+      }
     };
 
     /**
@@ -248,7 +276,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     const settleHeld = () => {
       const publishers = seriesPublishers(answered());
       for (const entry of [...entries]) {
-        if (entry.held && !entry.done && !entry.dead && entry.spine) settle(entry, shelfAnswer(entry, publishers));
+        if (entry.held && !entry.done && !entry.dead && entry.spine) finish(entry, publishers);
       }
     };
 
@@ -281,10 +309,11 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         const entry = quickQueue.shift()!;
         if (entry.dead) continue;
         quickRunning += 1;
-        void attempt(() => searcher.quick(entry.query!)).then((match) => {
+        void attempt(() => searcher.quick(entry.query!)).then(({ match, refused }) => {
           quickRunning -= 1;
           if (!finished && !entry.dead) {
             entry.best = better(entry.best, match);
+            entry.refused = refused;
             route(entry, true);
           }
           pump();
@@ -295,10 +324,11 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         const entry = thoroughQueue.shift()!;
         if (entry.dead) continue;
         thoroughRunning += 1;
-        void attempt(() => searcher.thorough(entry.query!)).then((match) => {
+        void attempt(() => searcher.thorough(entry.query!)).then(({ match, refused }) => {
           thoroughRunning -= 1;
           if (!finished && !entry.dead) {
             entry.best = better(entry.best, match);
+            entry.refused = refused;
             route(entry, false);
           }
           pump();
@@ -327,7 +357,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
       if (finished) return;
       finished = true;
       const publishers = seriesPublishers(answered());
-      for (const entry of [...entries]) if (entry.spine && !entry.done) settle(entry, shelfAnswer(entry, publishers));
+      for (const entry of [...entries]) if (entry.spine && !entry.done) finish(entry, publishers);
       markUnread();
       phase = "stopped";
       signal.removeEventListener("abort", stop);
@@ -359,6 +389,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
         query: spine,
         repairChecked: false,
         held: false,
+        refused: false,
         retried: false,
         done: false,
         dead: false,
@@ -398,6 +429,7 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
           status: "waiting",
           repairChecked: false,
           held: false,
+          refused: false,
           retried: false,
           done: false,
           dead: false,

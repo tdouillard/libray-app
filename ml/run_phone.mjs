@@ -65,6 +65,9 @@ try {
     page.on("console", (m) => ["error", "warn", "warning"].includes(m.type()) && problems.push(m.text().slice(0, 300)));
     page.on("workercreated", (w) => w.on("console", (m) => ["error", "warn", "warning"].includes(m.type()) && problems.push(`worker: ${m.text().slice(0, 300)}`)));
     page.on("pageerror", (e) => problems.push(`page error: ${String(e).slice(0, 300)}`));
+    // The URL of every failed or error response: the console only says "Failed to load resource".
+    page.on("response", (r) => r.status() >= 400 && problems.push(`HTTP ${r.status()} ${r.request().method()} ${r.url().slice(0, 200)}`));
+    page.on("requestfailed", (r) => problems.push(`failed ${r.url().slice(0, 200)} ${r.failure()?.errorText ?? ""}`));
     await page.setRequestInterception(true);
     page.on("request", (request) => {
       const url = new URL(request.url());

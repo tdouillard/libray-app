@@ -5,7 +5,8 @@ import { adviceFor, isBlurry } from "../services/photoQuality";
 import { readShelfOnDevice } from "../services/shelfDeviceReader";
 import { scanShelf, type ShelfItemStatus, type ShelfScanState } from "../services/shelfScan";
 import type { ShelfReader } from "../services/shelfScanTypes";
-import { createCatalogueGates, createShelfSearcher, type CatalogueGates, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
+import { sharedCatalogueGates, type CatalogueGates } from "../services/catalogueGate";
+import { createShelfSearcher, type DetectedSpine, type ShelfMatch } from "../services/shelfSearch";
 import { logError } from "../services/errorLogs";
 import { createScanTimer } from "../services/scanTimer";
 import { logScanTiming, photoTiming, timeReader, timeSearcher, type ScanEngine } from "../services/scanTimings";
@@ -68,6 +69,7 @@ const NO_SPINES: ShelfScanState = {
   likely: 0,
   choose: 0,
   notFound: 0,
+  errors: 0,
   duplicate: 0,
   ignored: 0,
 };
@@ -131,8 +133,9 @@ export function useShelfQueue({ addDetected, onIdle }: ShelfQueueOptions) {
   const [photos, setPhotos] = useState<ShelfPhoto[]>([]);
   const [total, setTotal] = useState(0);
   const [turns] = useState(createReadingTurn);
-  // One set of catalogue limits for the whole batch: photos read together share them.
-  const [gates] = useState<CatalogueGates>(createCatalogueGates);
+  // One set of catalogue limits for the app: the photos read together share them, and the typed search and the
+  // ISBN lookups share the BnF with them.
+  const [gates] = useState<CatalogueGates>(sharedCatalogueGates);
   // The latest callbacks: a photo still going uses the ones of the current page.
   const addRef = useRef(addDetected);
   addRef.current = addDetected;

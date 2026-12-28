@@ -1,4 +1,5 @@
 import { extractVolume, stripVolume } from "./bookLookup";
+import { CatalogueError, retryAfterMs } from "./catalogueError";
 import { normalizeIsbn } from "./isbn";
 import type { CatalogueRecord } from "./shelfMatchTypes";
 import { coverage, keywords, tokensOf } from "./shelfText";
@@ -10,7 +11,7 @@ export const TIMEOUT_MS = 15000;
 /** Requests of 100 records or more really take about 20 seconds. */
 export const LONG_TIMEOUT_MS = 30000;
 
-export const abortError = () => new DOMException("The search was aborted.", "AbortError");
+export { abortError } from "./catalogueError";
 
 /** The BnF SRU request of a CQL query: `limit` records from the record `start`, in UNIMARC. */
 export const bnfUrl = (cql: string, limit: number, start = 1) =>
@@ -18,26 +19,7 @@ export const bnfUrl = (cql: string, limit: number, start = 1) =>
   `&recordSchema=unimarcxchange&maximumRecords=${limit}` +
   (start > 1 ? `&startRecord=${start}` : "");
 
-/**
- * A catalogue request that failed. It is overloaded when the catalogue asks to slow down (429), fails (5xx), is too
- * slow (timeout) or does not answer at all (no status). Any other status is a plain failure of the request.
- */
-export class CatalogueError extends Error {
-  constructor(
-    message: string,
-    readonly status?: number,
-    readonly timeout = false
-  ) {
-    super(message);
-    this.name = "CatalogueError";
-  }
-
-  get overloaded(): boolean {
-    return this.timeout || this.status === undefined || this.status === 429 || this.status >= 500;
-  }
-}
-
-export const isOverload = (error: unknown) => error instanceof CatalogueError && error.overloaded;
+export { CatalogueError, isOverload, retryAfterMs, waitOf, type WaitHint } from "./catalogueError";
 
 /**
  * Fetches a catalogue URL, giving up after `timeoutMs`. An abort by the user is thrown as it is (an AbortError),
@@ -61,7 +43,7 @@ export async function get(url: string, signal?: AbortSignal, timeoutMs = TIMEOUT
       if (timedOut) throw new CatalogueError(`timeout after ${timeoutMs} ms`, undefined, true);
       throw new CatalogueError(error instanceof Error ? error.message : "network error");
     }
-    if (!response.ok) throw new CatalogueError(`HTTP ${response.status}`, response.status);
+    if (!response.ok) throw new CatalogueError(`HTTP ${response.status}`, response.status, false, retryAfterMs(response.headers?.get("Retry-After") ?? null));
     return response;
   } finally {
     clearTimeout(timer);

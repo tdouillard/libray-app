@@ -503,14 +503,16 @@ describe("rough readings (OCR): the catalogue answers, the text is ranked loosel
     expect(match.confidence).toBe("sure");
   });
 
-  it("asks at most five extra spellings in all for a spine, its alternatives included", async () => {
+  it("asks at most six steps for a spine, its alternatives included, and the last chance ones after them", async () => {
     const fetchMock = stubCatalogues({});
     await findCandidates({ title: "Zorglub Pid Glonat Abcdefgh", alternatives: ["Zorglub Pid Glonat Xyzuvwrs", "Zorglub Qux Glonat Hijklmno"] });
-    // Per title: the whole text, the title and author, the pairs, the Open Library request (4 x 3); then the 5 extra BnF spellings.
+    // The three titles share six steps: the whole text, the title and author, the pairs, and three spellings. Then each
+    // title asks its last chance steps: the truncated words, and Open Library (not a BnF request).
     // The authority file is asked for the first and the last two words, and no more: two requests of its own.
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.filter((url) => url.includes("idref.fr"))).toHaveLength(2);
-    expect(urls.filter((url) => !url.includes("idref.fr"))).toHaveLength(17);
+    expect(urls.filter((url) => !url.includes("idref.fr"))).toHaveLength(6 + 3 + 3);
+    expect(urls.filter((url) => url.includes("openlibrary.org"))).toHaveLength(3);
   });
 });
 
@@ -552,7 +554,7 @@ describe("thorough steps: asked together, judged in the order of the steps", () 
   const ALPHA = album("9782800115948", "Alpha beta gamma", "1", "Dupuis");
   const BETA = album("9782010094279", "Alpha beta gamma", "1", "Hachette");
 
-  it("asks the steps that follow the first answer together, before any of them is answered", async () => {
+  it("asks the next step once the answer before it does not settle the match: one request at a time", async () => {
     const asked = holdCatalogues();
     const search = createShelfSearcher().thorough(SPINE);
     await flush();
@@ -560,11 +562,9 @@ describe("thorough steps: asked together, judged in the order of the steps", () 
 
     asked[0].answer(bnfXml());
     await flush();
-    const together = asked.slice(1).map((call) => call.url);
-    expect(together).toHaveLength(3);
-    expect(together.some((url) => url.includes('(bib.anywhere all "alpha beta gamma")'))).toBe(true);
-    expect(together.some((url) => url.includes("bib.author all"))).toBe(true);
-    expect(together.some((url) => url.includes("openlibrary.org"))).toBe(true);
+    // The next step is asked alone: its answer decides whether the steps after it are asked at all.
+    expect(asked).toHaveLength(2);
+    expect(asked[1].url).toContain('(bib.anywhere all "alpha beta gamma")');
     await answerUntilDone(search, asked);
   });
 
@@ -687,22 +687,23 @@ describe("catalogue requests: timeouts, overload and the gate", () => {
     expect(aborted.some(isSeries)).toBe(true);
   });
 
-  it("slows the BnF gate down only for an overloaded catalogue: not for a plain failure, nor an abort by the user", async () => {
-    const gate = createGate(10, { limit: 4, ms: 60000 });
-    const overloaded = vi.spyOn(gate, "overloaded");
-    const gates = { bnf: gate, openLibrary: createGate(2), idref: createGate(2) };
-    const fetchStatus = (status: number) => vi.fn(async () => ({ ok: status < 400, status, text: async () => "" }));
+  it("a refusal to wait (429) is asked again by the BnF gate, a plain failure is not, and an abort is at once", async () => {
+    const gates = { bnf: createGate(10, { limit: 4, recoverMs: 10000 }), openLibrary: createGate(2), idref: createGate(2) };
+    // Retry-After 0: the back-off is over at once, so the test does not wait for it.
+    const fetchStatus = (status: number) =>
+      vi.fn(async (url: string) => ({ ok: status < 400, status, url, headers: { get: (name: string) => (name === "Retry-After" ? "0" : null) }, text: async () => "" }));
 
-    vi.stubGlobal("fetch", fetchStatus(429));
+    const refused = fetchStatus(429);
+    vi.stubGlobal("fetch", refused);
     await createShelfSearcher(undefined, gates).quick({ title: "Alpha Beta" }).catch(() => undefined);
-    expect(overloaded).toHaveBeenCalledTimes(1);
+    // The first request and its three retries: then the request counts as a failure.
+    expect(refused.mock.calls.filter(([url]) => String(url).includes("catalogue.bnf.fr"))).toHaveLength(4);
 
-    overloaded.mockClear();
-    vi.stubGlobal("fetch", fetchStatus(404));
+    const missing = fetchStatus(404);
+    vi.stubGlobal("fetch", missing);
     await createShelfSearcher(undefined, gates).quick({ title: "Gamma Delta" }).catch(() => undefined);
-    expect(overloaded).not.toHaveBeenCalled();
+    expect(missing.mock.calls.filter(([url]) => String(url).includes("catalogue.bnf.fr"))).toHaveLength(1);
 
-    overloaded.mockClear();
     const controller = new AbortController();
     vi.stubGlobal(
       "fetch",
@@ -712,7 +713,6 @@ describe("catalogue requests: timeouts, overload and the gate", () => {
     await flush();
     controller.abort();
     await running;
-    expect(overloaded).not.toHaveBeenCalled();
   });
 });
 

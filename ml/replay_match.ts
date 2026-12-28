@@ -11,9 +11,12 @@
  * APP=<frontend folder> replays another checkout of the app.
  * LATENCY=<ms> makes each catalogue request take that long and READ=<ms> each spine (20 by default), to compare the
  * time of two versions: the BnF takes about 5000 ms, a phone about 1000 ms per spine. SPANS=1 prints the time per step.
+ * OFFLINE=1 never asks the network: an uncached request fails (counted as "not cached"). Use it unless a new request
+ * is really wanted. LIMIT=<n> simulates the BnF: it serves n requests per 10 s and refuses the others with 429 (counted
+ * as "refused"), in real time.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -31,14 +34,39 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const latency = Number(process.env.LATENCY ?? 0);
 const readTime = Number(process.env.READ ?? 20);
 const realFetch = globalThis.fetch;
+const offline = process.env.OFFLINE === "1";
+/** The BnF allowed per 10 seconds (0: no limit), and the times of the requests it served in the last 10 seconds. */
+const limit = Number(process.env.LIMIT ?? 0);
+const served: number[] = [];
 let requests = 0;
 let missed = 0;
+let refused = 0;
+/** Requests by catalogue, as the answers are asked: BnF, IdRef, Open Library, the others. */
+const hosts: Record<string, number> = { bnf: 0, idref: 0, openLibrary: 0, other: 0 };
 globalThis.fetch = (async (input: string) => {
   const url = String(input);
+  if (limit > 0 && url.startsWith("https://catalogue.bnf.fr/")) {
+    const now = Date.now();
+    while (served.length > 0 && served[0] <= now - 10000) served.shift();
+    if (served.length >= limit) {
+      refused += 1;
+      await wait(latency);
+      return new Response("Too many requests", { status: 429 });
+    }
+    served.push(now);
+  }
   requests += 1;
+  hosts[url.includes("catalogue.bnf.fr") ? "bnf" : url.includes("idref.fr") ? "idref" : url.includes("openlibrary.org") ? "openLibrary" : "other"] += 1;
+  if (url.includes("catalogue.bnf.fr")) {
+    const cql = decodeURIComponent(new URL(url).searchParams.get("query") ?? "");
+    const kind = cql.includes("bib.isbn") ? "isbn" : cql.includes("bib.author all") && cql.includes("bib.title all") ? "titleAuthor" : cql.includes("bib.author all") ? "author" : cql.includes("bib.title all") ? "title" : "anywhere";
+    hosts[`bnf.${kind}`] = (hosts[`bnf.${kind}`] ?? 0) + 1;
+  }
   const file = path.join(cache, createHash("sha1").update(url).digest("hex"));
   if (!existsSync(file)) {
     missed += 1;
+    if (process.env.MISSES) appendFileSync(process.env.MISSES, `${url}\n`);
+    if (offline) throw new TypeError("offline replay: this request is not cached");
     // Not aborted with the scan: a late answer is still worth keeping for the next run.
     const response = await realFetch(url, { signal: AbortSignal.timeout(60000) });
     if (!response.ok) return response;
@@ -79,7 +107,8 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()
   const controller = new AbortController();
   const timer = createScanTimer();
   let readDone = 0;
-  await scanShelf({
+  const refusedBefore = refused;
+  const state = await scanShelf({
     photo: new Blob(),
     read: async (_: Blob, events: any) => {
       events.onSpines(spines.map((_, i) => ({ id: String(i) })));
@@ -99,9 +128,13 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()
     onChange: () => undefined,
   });
 
+  // A spine whose search was refused and found nothing is not added to the batch: it is counted from the scan's state.
+  for (const item of state.items) {
+    if (item.status === "error") results.push({ spine: { title: item.text, image: item.id } as any, match: { confidence: "error", candidates: [] } });
+  }
   const [seconds, after] = [timer.now() / 1000, (timer.now() - readDone) / 1000];
   if (process.env.SPANS) console.table(timer.spans());
-  const count = { right: 0, wrong: 0, "choose, right first": 0, "choose, right listed": 0, "choose, not listed": 0, "not found": 0 };
+  const count = { right: 0, wrong: 0, "choose, right first": 0, "choose, right listed": 0, "choose, not listed": 0, "not found": 0, error: 0 };
   results.sort((a, b) => Number((a.spine as any).image) - Number((b.spine as any).image));
   for (const { spine, match } of results) {
     // The book of this spine, when enough of its title was read; otherwise any book of the photo counts.
@@ -117,14 +150,14 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()
     const selected = match?.confidence === "sure" || match?.confidence === "likely";
     const verdict: keyof typeof count = selected
       ? right(list[0]) ? "right" : "wrong"
-      : list.length === 0 ? "not found" : right(list[0]) ? "choose, right first" : list.some(right) ? "choose, right listed" : "choose, not listed";
+      : match?.confidence === "error" ? "error" : list.length === 0 ? "not found" : right(list[0]) ? "choose, right first" : list.some(right) ? "choose, right listed" : "choose, not listed";
     count[verdict] += 1;
     if (details) {
       console.log(`${verdict.padEnd(20)} ${(match?.confidence ?? "none").padEnd(6)} ${match?.askVolume ? "[volume?] " : ""}${match?.guessedVolume ? "[guessed] " : ""}${JSON.stringify(spine.title)} ${(spine as any).volume ?? ""} -> ${list.slice(0, selected ? 1 : 3).map(name).join(" | ")}`);
     }
   }
-  console.log(file, `${truth.length} books on the photo, ${results.length} read,`, `${requests - before} requests, ${seconds.toFixed(1)} s (${after.toFixed(1)} s after the reading);`, JSON.stringify(count));
+  console.log(file, `${truth.length} books on the photo, ${results.length} read,`, `${requests - before} requests, ${refused - refusedBefore} refused, ${seconds.toFixed(1)} s (${after.toFixed(1)} s after the reading);`, JSON.stringify(count));
   for (const [key, value] of Object.entries(count)) total[key] = (total[key] ?? 0) + value;
 }
-console.log("TOTAL", JSON.stringify(total), `${requests} requests, ${missed} not cached`);
+console.log("TOTAL", JSON.stringify(total), `${requests} requests, ${missed} not cached, ${refused} refused`, JSON.stringify(hosts));
 process.exit(0);

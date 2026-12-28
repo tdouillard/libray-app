@@ -30,6 +30,7 @@ const STATUS_STYLE: Record<ShelfItemStatus, { icon: string; tone: string }> = {
   likely: { icon: "✨", tone: "bg-teal-100 text-teal-800" },
   choose: { icon: "?", tone: "bg-amber-100 text-amber-900" },
   notFound: { icon: "✖", tone: "bg-rose-100 text-rose-800" },
+  error: { icon: "⟳", tone: "bg-orange-100 text-orange-900" },
   duplicate: { icon: "=", tone: "bg-violet-100 text-violet-800" },
   stopped: { icon: "⏹", tone: "bg-zinc-200 text-zinc-700" },
 };
@@ -63,6 +64,7 @@ export function ShelfProgress({ state, reader, photo, queued = false, folded = f
     state.likely > 0 && t("scan.progress.partLikely", { n: state.likely }),
     state.choose > 0 && t("scan.progress.partChoose", { n: state.choose }),
     state.notFound > 0 && t("scan.progress.partNotFound", { n: state.notFound }),
+    state.errors > 0 && t("scan.progress.partError", { n: state.errors }),
     state.duplicate > 0 && t("scan.progress.partDuplicate", { n: state.duplicate }),
     state.ignored > 0 && t("scan.progress.partIgnored", { n: state.ignored }),
   ].filter(Boolean);
