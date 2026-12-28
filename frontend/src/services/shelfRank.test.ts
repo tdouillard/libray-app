@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
-import { MIN_SCORE, fromPool, groupEditions, isGoodChoice, isSameBook, rank, scoreRecord } from "./shelfRank";
+import { MIN_SCORE, fromPool, groupEditions, isGoodChoice, isSameBook, rank, scoreRecord, subtitleBonus } from "./shelfRank";
 
 let count = 0;
 /** A catalogue record with its own ISBN: rank keeps one record per ISBN. */
@@ -423,5 +423,42 @@ describe("7. the surnames printed on the spine confirm the book, and ties go to 
     const books = groupEditions(spine, [alone, newest, ...widespread].map((candidate) => ({ ...candidate, score: 1 })));
     expect(books.map((book) => book.author)).toEqual(["Franck Thilliez", "Claude Lefèvre", "Jeff Saward"]);
     expect(books[0].editions).toHaveLength(2);
+  });
+});
+
+describe("8. the subtitle read on the spine tells the edition; a title that many books carry is a question", () => {
+  it("'NATATION ... CE RÉVE D'OR' is 'Natation française : ce rêve d'or', not the book of the same words in its title", () => {
+    const spine: DetectedSpine = { title: "NATATION Avec Leon Marchand CE RÉVE D'OR" };
+    const alizon = record({ title: "Je fais de la natation avec Léon Marchand", author: "Myriam Alizon", publisher: "Milan", year: 2024 });
+    const natation = record({
+      title: "Natation française",
+      author: "Léon Marchand",
+      publisher: "Le cherche midi",
+      year: 2025,
+      extra: "ce rêve d'or avec les contributions de Léon Marchand et Florent Manaudou",
+    });
+    expect(rank(spine, [alizon, natation]).candidates[0].title).toBe("Natation française");
+  });
+
+  it("the subtitle counts for nothing when the title is read well: the series and the subtitle of 'Cuisine asiatique' do not decide", () => {
+    const spine: DetectedSpine = { title: "Le grand livre de la cuisine ASIATIQUE" };
+    const marabout = record({ title: "Cuisine asiatique", series: "Le grand livre Marabout", publisher: "Marabout", extra: "500 recettes inratables Le grand livre Marabout" });
+    expect(subtitleBonus(spine, marabout)).toBe(0);
+  });
+
+  it("'Compostelle CHEMINS DE': the guide that shares the title of several books is a question, not likely", () => {
+    const spine: DetectedSpine = { title: "Compostelle CHEMINS DE" };
+    const guide = record({ isbn: "9782737361371", title: "Chemins de Compostelle", author: "Patrick Huchet", publisher: "Ouest-France", year: 2013 });
+    const others = [
+      record({ isbn: "9782737338465", title: "Sur les chemins de Compostelle", author: "Da hai Ji", publisher: "Ouest-France", year: 2005 }),
+      record({ isbn: "9782737329760", title: "Merveilles des chemins de Compostelle", author: "Patrick Huchet", publisher: "Ouest-France", year: 2003 }),
+    ];
+    expect(rank(spine, [guide, ...others]).confidence).toBe("unsure");
+  });
+
+  it("a title that only one book carries stays likely on its two distinctive words", () => {
+    const spine: DetectedSpine = { title: "SOUS LES VENTS DE NEPTUNE" };
+    const vargas = record({ isbn: "9782210762657", title: "Sous les vents de Neptune", author: "Fred Vargas", publisher: "Magnard", year: 2019 });
+    expect(rank(spine, [vargas]).confidence).toBe("likely");
   });
 });

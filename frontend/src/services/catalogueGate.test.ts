@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BNF_OVERLOADED, BNF_PARALLEL, BNF_SLOW_MS, createCatalogueGates, createGate } from "./catalogueGate";
+import { BNF_OVERLOADED, BNF_PARALLEL, BNF_SLOW_MS, IDREF_PARALLEL, createCatalogueGates, createGate } from "./catalogueGate";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -189,5 +189,24 @@ describe("createCatalogueGates", () => {
     ol.forEach((t) => t.finish());
     await vi.runAllTimersAsync();
     await expect(Promise.all(olRuns)).resolves.toEqual(["ol-0", "ol-1", "ol-2"]);
+  });
+});
+
+describe("the authority file (IdRef) has its own gate: two requests at a time", () => {
+  it("runs two name lookups at once, the others in line, whatever the BnF does", async () => {
+    vi.useFakeTimers();
+    expect(IDREF_PARALLEL).toBe(2);
+    const { idref, bnf } = createCatalogueGates();
+    const started: string[] = [];
+    const tasks = ["n1", "n2", "n3"].map((name) => task(started, name));
+    const runs = tasks.map((t) => idref(t.run));
+    const books = task(started, "bnf");
+    const bookRun = bnf(books.run);
+    await settle();
+    expect(started).toEqual(["n1", "n2", "bnf"]);
+    tasks.forEach((t) => t.finish());
+    books.finish();
+    await settle();
+    await Promise.all([...runs, bookRun]);
   });
 });

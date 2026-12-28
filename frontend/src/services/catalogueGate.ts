@@ -9,6 +9,8 @@ export const BNF_PARALLEL = 10;
 export const BNF_OVERLOADED = 4;
 export const BNF_SLOW_MS = 60000;
 export const OPEN_LIBRARY_PARALLEL = 2;
+/** IdRef (the authority file of authors) answers slowly, about two seconds: two at a time. */
+export const IDREF_PARALLEL = 2;
 
 /**
  * Runs a task when a slot is free. Waiting tasks of a lower priority number go first (quick searches and series: 0,
@@ -23,6 +25,7 @@ export interface Gate {
 export interface CatalogueGates {
   bnf: Gate;
   openLibrary: Gate;
+  idref: Gate;
 }
 
 /** `slow`: the limit while the catalogue is overloaded, and for how long (each new sign restarts the time). */
@@ -75,5 +78,6 @@ export function createCatalogueGates(): CatalogueGates {
   return {
     bnf: createGate(BNF_PARALLEL, { limit: BNF_OVERLOADED, ms: BNF_SLOW_MS }),
     openLibrary: createGate(OPEN_LIBRARY_PARALLEL),
+    idref: createGate(IDREF_PARALLEL),
   };
 }

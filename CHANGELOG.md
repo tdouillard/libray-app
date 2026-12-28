@@ -6,6 +6,14 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.46.1 - 2026-12-28
+
+### Patch Changes
+
+- Shelf photos: an author's name read with wrong letters is corrected ("VALERIE PERRN"), and the books of that author are proposed.
+- Shelf photos: a title read in pieces is found more often, and a subtitle read on the spine helps to choose the book.
+- Shelf photos: a title that several books share is asked instead of selected.
+
 ## 0.46.0 - 2026-12-28
 
 ### Minor Changes

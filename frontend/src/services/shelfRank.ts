@@ -1,5 +1,5 @@
 import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
-import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, coverage, isSeriesWord, keywords, partRead, readText, readWords, sameWord, spineLabel, tokensOf, volumesRead } from "./shelfText";
+import { ENGLISH_WORDS, PUBLISHERS, STOPWORDS, coverage, isSeriesWord, isVolumeNumber, keywords, partRead, readText, readWords, sameWord, spineLabel, tokensOf, volumesRead } from "./shelfText";
 
 /** Which catalogue record is the book on the spine. Pure logic: no request is made here. */
 
@@ -22,6 +22,11 @@ export const MIN_EXPLAINED = 0.6;
 export const AUTHORS_ONLY = 0.6;
 /** Ranking only: an author read on the spine. Small: an author is a sign, not a proof. */
 const AUTHOR_BONUS = 0.08;
+/** Ranking only: each word of the subtitle read on the spine, up to SUBTITLE_MAX ("CE RÉVE D'OR" for "Natation française : ce rêve d'or"). */
+const SUBTITLE_STEP = 0.1;
+const SUBTITLE_MAX = 0.2;
+/** Words of a subtitle that name no book: a kind of book, a volume. */
+const GENERIC_SUBTITLE = new Set(["roman", "recit", "tome", "volume", "illustre", "illustree", "illustrations", "edition", "nouvelle", "nouvelles", "bande", "dessinee", "integrale", "avec", "contributions", "contribution"]);
 /** The volumes of a series asked to the user: all of them, at most this many. */
 export const VOLUME_CAP = 60;
 
@@ -136,6 +141,24 @@ const sharesOnlyOneWord = (spine: DetectedSpine, everything: string[]) => {
   return shared.length === 1 && unexplained.length >= 3;
 };
 
+/**
+ * The words of the subtitle (and of the other statements: the BnF writes them in `extra`) that are read on the spine
+ * and are not in the title. The subtitle tells two books with the same title apart: "Natation française : ce rêve d'or".
+ */
+export function subtitleBonus(spine: DetectedSpine, record: CatalogueRecord): number {
+  // A title that is read well needs no subtitle: "Cuisine asiatique" is not told by the subtitle "grands classiques".
+  if (nameFit(spine, record, true) >= SURE_SCORE) return 0;
+  // `extra` also holds the series and the publisher, and the title: their words are not the subtitle. The names of the
+  // contributors ("avec les contributions de Léon Marchand") are kept: they tell the edition with that subtitle.
+  const taken = new Set([...keywords(record.title), ...keywords(record.series), ...keywords(record.publisher)]);
+  const read = readWords(spine);
+  const words = [...new Set(keywords(record.extra))].filter(
+    (word) => word.length >= 3 && !GENERIC_SUBTITLE.has(word) && !taken.has(word) && !isVolumeNumber(word)
+  );
+  const count = words.filter((word) => read.some((other) => sameWord(word, other))).length;
+  return Math.min(SUBTITLE_MAX, SUBTITLE_STEP * count);
+}
+
 /** How well a record fits the spine, from 0 to about 1.2 (loose matching: a question is better than a miss). */
 export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): number {
   const read = tokensOf(readText(spine));
@@ -148,6 +171,7 @@ export function scoreRecord(spine: DetectedSpine, record: CatalogueRecord): numb
   if (volumeMatches) score += 0.1;
   if (publisherOnSpine(spine, record)) score += 0.1;
   if (authorRead(spine, record, true)) score += AUTHOR_BONUS;
+  score += subtitleBonus(spine, record);
   if (onSpine.length > 0 && !onSpine.some((token) => everything.includes(token))) score -= 0.1;
   // It goes behind the others, never out of the list: a misread word looks like a name too.
   if (contradictsAuthors(spine, record, everything)) score = Math.min(score, Math.max(MIN_SCORE, score - 0.15));
@@ -392,6 +416,25 @@ const lonelyKeyword = (spine: DetectedSpine, record: CatalogueRecord, everything
   return readWords(spine).some((word) => /^[a-z]{4,}$/.test(word) && !publishers.has(word) && !everything.some((other) => sameWord(word, other, true)));
 };
 
+/** Other books that carry the title of the first one: from this many, the title is a common phrase. */
+const COMMON_PHRASE = 2;
+
+/**
+ * The title of the first book is a phrase that several other books of the answer carry too ("Chemins de Compostelle"
+ * beside the guides "Sur les chemins de Compostelle", "Merveilles des chemins de Compostelle"): the title alone does
+ * not tell which one is on the shelf, so nothing but the title confirms it.
+ */
+const commonPhrase = (first: Candidate, records: CatalogueRecord[]): boolean => {
+  const words = ownWords(first);
+  if (words.length === 0) return false;
+  const others = new Set(
+    records
+      .filter((record) => !isSameBook(first, record) && words.every((word) => keywords(record.title).some((other) => sameWord(word, other))))
+      .map(titleKey)
+  );
+  return others.size >= COMMON_PHRASE;
+};
+
 /** Sure, likely or unsure for the first book, against the next different book. */
 function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate | undefined, records: CatalogueRecord[]): ShelfMatch["confidence"] {
   if (titleIsAuthor(spine, first, records)) return "unsure";
@@ -417,6 +460,7 @@ function confidenceOf(spine: DetectedSpine, first: Candidate, second: Candidate 
   if (possible && !second && aloneEnough(spine, first)) return "likely";
   const likely =
     possible &&
+    (isConfirmed(spine, first) || !commonPhrase(first, records)) &&
     nameFit(spine, first, true) >= LIKELY_FIT &&
     first.score >= LIKELY_SCORE &&
     evidence(spine, first) &&
