@@ -6,6 +6,7 @@ import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
 import * as scanPhotos from "./parts/scanPhotos";
 import * as errorLog from "./parts/errorLog";
+import * as sources from "./parts/sources";
 import * as books from "./parts/books";
 import * as bookList from "./parts/bookList";
 import * as addBook from "./parts/addBook";
@@ -24,6 +25,7 @@ const en = {
   ...shelfQuality.en,
   ...scanPhotos.en,
   ...errorLog.en,
+  ...sources.en,
   ...books.en,
   ...bookList.en,
   ...addBook.en,
@@ -240,7 +242,6 @@ const en = {
   "settings.sortRating": "Rating",
   "settings.sharing": "Sharing",
   "settings.sharingHint": "Share a read-only view of your library.",
-  "settings.version": "Version {version}",
 };
 
 export type MessageKey = keyof typeof en;

@@ -2,6 +2,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { SeriesQuery, SeriesTotal } from "../collections/types";
 import { useSeriesTotals } from "../hooks/useSeriesTotals";
 import { anilistSlot } from "./bookLookup";
+import { setSourceRows } from "./sources/registry";
+import type { SourceRow } from "./sources/types";
 import { fetchSeriesTotal, isStale, readCachedTotal, setManualTotal } from "./seriesTotals";
 
 vi.mock("./bookLookup", () => ({ anilistSlot: vi.fn(() => Promise.resolve()) }));
@@ -26,12 +28,16 @@ interface Routes {
   search?: (language: string) => string[];
   /** Wikidata entities by id. Default: none. */
   entities?: Record<string, Record<string, unknown>>;
+  /** Any other address (an added source): its answer, or undefined to fall through. */
+  added?: (url: string) => Response | undefined;
 }
 
 /** Routes every catalogue call to the fake answers. Unknown URLs fail like a network error. */
 function routedFetch(routes: Routes = {}) {
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    const elsewhere = routes.added?.(url);
+    if (elsewhere) return elsewhere;
     if (url.startsWith("https://graphql.anilist.co")) {
       const body = JSON.parse(String(init?.body)) as { variables: { search: string } };
       return routes.anilist ? routes.anilist(body.variables.search) : notFound();
@@ -282,5 +288,83 @@ describe("useSeriesTotals", () => {
 
     expect(result.current.totals[book.id]).toMatchObject({ total: 9, source: "manual" });
     expect(readCachedTotal(book.id)).toMatchObject({ total: 9, source: "manual" });
+  });
+});
+
+describe("the sources switched off or added in the settings", () => {
+  afterEach(() => setSourceRows([]));
+
+  const off = (id: string): SourceRow => ({ id, name: id, enabled: false, definition: null, daily_limit: null, cache_days: 7, has_key: false });
+  /** An added source that counts the volumes of a series: its address is `base`, the name of the series is the query. */
+  const added = (id: string, base: string): SourceRow => ({
+    id,
+    name: id === "mine" ? "Mine" : "Broken",
+    enabled: true,
+    definition: {
+      transport: "browser",
+      format: "json",
+      headers: {},
+      // A series answer is kept when its title is the series asked for: the title is read too.
+      operations: { series: { method: "GET", url: `${base}?q={query}`, items: "", fields: { title: "title", volumes: "count" } } },
+    },
+    daily_limit: null,
+    cache_days: 7,
+    has_key: false,
+  });
+  /** Answers the counts of the queries it knows, on the address of the source `base`. */
+  const countsAt = (base: string, counts: Record<string, number>) => (url: string) => {
+    if (!url.startsWith(base)) return undefined;
+    const query = new URL(url).searchParams.get("q") ?? "";
+    return json({ title: query, count: counts[query] ?? null });
+  };
+
+  it("does not ask AniList nor Wikidata when they are switched off", async () => {
+    setSourceRows([off("anilist"), off("wikidata")]);
+    const fn = routedFetch({ anilist: () => json({ data: { Media: { volumes: 12, status: "FINISHED" } } }) });
+
+    const total = await fetchSeriesTotal(manga);
+
+    expect(fn).not.toHaveBeenCalled();
+    expect(vi.mocked(anilistSlot)).not.toHaveBeenCalled();
+    expect(total).toMatchObject({ total: null, ongoing: false, source: "unknown" });
+  });
+
+  it("an added source gives the total when the built-in ones have none", async () => {
+    setSourceRows([added("mine", "https://series.test/count")]);
+    routedFetch({ added: countsAt("https://series.test/", { "Blake et Mortimer": 12 }) });
+
+    const total = await fetchSeriesTotal(bd);
+
+    expect(total).toMatchObject({ total: 12, ongoing: false, source: "mine" });
+  });
+
+  it("asks the original title when the name gives nothing, and keeps the ongoing flag of AniList", async () => {
+    setSourceRows([added("mine", "https://series.test/count")]);
+    const fn = routedFetch({
+      anilist: () => json({ data: { Media: { volumes: null, status: "RELEASING" } } }),
+      added: countsAt("https://series.test/", { "Berserk Deluxe Edition": 40 }),
+    });
+    const withOriginal: SeriesQuery = { ...manga, originalTitle: "Berserk Deluxe Edition" };
+
+    const total = await fetchSeriesTotal(withOriginal);
+
+    expect(total).toMatchObject({ total: 40, ongoing: true, source: "mine" });
+    const asked = urlsOf(fn)
+      .filter((url) => url.startsWith("https://series.test/"))
+      .map((url) => new URL(url).searchParams.get("q"));
+    expect(asked).toEqual(["Berserk", "Berserk Deluxe Edition"]);
+  });
+
+  it("a failing added source is logged and skipped, and the next one answers", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    setSourceRows([added("broken", "https://broken.test/count"), added("mine", "https://series.test/count")]);
+    routedFetch({
+      added: (url) => (url.startsWith("https://broken.test/") ? new Response("", { status: 500 }) : countsAt("https://series.test/", { "Blake et Mortimer": 9 })(url)),
+    });
+
+    const total = await fetchSeriesTotal(bd);
+
+    expect(total).toMatchObject({ total: 9, source: "mine" });
+    expect(console.info).toHaveBeenCalledWith("Broken series lookup failed", expect.anything());
   });
 });

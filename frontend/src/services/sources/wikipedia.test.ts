@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setSourceRows } from "./registry";
 import { findSpellings } from "./wikipedia";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -34,6 +35,18 @@ describe("findSpellings: the title as it is written, for a text with a mistake",
   it("asks nothing for a very short text", async () => {
     const fetchMock = stub([]);
     expect(await findSpellings("one")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("findSpellings: the switch of Wikipedia", () => {
+  afterEach(() => setSourceRows([]));
+
+  it("asks nothing and gives no spelling when Wikipedia is switched off", async () => {
+    setSourceRows([{ id: "wikipedia", name: "Wikipedia", enabled: false, definition: null, daily_limit: null, cache_days: 7, has_key: false }]);
+    const fetchMock = stub(["La Horde du Contrevent"]);
+
+    expect(await findSpellings("la hordre du contrevant")).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -7,6 +7,7 @@ import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
 import * as scanPhotos from "./parts/scanPhotos";
 import * as errorLog from "./parts/errorLog";
+import * as sources from "./parts/sources";
 import * as books from "./parts/books";
 import * as bookList from "./parts/bookList";
 import * as addBook from "./parts/addBook";
@@ -24,6 +25,7 @@ const fr: Dictionary = {
   ...shelfQuality.fr,
   ...scanPhotos.fr,
   ...errorLog.fr,
+  ...sources.fr,
   ...books.fr,
   ...bookList.fr,
   ...addBook.fr,
@@ -240,7 +242,6 @@ const fr: Dictionary = {
   "settings.sortRating": "Note",
   "settings.sharing": "Partage",
   "settings.sharingHint": "Partagez une vue en lecture seule de votre bibliothèque.",
-  "settings.version": "Version {version}",
 };
 
 export default fr;

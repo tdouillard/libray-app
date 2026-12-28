@@ -6,6 +6,37 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.53.0 - 2026-12-28
+
+### Minor Changes
+
+- Settings, Sources: each answer of a catalogue shows only the fields it uses. The other fields, the method and the JSON body are under Advanced, one per answer.
+- Settings, Sources: an added catalogue can be updated from a ready-made one. Its name, key and limits are kept.
+- Settings, Sources: Hardcover also searches books by words and gives the number of volumes of a series.
+
+### Patch Changes
+
+- Settings, Sources: an error of the list no longer stays on the screen once the list can be read.
+- Settings, Sources: when a catalogue gives one book with the ISBNs of all its editions, a French edition is taken first.
+
+## 0.52.0 - 2026-12-28
+
+### Minor Changes
+
+- Settings, for administrators: a new "Sources" section lists every catalogue the app asks, each with a switch.
+- Settings, for administrators: any catalogue (JSON, XML or CSV, with or without a key) is added in 3 steps: connect, test, switch on. Ready to use: Google Books, Hardcover, Grand Comics Database, Deutsche Nationalbibliothek, Manga-news, Kitsu.
+- The added catalogues complete the ISBN lookup, the search and the number of volumes of a series.
+
+### Patch Changes
+
+- Collections: when a catalogue refuses to answer, the number of volumes of a series is asked again after an hour, not after a week.
+
+## 0.51.0 - 2026-12-28
+
+### Minor Changes
+
+- The version at the bottom of the settings page opens a What's new panel with the changes of each version.
+
 ## 0.50.0 - 2026-12-28
 
 ### Minor Changes

@@ -2,6 +2,7 @@ import { normalizeIsbn } from "../isbn";
 import type { CatalogueRecord } from "../shelfMatchTypes";
 import { CatalogueError, abortError, get, isFrenchIsbn } from "../shelfCatalogue";
 import { coverage, keywords, tokensOf } from "../shelfText";
+import { builtinName } from "./registry";
 import { withParams } from "./shared";
 import type { TextSource } from "./types";
 
@@ -371,7 +372,7 @@ export async function inventaireRecordOfIsbn(isbn: string, signal?: AbortSignal)
 }
 
 export const inventaire: TextSource = {
-  name: "Inventaire",
+  name: builtinName("inventaire"),
   lastResort: true,
   search,
 };

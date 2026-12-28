@@ -1,6 +1,7 @@
 import { editSimilarity } from "../shelfAnalysis";
 import { get } from "../shelfCatalogue";
 import { tokensOf } from "../shelfText";
+import { isEnabled } from "./registry";
 import { withParams } from "./shared";
 
 /**
@@ -19,6 +20,8 @@ const plain = (text: string) => tokensOf(text).join(" ");
 
 /** The spellings close to the text, best first, at most 2. Empty when the text is already spelt so, or nothing is close. */
 export async function findSpellings(text: string, signal?: AbortSignal): Promise<string[]> {
+  // Switched off in the settings: nothing is asked.
+  if (!isEnabled("wikipedia")) return [];
   const typed = plain(text);
   if (typed.length < 5) return [];
   const ask = async (params: Record<string, string>): Promise<unknown> => {

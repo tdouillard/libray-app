@@ -7,6 +7,7 @@ import * as shelfAi from "./parts/shelfAi";
 import * as shelfQuality from "./parts/shelfQuality";
 import * as scanPhotos from "./parts/scanPhotos";
 import * as errorLog from "./parts/errorLog";
+import * as sources from "./parts/sources";
 import * as books from "./parts/books";
 import * as bookList from "./parts/bookList";
 import * as addBook from "./parts/addBook";
@@ -24,6 +25,7 @@ const de: Dictionary = {
   ...shelfQuality.de,
   ...scanPhotos.de,
   ...errorLog.de,
+  ...sources.de,
   ...books.de,
   ...bookList.de,
   ...addBook.de,
@@ -240,7 +242,6 @@ const de: Dictionary = {
   "settings.sortRating": "Bewertung",
   "settings.sharing": "Teilen",
   "settings.sharingHint": "Teile eine schreibgeschützte Ansicht deiner Bibliothek.",
-  "settings.version": "Version {version}",
 };
 
 export default de;

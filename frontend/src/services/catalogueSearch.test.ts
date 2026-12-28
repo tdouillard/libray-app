@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetSharedCatalogueGates } from "./catalogueGate";
 import { searchCatalogues, type CatalogueSearchUpdate } from "./catalogueSearch";
 import type { CatalogueRecord } from "./shelfMatchTypes";
-import type { TextSource } from "./sources/types";
+import { setSourceRows } from "./sources/registry";
+import type { SourceRow, TextSource } from "./sources/types";
 
 afterEach(() => {
   resetSharedCatalogueGates();
@@ -334,4 +335,24 @@ it("the book whose title is the whole text comes before a shorter title", async 
   stubCatalogues(() => bnfXml(PRINCE, PETIT));
   const final = await searchCatalogues("le petit prince");
   expect(final.candidates[0].title).toBe("Le petit prince");
+});
+
+describe("the switches of the catalogues", () => {
+  afterEach(() => setSourceRows([]));
+
+  it("a catalogue switched off is not asked, and never listed as pending or failed", async () => {
+    const off: SourceRow = { id: "bnf", name: "BnF", enabled: false, definition: null, daily_limit: null, cache_days: 7, has_key: false };
+    setSourceRows([off]);
+    const fetchMock = stubCatalogues(() => bnfXml(LIBRA), []);
+    const pending: string[] = [];
+
+    const result = await searchCatalogues("Labyrinthes", { onUpdate: (update) => pending.push(...update.pending) });
+
+    const hosts = fetchMock.mock.calls.map(([url]) => new URL(url).hostname);
+    expect(hosts).not.toContain("catalogue.bnf.fr");
+    expect(hosts.some((host) => host.includes("openlibrary"))).toBe(true);
+    expect(pending).not.toContain("BnF");
+    expect(result.pending).toEqual([]);
+    expect(result.failed).not.toContain("BnF");
+  });
 });

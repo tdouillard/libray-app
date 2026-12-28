@@ -5,6 +5,7 @@ import frankThilliez from "./__fixtures__/idref-frank-thilliez.json";
 import annaStuart from "./__fixtures__/idref-anna-stuart.json";
 import thiliez from "./__fixtures__/idref-thiliez.json";
 import tongCuong from "./__fixtures__/idref-tong-cuong.json";
+import { setSourceRows } from "./registry";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -121,5 +122,18 @@ describe("findAuthors: the names of the authors close to the one typed", () => {
     const pending = findAuthors("frank thilliez", controller.signal).catch((caught: unknown) => caught);
     controller.abort();
     expect(await pending).toHaveProperty("name", "AbortError");
+  });
+});
+
+describe("findAuthors: the switch of IdRef", () => {
+  afterEach(() => setSourceRows([]));
+
+  it("asks nothing and gives no name when IdRef is switched off", async () => {
+    setSourceRows([{ id: "idref", name: "IdRef", enabled: false, definition: null, daily_limit: null, cache_days: 7, has_key: false }]);
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    expect(await findAuthors("frank thilliez")).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

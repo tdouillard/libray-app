@@ -1,6 +1,7 @@
 import { editSimilarity } from "../shelfAnalysis";
 import { CatalogueError, get } from "../shelfCatalogue";
 import { tokensOf } from "../shelfText";
+import { isEnabled } from "./registry";
 import { personName, withParams } from "./shared";
 
 /**
@@ -47,6 +48,8 @@ export function nameSimilarity(typed: string, known: string): number {
 
 /** The names of the authors close to `name`, best first, at most 5. Empty when none is close. */
 export async function findAuthors(name: string, signal?: AbortSignal, timeoutMs?: number): Promise<string[]> {
+  // Switched off in the settings: nothing is asked.
+  if (!isEnabled("idref")) return [];
   const q = idrefQuery(name);
   if (q === "") return [];
   const url = withParams(SOLR, { q, wt: "json", rows: String(ROWS), fl: "affcourt_z,ppn_z" });

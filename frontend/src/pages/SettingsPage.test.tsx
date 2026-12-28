@@ -1,7 +1,8 @@
 import { version } from "../../package.json";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import changelog from "../../../CHANGELOG.md?raw";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { createDeviceStore, defineHubElements, setLang as setKitLang, THEME_KEY } from "hub/kit";
+import { changelogSections, createDeviceStore, defineHubElements, parseChangelog, setLang as setKitLang, THEME_KEY } from "hub/kit";
 import { ProfileMenu } from "../components/ProfileMenu";
 import { SettingsPage } from "./SettingsPage";
 import { I18nProvider } from "../i18n/I18nContext";
@@ -28,6 +29,8 @@ const { auth, user, access } = vi.hoisted(() => {
 });
 vi.mock("../services/hub", () => ({ auth, rest: vi.fn().mockResolvedValue([]) }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user, isAdmin: access.isAdmin }) }));
+// The sources screen has its own tests (components/sources): here only its section is checked.
+vi.mock("../components/sources/SourcesPanel", () => ({ SourcesPanel: () => "Sources panel" }));
 // No library shares in these tests: the Sharing section shows its "off" state.
 vi.mock("../services/sharing", () => ({
   getMyShare: vi.fn().mockResolvedValue(null),
@@ -84,7 +87,29 @@ describe("settings from the profile menu", () => {
     expect(screen.getByRole("button", { name: /Sharing/ })).not.toBeNull();
     expect(screen.queryByRole("button", { name: /AI reading/ })).toBeNull();
     expect(screen.getByText("Manage account on Hub")).not.toBeNull();
-    expect(screen.getByText(`Version ${version}`)).not.toBeNull();
+    expect(screen.getByText(`Version ${version} · What's new`)).not.toBeNull();
+  });
+
+  it("opens the What's new panel from the version line, with the top entry of the real CHANGELOG.md", async () => {
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    const line = await screen.findByRole("button", { name: /What's new/ });
+    expect(line.textContent).toContain(`Version ${version}`);
+    fireEvent.click(line);
+
+    const top = parseChangelog(changelog)[0];
+    expect(top.version).toBe(version);
+    const dialog = await screen.findByRole("dialog", { name: "What's new" });
+    expect(await within(dialog).findByRole("heading", { name: new RegExp(`Version ${top.version}`) })).not.toBeNull();
+    const firstItem = changelogSections(top)[0].items[0];
+    expect(await within(dialog).findByText(firstItem)).not.toBeNull();
+
+    // Escape closes the panel and the focus goes back to the line.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(line).toHaveFocus();
   });
 
   it("shows the error log to administrators only", async () => {
@@ -101,6 +126,24 @@ describe("settings from the profile menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("button", { name: /Errors/ })).not.toBeNull();
     expect(await screen.findByText("No error recorded.")).not.toBeNull();
+  });
+
+  it("shows the sources to administrators only, before the errors", async () => {
+    const { unmount } = renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("button", { name: /Sharing/ });
+    expect(screen.queryByRole("button", { name: /Sources/ })).toBeNull();
+    expect(screen.queryByText("Sources panel")).toBeNull();
+    unmount();
+
+    access.isAdmin = true;
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText("Sources panel")).not.toBeNull();
+    const sections = screen.getAllByRole("button", { name: /Sources|Errors/ });
+    expect(sections.map((section) => section.textContent)).toEqual([expect.stringMatching(/Sources/), expect.stringMatching(/Errors/)]);
   });
 
   it("switches the theme from the menu: the page and the saved choice follow", () => {

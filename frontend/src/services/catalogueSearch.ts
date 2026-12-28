@@ -1,11 +1,12 @@
 import { TYPED_PRIORITY, sharedCatalogueGates } from "./catalogueGate";
 import { waitOf } from "./catalogueError";
 import { isbn13To10, normalizeIsbn } from "./isbn";
-import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
+import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { Candidate, CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
 import { AUTHORS_ONLY, SURE_SCORE, VOLUME_CAP, groupEditions, scoreRecord, writtenBy } from "./shelfRank";
 import { allWords, titleAuthorQuery, tolerantQuery } from "./shelfSearch";
 import { STOPWORDS, sameWord, tokensOf } from "./shelfText";
+import { builtinName, isEnabled, sourcesReady } from "./sources/registry";
 import type { TextSource } from "./sources/types";
 
 /**
@@ -26,6 +27,15 @@ export interface CatalogueSearchUpdate {
   /** Names of the catalogues that failed. */
   failed: string[];
 }
+
+/** A catalogue the search asks: its name in the lists, and whether the settings leave it on. */
+interface Catalogue {
+  name: string;
+  on: boolean;
+}
+
+/** A free catalogue searched by text (added ones included): always on, the list it comes from is already filtered. */
+const fromText = (source: TextSource): Catalogue => ({ name: source.name, on: true });
 
 export interface CatalogueSearchOptions {
   signal?: AbortSignal;
@@ -131,7 +141,11 @@ function mergedRanking(spine: DetectedSpine, words: string[], unique: CatalogueR
 /** Searches every catalogue at once for a text typed by the user. Resolves with the last update; rejects only when aborted. */
 export async function searchCatalogues(text: string, options: CatalogueSearchOptions = {}): Promise<CatalogueSearchUpdate> {
   const { signal, onUpdate, sources = [], authors, spellings } = options;
+  await sourcesReady();
   if (signal?.aborted) throw abortError();
+  // Read once the rows are known: a catalogue switched off is never asked, and never listed as pending.
+  const bnfFrom: Catalogue = { name: builtinName("bnf"), on: isEnabled("bnf") };
+  const openLibraryFrom: Catalogue = { name: builtinName("openlibrary"), on: isEnabled("openlibrary") };
 
   const records: CatalogueRecord[] = [];
   /** Requests still waiting, by catalogue. */
@@ -151,36 +165,44 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
   const emit = () => {
     if (!signal?.aborted) onUpdate?.(current());
   };
-  const hold = (name: string) => busy.set(name, (busy.get(name) ?? 0) + 1);
-  const release = (name: string) => {
-    busy.set(name, (busy.get(name) ?? 0) - 1);
+  const hold = (from: Catalogue) => {
+    if (from.on) busy.set(from.name, (busy.get(from.name) ?? 0) + 1);
+  };
+  const release = (from: Catalogue) => {
+    if (!from.on) return;
+    busy.set(from.name, (busy.get(from.name) ?? 0) - 1);
     emit();
   };
-  /** One request of a catalogue: its records when it answers, a refusal when it does not. Never rejects. */
-  const ask = (name: string, work: Promise<CatalogueRecord[]>): Promise<void> => {
-    hold(name);
-    return work
+  /** One request of a catalogue that is on: its records when it answers, a refusal when it does not. Never rejects. */
+  const ask = (from: Catalogue, work: () => Promise<CatalogueRecord[]>): Promise<void> => {
+    if (!from.on) return Promise.resolve();
+    hold(from);
+    return Promise.resolve()
+      .then(work)
       .then(
         (found) => {
           records.push(...found);
-          answered.add(name);
+          answered.add(from.name);
         },
         () => {
-          refused.add(name);
+          refused.add(from.name);
         }
       )
-      .then(() => release(name));
+      .then(() => release(from));
   };
 
   // The BnF is shared with the shelf photos and the ISBN lookups, and the typed search goes first in its queue.
-  const bnfPage = (cql: string, limit = PAGE, start = 1) =>
-    sharedCatalogueGates()
+  const bnfPage = (cql: string, limit = PAGE, start = 1): Promise<BnfPage> => {
+    // Switched off: nothing is asked, the answer is empty.
+    if (!bnfFrom.on) return Promise.resolve({ records: [], fetched: 0 });
+    return sharedCatalogueGates()
       .bnf(
         () => get(bnfUrl(cql, limit, start), signal, limit >= 100 ? LONG_TIMEOUT_MS : TIMEOUT_MS).then((response) => response.text()),
         TYPED_PRIORITY,
         { signal, waitFor: waitOf }
       )
       .then((body) => parseBnfPage(body));
+  };
   const bnf = (cql: string, limit = PAGE, start = 1): Promise<CatalogueRecord[]> => bnfPage(cql, limit, start).then((page) => page.records);
   const openLibrary = (query: string): Promise<CatalogueRecord[]> =>
     get(openLibraryUrl(query), signal)
@@ -196,7 +218,7 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
     const isbn10 = isbn13To10(isbn);
     const cql = [isbn, isbn10].filter(Boolean).map((value) => `bib.isbn adj "${value}"`).join(" or ");
     list = () => groupEditions({ title: text }, uniqueByIsbn(records).map((record) => ({ ...record, score: 1 })));
-    asks.push(ask("BnF", bnf(cql)), ask("Open Library", openLibrary(`isbn:${isbn}`)));
+    asks.push(ask(bnfFrom, () => bnf(cql)), ask(openLibraryFrom, () => openLibrary(`isbn:${isbn}`)));
   } else if (words.length > 0) {
     // The sets of words that may be an author's name: the text itself when it is short, then the names found for it.
     const authorSets: string[][] = [];
@@ -205,12 +227,12 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
 
     if (words.length === 1) {
       // One word is a title or an author: the title index, read over the first pages (the anywhere index buries the books).
-      for (let page = 0; page < WORD_PAGES; page++) asks.push(ask("BnF", bnf(`bib.title all "${words[0]}"`, PAGE, page * PAGE + 1)));
+      for (let page = 0; page < WORD_PAGES; page++) asks.push(ask(bnfFrom, () => bnf(`bib.title all "${words[0]}"`, PAGE, page * PAGE + 1)));
     } else {
       const first = bnfPage(allWords(words));
-      asks.push(ask("BnF", first.then((page) => page.records)));
+      asks.push(ask(bnfFrom, () => first.then((page) => page.records)));
       // A series named by the text ("largo winch"): its other pages are read too, in parallel, while the BnF is held.
-      hold("BnF");
+      hold(bnfFrom);
       asks.push(
         first
           .then(async (page) => {
@@ -218,27 +240,27 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
             const total = page.total ?? 0;
             if (!series || total <= PAGE) return;
             const more: Promise<void>[] = [];
-            for (let p = 2; p <= SERIES_PAGES && (p - 1) * PAGE < total; p++) more.push(ask("BnF", bnf(allWords(words), PAGE, (p - 1) * PAGE + 1)));
+            for (let p = 2; p <= SERIES_PAGES && (p - 1) * PAGE < total; p++) more.push(ask(bnfFrom, () => bnf(allWords(words), PAGE, (p - 1) * PAGE + 1)));
             await Promise.all(more);
           }, () => undefined)
-          .finally(() => release("BnF"))
+          .finally(() => release(bnfFrom))
       );
     }
     const titleAuthor = titleAuthorQuery(words);
-    if (titleAuthor) asks.push(ask("BnF", bnf(titleAuthor)));
+    if (titleAuthor) asks.push(ask(bnfFrom, () => bnf(titleAuthor)));
     const tolerant = tolerantQuery(words);
-    if (tolerant) asks.push(ask("BnF", bnf(tolerant)));
+    if (tolerant) asks.push(ask(bnfFrom, () => bnf(tolerant)));
     // Two or three words may be an author's name: their books, as the catalogue indexes the names.
     if (words.length >= 2 && words.length <= 3) {
       authorSets.push(words);
-      asks.push(ask("BnF", bnf(`bib.author all "${words.join(" ")}"`)));
+      asks.push(ask(bnfFrom, () => bnf(`bib.author all "${words.join(" ")}"`)));
     }
-    asks.push(ask("Open Library", openLibrary(words.join(" "))));
-    for (const source of sources.filter((one) => !one.lastResort)) asks.push(ask(source.name, Promise.resolve().then(() => source.search(text, signal))));
+    asks.push(ask(openLibraryFrom, () => openLibrary(words.join(" "))));
+    for (const source of sources.filter((one) => !one.lastResort)) asks.push(ask(fromText(source), () => source.search(text, signal)));
 
     // The authority file knows the spellings of the names: a misspelt one ("frank thilliez") is asked again, corrected.
     if (authors) {
-      hold("BnF");
+      hold(bnfFrom);
       asks.push(
         (async () => {
           try {
@@ -251,7 +273,7 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
               const nameWords = tokensOf(wholeName);
               authorSets.push(nameWords);
               names.push(wholeName);
-              followUps.push(ask("BnF", bnf(`bib.author all "${nameWords.join(" ")}"`)));
+              followUps.push(ask(bnfFrom, () => bnf(`bib.author all "${nameWords.join(" ")}"`)));
             }
             // A name on one part of the text: the rest of the text is asked with the name, corrected.
             for (const [index, span] of spans.entries()) {
@@ -262,11 +284,11 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
               const rest = words.filter((word) => !span.includes(word) && !nameWords.some((token) => sameWord(word, token, true)));
               if (rest.length === 0) continue;
               names.push(name);
-              followUps.push(ask("BnF", bnf(allWords([...rest, ...nameWords]))));
+              followUps.push(ask(bnfFrom, () => bnf(allWords([...rest, ...nameWords]))));
             }
             await Promise.all(followUps);
           } finally {
-            release("BnF");
+            release(bnfFrom);
           }
         })()
       );
@@ -293,20 +315,20 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
     return words.every((word) => written.has(word)) && (words.length > 1 || typed.length === 1 || typed.every((word) => written.has(word)));
   };
   if (spellings && !isbn && words.length > 0 && !signal?.aborted && !current().candidates.slice(0, SPELT_AMONG).some(spelt)) {
-    hold("BnF");
+    hold(bnfFrom);
     corrected.push(...(await spellings(text, signal).catch(() => [] as string[])));
     const queries = corrected.flatMap((title) => {
       const right = wordsOf(title);
       // The titles first: "chanson douce" is in the notes of hundreds of song books.
       return [`bib.title all "${right.join(" ")}"`, right.length > 1 ? allWords(right) : undefined, tolerantQuery(right)].filter((query): query is string => Boolean(query));
     });
-    if (!signal?.aborted) await Promise.all(queries.map((query) => ask("BnF", bnf(query))));
-    release("BnF");
+    if (!signal?.aborted) await Promise.all(queries.map((query) => ask(bnfFrom, () => bnf(query))));
+    release(bnfFrom);
   }
   // The catalogues that allow few searches are asked only when the others have nothing good.
   if (!isbn && words.length > 0 && !signal?.aborted && nothingGood()) {
     const last = sources.filter((source) => source.lastResort);
-    await Promise.all(last.map((source) => ask(source.name, Promise.resolve().then(() => source.search(text, signal)))));
+    await Promise.all(last.map((source) => ask(fromText(source), () => source.search(text, signal))));
   }
   if (signal?.aborted) throw abortError();
   return current();
