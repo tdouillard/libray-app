@@ -1,7 +1,7 @@
 import { editSimilarity } from "./shelfAnalysis";
 import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
-import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
+import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, waitOf, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { Candidate, CatalogueRecord, DetectedSpine, ShelfMatch } from "./shelfMatchTypes";
 import { LIKELY_FIT, LIKELY_SCORE, MAX_CANDIDATES, SURE_SCORE, booksBy, explained, fromPool, nameFit, rank } from "./shelfRank";
 import { createScanTimer, type ScanTimer } from "./scanTimer";
@@ -572,20 +572,24 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
       const asked = timer.now();
       entry = { promise: Promise.resolve(), holders: 1, started: false };
       const created = entry;
-      created.promise = run(async () => {
-        // Dropped by every step while it waited: never sent. Nobody awaits it, the catch below handles it.
-        if (created.holders === 0) throw new Error("no step needs this request");
-        created.started = true;
-        timer.add(`${catalogue}.wait`, timer.now() - asked);
-        if (signal?.aborted) throw abortError();
-        try {
-          return await load();
-        } catch (error) {
-          // An overloaded catalogue slows the next requests down; the ones running go on.
-          if (isOverload(error)) run.overloaded();
-          throw error;
-        }
-      }, priority);
+      created.promise = run(
+        async () => {
+          // Dropped by every step while it waited: never sent. Nobody awaits it, the catch below handles it.
+          if (created.holders === 0) throw new Error("no step needs this request");
+          created.started = true;
+          timer.add(`${catalogue}.wait`, timer.now() - asked);
+          if (signal?.aborted) throw abortError();
+          try {
+            return await load();
+          } catch (error) {
+            // A slow or silent catalogue slows the next requests down; a refusal to wait is retried by the gate.
+            if (isOverload(error) && !waitOf(error)) run.slowDown();
+            throw error;
+          }
+        },
+        priority,
+        { signal, waitFor: waitOf }
+      );
       cache.set(url, created);
       // Also marks a failure as handled: a background request may have nobody waiting for it.
       created.promise.catch(() => {

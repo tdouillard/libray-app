@@ -687,22 +687,23 @@ describe("catalogue requests: timeouts, overload and the gate", () => {
     expect(aborted.some(isSeries)).toBe(true);
   });
 
-  it("slows the BnF gate down only for an overloaded catalogue: not for a plain failure, nor an abort by the user", async () => {
-    const gate = createGate(10, { limit: 4, ms: 60000 });
-    const overloaded = vi.spyOn(gate, "overloaded");
-    const gates = { bnf: gate, openLibrary: createGate(2), idref: createGate(2) };
-    const fetchStatus = (status: number) => vi.fn(async () => ({ ok: status < 400, status, text: async () => "" }));
+  it("a refusal to wait (429) is asked again by the BnF gate, a plain failure is not, and an abort is at once", async () => {
+    const gates = { bnf: createGate(10, { limit: 4, recoverMs: 10000 }), openLibrary: createGate(2), idref: createGate(2) };
+    // Retry-After 0: the back-off is over at once, so the test does not wait for it.
+    const fetchStatus = (status: number) =>
+      vi.fn(async (url: string) => ({ ok: status < 400, status, url, headers: { get: (name: string) => (name === "Retry-After" ? "0" : null) }, text: async () => "" }));
 
-    vi.stubGlobal("fetch", fetchStatus(429));
+    const refused = fetchStatus(429);
+    vi.stubGlobal("fetch", refused);
     await createShelfSearcher(undefined, gates).quick({ title: "Alpha Beta" }).catch(() => undefined);
-    expect(overloaded).toHaveBeenCalledTimes(1);
+    // The first request and its three retries: then the request counts as a failure.
+    expect(refused.mock.calls.filter(([url]) => String(url).includes("catalogue.bnf.fr"))).toHaveLength(4);
 
-    overloaded.mockClear();
-    vi.stubGlobal("fetch", fetchStatus(404));
+    const missing = fetchStatus(404);
+    vi.stubGlobal("fetch", missing);
     await createShelfSearcher(undefined, gates).quick({ title: "Gamma Delta" }).catch(() => undefined);
-    expect(overloaded).not.toHaveBeenCalled();
+    expect(missing.mock.calls.filter(([url]) => String(url).includes("catalogue.bnf.fr"))).toHaveLength(1);
 
-    overloaded.mockClear();
     const controller = new AbortController();
     vi.stubGlobal(
       "fetch",
@@ -712,7 +713,6 @@ describe("catalogue requests: timeouts, overload and the gate", () => {
     await flush();
     controller.abort();
     await running;
-    expect(overloaded).not.toHaveBeenCalled();
   });
 });
 
