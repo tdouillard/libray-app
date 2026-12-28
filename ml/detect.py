@@ -5,6 +5,7 @@ DETECTOR=stairscutter uses StairsCutter instead: AGPL-3.0, only here to compare,
 detect(image_bgr) -> [{"quad": 4x2 float array (photo pixels), "score": float}], left to right.
 CLI: python detect.py photo.jpg out.jpg   (draws the quads on a copy of the photo)
 """
+import json
 import math
 import os
 import sys
@@ -18,8 +19,7 @@ OWN = os.environ.get("DETECTOR") != "stairscutter"
 if not OWN:
     MODEL, SIZE = os.path.join(HERE, "models/stairscutter/stairscutter.onnx"), 1280
 else:
-    # 1280: the shipped weights read at a bigger input than they were trained at (see ml/README.md). Set from the model file on load.
-    MODEL, SIZE = os.environ.get("SPINES", os.path.join(HERE, "models/own/detector.onnx")), 1280
+    MODEL, SIZE = os.environ.get("SPINES", os.path.join(HERE, "models/own/detector.onnx")), 1024
 # Boxes that share this much of the smaller one are the same spine found twice (rule and value of the model's author).
 MAX_OVERLAP = 0.35
 # Share of a box that better boxes may cover together, and least agreement of the cells inside it (own network).
@@ -31,34 +31,43 @@ MIN_SHARED = 0.5
 # ZOOM_PARTS x ZOOM_PARTS parts, each this share of its width and height.
 THIN = 20
 ZOOM_PARTS, ZOOM_SHARE = 2, 0.6
+# Thin books (the same test as the zoom): a second look at the whole photo at LARGE_SIZE pixels (0: off). Its boxes are added
+# only where no confident box of the first look covers them: a big book cut in pieces at the bigger size is one box.
+# CONFIDENT: least support of such a box. ZOOM_ON: the zoom on enlarged parts (off when LARGE_SIZE replaces it).
+LARGE_SIZE, CONFIDENT, ZOOM_ON = 0, 0.6, True
+# The boxes of the second look must also lie beside a book already found (as the zoom's boxes do).
+LARGE_BESIDE = True
+# Off: the second look only adds places where no box of the first look overlaps (the first look's boxes are never replaced).
+LARGE_NEW_ONLY = False
 MIN_SCORE = 0.15 if OWN else 0.25
 # Pieces of one spine are stretched into one box (_join_pieces). Off: each cell-fitted box stays as it is.
 JOIN_PIECES = True
 
 # Grey border added around the photo, as a share of its longest side: books that run from edge to edge are cut wrongly without it.
 BORDER = 0.1
+# Constants overridden for experiments (ml/gate.py), e.g. DETECT_CFG='{"LARGE_SIZE": 1536}'
+globals().update(json.loads(os.environ.get("DETECT_CFG", "{}")))
 
 _session = None
 
 
 def _load():
-    # Loaded once, on first use. The input size is the one the file was exported at.
-    global _session, SIZE
+    # Loaded once, on first use. One file takes any input size that is a multiple of 32 (export_size.py dynamic).
+    global _session
     if _session is None:
         ort.set_default_logger_severity(3)
         _session = ort.InferenceSession(MODEL, providers=["CPUExecutionProvider"])
-        SIZE = int(_session.get_inputs()[0].shape[2])
     return _session
 
 
-def _letterbox(image_bgr):
+def _letterbox(image_bgr, size):
     # Scale to fit the square keeping the aspect ratio, pad the rest with grey 114, centred.
     h, w = image_bgr.shape[:2]
-    r = min(SIZE / h, SIZE / w)
+    r = min(size / h, size / w)
     new_w, new_h = round(w * r), round(h * r)
-    left = round((SIZE - new_w) / 2 - 0.1)
-    top = round((SIZE - new_h) / 2 - 0.1)
-    canvas = np.full((SIZE, SIZE, 3), 114, dtype=np.uint8)
+    left = round((size - new_w) / 2 - 0.1)
+    top = round((size - new_h) / 2 - 0.1)
+    canvas = np.full((size, size, 3), 114, dtype=np.uint8)
     canvas[top:top + new_h, left:left + new_w] = cv2.resize(image_bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
     return canvas, r, left, top
 
@@ -183,26 +192,27 @@ def _join_pieces(boxes, kept):
     return joined
 
 
-def _find(image_bgr, conf):
-    # One look of the network: (boxes in photo pixels, scores, photo to network scale).
+def _find(image_bgr, conf, size=None):
+    # One look of the network at a square input of `size` pixels: (boxes in photo pixels, scores, photo to network scale).
+    size = SIZE if size is None else size
     session = _load()
     border = round(max(image_bgr.shape[:2]) * BORDER)
     image_bgr = cv2.copyMakeBorder(image_bgr, border, border, border, border, cv2.BORDER_CONSTANT, value=(114, 114, 114))
-    canvas, r, left, top = _letterbox(image_bgr)
+    canvas, r, left, top = _letterbox(image_bgr, size)
     rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
     x = rgb.astype(np.float32).transpose(2, 0, 1)[None] / 255.0
 
     out = session.run(None, {"images": x})[0][0].T  # (cells, 6): cx, cy, w, h, score, angle
     side = round(math.sqrt(len(out)))
     strong = out[:, 4] >= conf
-    cells = (np.stack([np.arange(len(out)) % side, np.arange(len(out)) // side], 1)[strong] + 0.5) * SIZE / side
+    cells = (np.stack([np.arange(len(out)) % side, np.arange(len(out)) // side], 1)[strong] + 0.5) * size / side
     out = out[strong]
     boxes = out[:, [0, 1, 2, 3, 5]].astype(np.float64)  # cx, cy, w, h, angle (radians)
     scores = out[:, 4].astype(np.float64)
 
     kept = _nms(boxes, scores)
     if OWN:
-        settled, support = _settle(boxes, scores, cells, kept, SIZE / side)
+        settled, support = _settle(boxes, scores, cells, kept, size / side)
         solid = [k for k, value in enumerate(support) if value >= MIN_SUPPORT]
         boxes, scores = np.array(settled).reshape(-1, 5)[solid], np.array(support)[solid]
         kept = list(range(len(solid)))
@@ -248,13 +258,33 @@ def _zoom(image_bgr, conf, known):
     return boxes, scores
 
 
+def _large(image_bgr, conf, boxes, scores):
+    # Boxes of the look at LARGE_SIZE that no confident, bigger box of the first look covers.
+    more, more_scores, _ = _find(image_bgr, conf, LARGE_SIZE)
+    known = [k for k, s in zip(boxes, scores) if s >= CONFIDENT]
+    if LARGE_NEW_ONLY:
+        fresh = [(b, s) for b, s in zip(more, more_scores)
+                 if not any(_overlap(k, b) >= MAX_OVERLAP for k in boxes) and (not LARGE_BESIDE or _beside(b, boxes))]
+    else:
+        fresh = [(b, s) for b, s in zip(more, more_scores)
+                 if not any(k[2] * k[3] > b[2] * b[3] and _overlap(k, b) >= MAX_COVERED for k in known)
+                 and (not LARGE_BESIDE or _beside(b, boxes))]
+    return [b for b, _ in fresh], [s for _, s in fresh]
+
+
 def detect(image_bgr, conf=MIN_SCORE):
     boxes, scores, scale = _find(image_bgr, conf)
     if OWN and boxes and np.median([min(w, h) for _, _, w, h, _ in boxes]) * scale < THIN:
-        more, more_scores = _zoom(image_bgr, conf, boxes)
-        boxes, scores = boxes + more, scores + more_scores
-        kept = _best(boxes, np.array(scores))
-        boxes, scores = [boxes[k] for k in kept], [scores[k] for k in kept]
+        if ZOOM_ON:
+            more, more_scores = _zoom(image_bgr, conf, boxes)
+            boxes, scores = boxes + more, scores + more_scores
+            kept = _best(boxes, np.array(scores))
+            boxes, scores = [boxes[k] for k in kept], [scores[k] for k in kept]
+        if LARGE_SIZE:
+            fresh, fresh_scores = _large(image_bgr, conf, boxes, scores)
+            boxes, scores = list(boxes) + fresh, list(scores) + fresh_scores
+            kept = _best(boxes, np.array(scores))
+            boxes, scores = [boxes[k] for k in kept], [scores[k] for k in kept]
     results = [{"quad": _corners(*box).astype(np.float64), "score": score} for box, score in zip(boxes, scores)]
     results.sort(key=lambda d: d["quad"][:, 0].mean())
     return results
