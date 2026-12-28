@@ -39,6 +39,8 @@ export interface CatalogueRecord {
   extra?: string;
   /** Several volumes in one book ("Tomes 1 à 3", a box set, an "intégrale"): never one volume of the series. */
   collected?: boolean;
+  /** A limited, luxury, black and white or large print edition: the ordinary one comes first. */
+  special?: boolean;
   /** Never picked without the user: other editions exist, or only the title speaks for it. */
   needsCheck?: boolean;
 }

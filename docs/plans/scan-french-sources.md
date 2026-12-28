@@ -73,3 +73,6 @@ Work journal, started 2026-12-27 23:31. Times are local. An entry is written whe
 - 06:27 0.48.0 is live.
 - 06:49 All 18 own photos scanned with 0.48.0, 40 s apart: no refused request. image3 and rn_b8578bd5 give nothing: both are blurred by the movement of the phone, and the app already says so. IMG_0173 and rn_deed152f took 60 s: the end of the scan was waiting for IdRef.
 - 06:55 IdRef gets 6 s at most, and is left alone after two late answers. IMG_0173 23 s, rn_deed152f 18 s, same books. IdRef may also have been faster in these runs; a test covers the silent case. Replays unchanged: 74 right and 9 right, 0 wrong. Version 0.48.1 goes to `dev`.
+- 07:00 0.48.1 is live.
+- 07:19 One word misread, and an author read as one word: added to the last request of a spine, so no more requests. 16 readable photos scanned again and compared with 0.48.0: 2 books more, both right, no selected book replaced by another book.
+- 07:25 The list of selected books showed special editions taken for ordinary spines ("Éd. à tirage limité", "Éd. en gros caractères"): the edition field of the BnF was never read. Read now, those editions come after the others: 2 left instead of 11 on 5 photos. Replays: 74 right and 9 right, 0 wrong. Version 0.49.0 goes to `dev`.

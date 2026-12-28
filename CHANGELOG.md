@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.49.0 - 2026-12-28
+
+### Minor Changes
+
+- Shelf photos: the ordinary edition of a book is chosen before a limited, collector, black and white or large print one.
+- Shelf photos: a title with one word misread ("Les 50 vovages à faire dans sa vie") and an author read as one word ("MATHIEUBABLET") are found.
+
 ## 0.48.1 - 2026-12-28
 
 ### Patch Changes

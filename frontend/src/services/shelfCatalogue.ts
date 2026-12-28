@@ -73,6 +73,9 @@ const SEVERAL = /\d\s*(?:-|–|à)\s*\d/;
 /** An intégrale, a box set or a collected edition: several volumes, never one of them. */
 const COLLECTED = /int[ée]grale|coffret|fourreau|[œoe]+uvres compl[èe]tes/i;
 
+/** The edition statement (205$a) of a copy that few people own: "Éd. à tirage limité", "Éd. en gros caractères". */
+const SPECIAL = /limit[ée]|tirage (?:de t[êe]te|sp[ée]cial)|de luxe|collector|noir et blanc|fac-sim|hors commerce|num[ée]rot[ée]|sp[ée]ciale|hardcore|(?:gros|grands) caract/i;
+
 const ROMAN = new Map([["I", 1], ["V", 5], ["X", 10], ["L", 50], ["C", 100]]);
 function romanNumber(text: string): number {
   const values = text.toUpperCase().split("").map((letter) => ROMAN.get(letter) ?? 0);
@@ -159,6 +162,7 @@ export function parseBnfPage(xml: string): BnfPage {
         series: ownTitle ? printed : series,
         volume,
         collected: collected || undefined,
+        special: SPECIAL.test([...all("205", "a"), ...all("200", "e")].join(" ")) || undefined,
         author: surname ? [all("700", "b")[0], surname].filter(Boolean).join(" ") : undefined,
         authors: people.length > 0 ? people : undefined,
         publisher: all("214", "c")[0] ?? all("210", "c")[0],

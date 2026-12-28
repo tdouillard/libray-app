@@ -210,6 +210,28 @@ function truncatedQuery(words: string[]): string | undefined {
   return truncated.length >= 2 ? `(bib.title all "${truncated.join(" ")}")` : undefined;
 }
 
+/** A tolerant title query needs this many words: with fewer, the words left find anything. */
+const TITLE_WORDS = 4;
+/**
+ * A title with one word misread ("les 50 vovages à faire dans sa vie"): every word but one, in the title index only,
+ * which is far more selective than anywhere (33 records instead of 21 636). The short numbers count here.
+ */
+function titleButOneQuery(title: string): string | undefined {
+  const words = [...new Set(tokensOf(title))].filter((word) => (word.length >= 3 && !STOPWORDS.has(word) && !PUBLISHERS.has(word)) || /^\d{2}$/.test(word));
+  if (words.length < TITLE_WORDS || words.length > TITLE_WORDS * 2) return undefined;
+  return words.map((_, i) => `(bib.title all "${words.filter((_, j) => j !== i).join(" ")}")`).join(" or ");
+}
+
+/** The first name and the surname of the author read as one word ("mathieubablet"): the longest word, cut in two. */
+function gluedAuthorQuery(words: string[]): string | undefined {
+  const [longest] = words.filter((word) => /^[a-z]{10,}$/.test(word)).sort(byLength);
+  if (!longest) return undefined;
+  return splitsOf(longest)
+    .filter((parts) => parts.every((part) => part.length >= 4))
+    .map((parts) => `(bib.author all "${parts.join(" ")}")`)
+    .join(" or ");
+}
+
 interface ThoroughInput {
   bnf: Search;
   /** The BnF at a lower priority: the spellings, the truncated words, the author's books. */
@@ -448,9 +470,9 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, bnfExtra, openLibrary
     // editions it adds are noise to the choice.
     if (await step("openLibrary", !convincing() && words.length > 0 && unanswered(attempt, match), () => openLibrary(openLibraryQuery), true)) return settle(match);
 
-    // The truncated words, last of all: one request, asked only when nothing else has settled the match.
-    const truncated = truncatedQuery(words);
-    if (truncated && !settled(match) && (await step("truncated", true, () => bnfExtra(truncated, 50), true))) return settle(match);
+    // The truncated words, the title with one word misread and a glued author, last of all: one request, asked only when nothing else has settled the match.
+    const lastChance = [truncatedQuery(words), titleButOneQuery(title), gluedAuthorQuery(words)].filter(Boolean).join(" or ");
+    if (lastChance && !settled(match) && (await step("truncated", true, () => bnfExtra(lastChance, 50), true))) return settle(match);
     if (topScore(match) > topScore(best)) best = match;
     if (!unanswered(attempt, best)) break;
   }
