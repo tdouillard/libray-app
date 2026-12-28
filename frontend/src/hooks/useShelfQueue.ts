@@ -69,6 +69,7 @@ const NO_SPINES: ShelfScanState = {
   likely: 0,
   choose: 0,
   notFound: 0,
+  errors: 0,
   duplicate: 0,
   ignored: 0,
 };

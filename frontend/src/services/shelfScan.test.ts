@@ -690,7 +690,7 @@ describe("scanShelf", () => {
     expect(add).toHaveBeenCalledTimes(1);
   });
 
-  it("treats a search that throws as no answer: the thorough pass runs, then the book is added without match", async () => {
+  it("a search the catalogue refused, and that found nothing, is an error to search again: it is not added as not found", async () => {
     const searcher = fakeSearcher({
       quick: () => Promise.reject(new Error("offline")),
       thorough: () => Promise.reject(new Error("offline")),
@@ -701,9 +701,27 @@ describe("scanShelf", () => {
       e.onRead("a", [{ title: "Goetz" }]);
       return Promise.resolve();
     }, searcher, add);
-    await promise;
+    const state = await promise;
     expect(searcher.thorough).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, null);
+    expect(add).not.toHaveBeenCalled();
+    expect(state.items[0].status).toBe("error");
+    expect(state).toMatchObject({ errors: 1, notFound: 0 });
+  });
+
+  it("a refused search followed by one that finds nothing, with no refusal, is not found", async () => {
+    const searcher = fakeSearcher({
+      quick: () => Promise.reject(new Error("offline")),
+      thorough: () => Promise.resolve({ confidence: "none", candidates: [] }),
+    });
+    const add = makeAdd("unmatched");
+    const { promise } = run((_, e) => {
+      e.onSpines([{ id: "a" }]);
+      e.onRead("a", [{ title: "Goetz" }]);
+      return Promise.resolve();
+    }, searcher, add);
+    const state = await promise;
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, { confidence: "none", candidates: [] });
+    expect(state).toMatchObject({ errors: 0, notFound: 1 });
   });
 
   it("keeps what was read when stopped, and resolves although a search never settles", async () => {

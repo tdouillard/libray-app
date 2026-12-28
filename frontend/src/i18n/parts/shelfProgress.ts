@@ -18,6 +18,7 @@ export const en = {
   "scan.progress.partLikely": "{n} auto-selected",
   "scan.progress.partChoose": "{n} to choose",
   "scan.progress.partNotFound": "{n} not found",
+  "scan.progress.partError": "{n} to search again",
   "scan.progress.partDuplicate": "{n} already in the batch",
   "scan.progress.partIgnored": "{n} without text, skipped",
   "scan.progress.photo": "Photo {n}/{total}",
@@ -34,6 +35,7 @@ export const en = {
   "scan.progress.status.likely": "Auto-selected",
   "scan.progress.status.choose": "To choose",
   "scan.progress.status.notFound": "Not found",
+  "scan.progress.status.error": "Refused: search again",
   "scan.progress.status.duplicate": "Already in batch",
   "scan.progress.status.stopped": "Stopped",
 };
@@ -57,6 +59,7 @@ export const fr: Record<keyof typeof en, string> = {
   "scan.progress.partLikely": "{n} en sélection auto",
   "scan.progress.partChoose": "{n} à choisir",
   "scan.progress.partNotFound": "{n} introuvable(s)",
+  "scan.progress.partError": "{n} à rechercher",
   "scan.progress.partDuplicate": "{n} déjà dans la liste",
   "scan.progress.partIgnored": "{n} sans texte, ignoré(s)",
   "scan.progress.photo": "Photo {n}/{total}",
@@ -73,6 +76,7 @@ export const fr: Record<keyof typeof en, string> = {
   "scan.progress.status.likely": "Sélection auto",
   "scan.progress.status.choose": "À choisir",
   "scan.progress.status.notFound": "Introuvable",
+  "scan.progress.status.error": "Refusée : à rechercher",
   "scan.progress.status.duplicate": "Déjà dans la liste",
   "scan.progress.status.stopped": "Arrêté",
 };
@@ -96,6 +100,7 @@ export const de: Record<keyof typeof en, string> = {
   "scan.progress.partLikely": "{n} automatisch gewählt",
   "scan.progress.partChoose": "{n} zur Auswahl",
   "scan.progress.partNotFound": "{n} nicht gefunden",
+  "scan.progress.partError": "{n} erneut suchen",
   "scan.progress.partDuplicate": "{n} schon in der Liste",
   "scan.progress.partIgnored": "{n} ohne Text, übersprungen",
   "scan.progress.photo": "Foto {n}/{total}",
@@ -112,6 +117,7 @@ export const de: Record<keyof typeof en, string> = {
   "scan.progress.status.likely": "Automatisch gewählt",
   "scan.progress.status.choose": "Zur Auswahl",
   "scan.progress.status.notFound": "Nicht gefunden",
+  "scan.progress.status.error": "Abgelehnt: erneut suchen",
   "scan.progress.status.duplicate": "Schon in der Liste",
   "scan.progress.status.stopped": "Gestoppt",
 };

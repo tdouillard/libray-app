@@ -14,6 +14,7 @@ const base: ShelfScanState = {
   likely: 0,
   choose: 0,
   notFound: 0,
+  errors: 0,
   duplicate: 0,
   ignored: 0,
 };
@@ -125,6 +126,26 @@ describe("ShelfProgress", () => {
     expect(details?.querySelectorAll("li")).toHaveLength(2);
     // The summary line stays outside the fold.
     expect(screen.getByRole("status")).toHaveTextContent(/^Done: 1 found/);
+  });
+
+  it("a spine whose search was refused is an error to search again, not a book not found", () => {
+    setup(
+      scanState({
+        phase: "done",
+        total: 2,
+        read: 2,
+        searched: 2,
+        found: 1,
+        errors: 1,
+        items: [
+          { id: "a", text: "Goetz", status: "found" },
+          { id: "b", text: "Strike", status: "error" },
+        ],
+      })
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("1 to search again");
+    expect(screen.getByText("Refused: search again")).toBeInTheDocument();
+    expect(screen.queryByText("Not found")).not.toBeInTheDocument();
   });
 
   it("does not fold the list while the scan runs", () => {
