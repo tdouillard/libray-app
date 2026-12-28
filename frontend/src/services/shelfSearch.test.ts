@@ -1016,3 +1016,20 @@ describe("only other books of the author", () => {
     expect(match.candidates[0].title).toBe("Quand l'hiver s'empare de la taïga finlandaise");
   });
 });
+
+describe("the last request also finds a title with one word misread, and an author glued in one word", () => {
+  const VOYAGES = novel(isbn13("978201945451"), "Les 50 voyages à faire dans sa vie", "Philippe Gloaguen", "Hachette", "2019");
+  const BELLE_MORT = novel(isbn13("979109047658"), "La belle mort", "Mathieu Bablet", "Ankama", "2017");
+
+  it("'LES 50 VOVAGES À FAIRE DANS SA VIE': every word but one, in the titles, the short number included", async () => {
+    stubScan((cql) => (cql.includes('(bib.title all "50 faire dans vie")') ? bnfXml(VOYAGES) : bnfXml()), () => []);
+    const match = await findCandidates({ title: "LES 50 VOVAGES À FAIRE DANS SA VIE" });
+    expect(match.candidates[0]?.title).toBe("Les 50 voyages à faire dans sa vie");
+  });
+
+  it("'LA RELLE MORT MATHIEUBABLET': the first name and the surname are cut apart", async () => {
+    stubScan((cql) => (cql.includes('(bib.author all "mathieu bablet")') ? bnfXml(BELLE_MORT) : bnfXml()), () => []);
+    const match = await findCandidates({ title: "LA RELLE MORT MATHIEUBABLET" });
+    expect(match.candidates[0]?.title).toBe("La belle mort");
+  });
+});
