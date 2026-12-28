@@ -17,7 +17,7 @@ export function SourceRecords({ records }: { records: SourceRecord[] }) {
           const cover = safeCover(record.cover);
           const details = [
             record.volumes !== undefined && t("sources.volumes", { count: record.volumes }),
-            record.series && (record.volume !== undefined ? `${record.series} · ${t("sources.volume", { volume: record.volume })}` : record.series),
+            record.series && record.series !== title && (record.volume !== undefined ? `${record.series} · ${t("sources.volume", { volume: record.volume })}` : record.series),
             record.authors?.join(", "),
             record.publisher,
             record.year,

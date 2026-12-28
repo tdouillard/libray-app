@@ -63,7 +63,7 @@ export function SourceConnectStep({ settings, patch, definition, setDefinition, 
       </fieldset>
 
       {CAPABILITIES.filter((capability) => definition.operations[capability]).map((capability) => (
-        <Field key={capability} label={t(`sources.address.${capability}`)} hint={capability === "isbn" ? t("sources.addressHint") : undefined}>
+        <Field key={capability} label={t(`sources.address.${capability}`)} hint={t("sources.addressHint")}>
           {(id) => (
             <input
               id={id}

@@ -46,23 +46,23 @@ const NUMBER = /\d+/;
 const FOUR_DIGITS = /\b\d{4}\b/g;
 
 /**
- * Names a catalogue gives each field, lowercase. A value inside brackets ("245a") or a dotted pair ("publisher.name")
+ * Names a catalogue gives each field, lowercase and without "_" or "-". A value inside brackets ("245a") or a dotted pair ("publisher.name")
  * counts more than a last name alone, so "name" is a title only when no better path has a title.
  */
 const SYNONYMS: Record<SourceField, string[]> = {
-  isbn: ["isbn", "isbn13", "isbn_13", "isbn10", "isbn_10", "identifier", "020a"],
+  isbn: ["isbn", "isbn13", "isbn10", "identifier", "020a"],
   title: ["title", "titre", "titel", "name", "canonicaltitle", "245a"],
-  subtitle: ["subtitle", "soustitre", "sous-titre", "untertitel", "245b"],
+  subtitle: ["subtitle", "soustitre", "untertitel", "245b"],
   series: ["series", "serie", "série", "reihe", "seriesname", "490a"],
   volume: ["volume", "volumenumber", "tome", "band", "number", "245n"],
-  authors: ["author", "authors", "auteur", "auteurs", "creator", "creators", "artist", "artists", "writer", "writers", "contributor", "author.name", "100a", "700a"],
+  authors: ["author", "authors", "auteur", "auteurs", "creator", "creators", "artist", "artists", "writer", "writers", "contributor", "author.name", "100a", "700a", "authorname"],
   publisher: ["publisher", "publishers", "editeur", "éditeur", "verlag", "publisher.name", "264b", "260b"],
-  year: ["year", "publishedyear", "publicationyear", "publication_year", "release_year", "releaseyear", "publisheddate", "release_date", "date", "year_began", "264c", "260c"],
+  year: ["year", "publishedyear", "publicationyear", "releaseyear", "publisheddate", "releasedate", "date", "yearbegan", "264c", "260c", "firstpublishyear"],
   language: ["language", "langue", "sprache", "lang", "languagecode", "041a"],
   description: ["description", "synopsis", "summary", "resume", "résumé", "abstract"],
-  cover: ["cover", "cover_url", "coverurl", "image", "image.url", "thumbnail"],
-  url: ["url", "link", "lien", "weblink", "infolink", "info_link", "href"],
-  volumes: ["volumes", "volumecount", "volume_count", "numberofvolumes", "number_of_volumes", "issue_descriptors", "issues"],
+  cover: ["cover", "coverurl", "image", "image.url", "thumbnail"],
+  url: ["url", "link", "lien", "weblink", "infolink", "href"],
+  volumes: ["volumes", "volumecount", "numberofvolumes", "issuedescriptors", "issues"],
 };
 
 const isLeaf = (value: unknown): value is string | number | boolean =>
@@ -383,10 +383,10 @@ function collect(node: unknown, prefix: string, depth: number, found: Map<string
 
 /** The names a path can be guessed by, with their strength: 0 bracket values, 1 the whole dotted path, 2 the last name. */
 function guessKeys(path: string): [string, number][] {
-  const names = splitOutside(path, ".").map((step) => step.replace(/\[.*/, "").toLowerCase());
+  const names = splitOutside(path, ".").map((step) => step.replace(/\[.*/, "").replace(/[_-]/g, "").toLowerCase());
   const brackets = Array.from(path.matchAll(BRACKET_VALUE), (match) => match[1]);
   const found: [string, number][] = [];
-  if (brackets.length > 0) found.push([brackets.join("").toLowerCase(), 0]);
+  if (brackets.length > 0) found.push([brackets.join("").replace(/[_-]/g, "").toLowerCase(), 0]);
   if (names.length > 1) found.push([names.join("."), 1]);
   found.push([names[names.length - 1], 2]);
   return found;

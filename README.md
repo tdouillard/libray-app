@@ -11,9 +11,9 @@ The family Library app: a personal library manager for books, BD (comics) and ma
 
 ## Screenshots
 
-| Library | Collections |
-|---|---|
-| ![Library](screenshots/library.png) | ![Collections](screenshots/collections.png) |
+| Library | Collections | Sources (administrators) |
+|---|---|---|
+| ![Library](screenshots/library.png) | ![Collections](screenshots/collections.png) | ![Sources](screenshots/sources.png) |
 
 ## Features
 

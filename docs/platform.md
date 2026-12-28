@@ -176,7 +176,7 @@ Catalogues an administrator adds in the settings (`docs/plans/sources-module.md`
 - **Addresses**: `https` only, a public DNS name, no port, no user info, no IP literal, no `localhost`, `.local`, `.internal` or `.localhost`. Checked on the template, before `{query}` and `{key}` are replaced. The query and the key are encoded for their place (URL, JSON string, header). A typed `{key}` is not expanded.
 - **Limits**: `daily_limit` requests a day for everybody (UTC, counted before the request, `source_limit` when reached). An answer is kept `cache_days` days (0 to 365) when its status is 2xx; a kept answer is returned without a count. Timeout 8 s, answers over 2 000 000 characters are not returned (status 413). A request with no answer returns status 0 and is counted.
 - **Test**: `scripts/test-sources-db.sh` starts a disposable `supabase/postgres` container, applies `schema.sql` twice and runs the checks as anon, a member and an administrator. The live request to services.dnb.de runs only when that host answers.
-- **Not covered by the test**: the status-2xx storage and the 413 path (they need a network answer that is not in the container).
+- **Not covered by the test**: the 413 path. A public name that resolves to a private address is not refused: only administrators add addresses.
 
 ## Deployment
 

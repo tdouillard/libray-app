@@ -6,6 +6,18 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.52.0 - 2026-12-28
+
+### Minor Changes
+
+- Settings, for administrators: a new "Sources" section lists every catalogue the app asks, each with a switch.
+- Settings, for administrators: any catalogue (JSON, XML or CSV, with or without a key) is added in 3 steps: connect, test, switch on. Ready to use: Google Books, Hardcover, Grand Comics Database, Deutsche Nationalbibliothek, Manga-news, Kitsu.
+- The added catalogues complete the ISBN lookup, the search and the number of volumes of a series.
+
+### Patch Changes
+
+- Collections: when a catalogue refuses to answer, the number of volumes of a series is asked again after an hour, not after a week.
+
 ## 0.51.0 - 2026-12-28
 
 ### Minor Changes

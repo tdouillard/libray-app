@@ -279,3 +279,8 @@ it("matches a series named in another script", () => {
   const operation = { method: "GET" as const, url: "https://catalogue.example/{query}", items: "", fields: { series: "name", volumes: "n" } };
   expect(readAnswer('[{"name":"進撃の巨人","n":34},{"name":"葬送のフリーレン","n":12}]', "json", operation, "series", "進撃の巨人")).toMatchObject([{ volumes: 34 }]);
 });
+
+it("suggests the names written with underscores", () => {
+  const body = '{"docs":[{"title":"Blacksad","author_name":["Juan Díaz Canales"],"first_publish_year":2000,"isbn":["9782205049657"]}]}';
+  expect(suggestMapping(body, "json")).toMatchObject({ items: "docs", fields: { title: "title", authors: "author_name", year: "first_publish_year", isbn: "isbn" } });
+});
