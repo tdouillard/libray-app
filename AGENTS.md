@@ -19,6 +19,7 @@
 - Default branch is `dev`: branch from `dev`, open PRs into `dev` (there is no `main`).
 - Conventional Commits, one topic per PR, PRs against `dev`.
 - Every change merged to `dev` updates the changeset in the same PR: add a version at the top of `CHANGELOG.md` (feature = minor, fix = patch; docs, CI and internal changes need none) and set that version in `package.json`, `frontend/package.json` and `package-lock.json`.
+- The app's UI is translated, so each new `CHANGELOG.md` entry is translated into `CHANGELOG.fr.md` and `CHANGELOG.de.md` in the same commit or PR: the same versions, dates and sections, and the same number of items in each section (the CI check reads them and shows the "What's new" panel in the app's language).
 - No new dependency without a reason in the PR.
 - Browser code only reads browser-safe values (`frontend/supabaseEnv.ts`); never expose the whole env.
 

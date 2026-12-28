@@ -54,6 +54,7 @@ chore: maintenance tasks
 ### i18n
 
 - Every user-facing string goes through `frontend/src/i18n` and exists in English, French and German.
+- Each new `CHANGELOG.md` entry is also translated into `CHANGELOG.fr.md` and `CHANGELOG.de.md` in the same PR: the same versions, dates and sections, and the same number of items in each section (the CI check compares them).
 
 ## Testing
 
@@ -84,7 +85,7 @@ When modifying the database schema:
 
 ## Release process
 
-1. Add the version to `CHANGELOG.md` and set it in `package.json`, `frontend/package.json` and `package-lock.json`
+1. Add the version to `CHANGELOG.md`, translate its entries into `CHANGELOG.fr.md` and `CHANGELOG.de.md`, and set the version in `package.json`, `frontend/package.json` and `package-lock.json`
 2. Update documentation
 3. Tag the release on GitHub
 4. Merging to `dev` deploys to production (https://library.tdouillard.fr/)

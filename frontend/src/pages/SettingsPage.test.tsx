@@ -1,5 +1,6 @@
 import { version } from "../../package.json";
 import changelog from "../../../CHANGELOG.md?raw";
+import changelogFr from "../../../CHANGELOG.fr.md?raw";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { changelogSections, createDeviceStore, defineHubElements, parseChangelog, setLang as setKitLang, THEME_KEY } from "hub/kit";
@@ -63,7 +64,20 @@ const renderApp = () =>
     </MemoryRouter>
   );
 
+// The settings page alone, in the app's current language: the What's new panel is what these tests look at.
+const renderSettingsPage = () =>
+  render(
+    <MemoryRouter initialEntries={["/settings"]}>
+      <I18nProvider>
+        <SettingsPage />
+      </I18nProvider>
+    </MemoryRouter>
+  );
+
 const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+
+// The first item of a version's first list, read from a changelog file (never typed here).
+const firstItemOf = (markdown: string) => changelogSections(parseChangelog(markdown)[0])[0].items[0];
 
 describe("settings from the profile menu", () => {
   beforeAll(async () => {
@@ -110,6 +124,34 @@ describe("settings from the profile menu", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(line).toHaveFocus();
+  });
+
+  it("shows the What's new panel in French: the translated top entry, its list marked lang=\"fr\"", async () => {
+    act(() => setKitLang("fr"));
+    renderSettingsPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Nouveautés/ }));
+
+    const top = parseChangelog(changelogFr)[0];
+    expect(top.version).toBe(version);
+    const dialog = await screen.findByRole("dialog", { name: "Nouveautés" });
+    expect(await within(dialog).findByRole("heading", { name: new RegExp(`Version ${top.version}`) })).not.toBeNull();
+    const item = await within(dialog).findByText(firstItemOf(changelogFr));
+    expect(item.closest("ul")).toHaveAttribute("lang", "fr");
+    expect(within(dialog).queryByText(firstItemOf(changelog))).toBeNull();
+  });
+
+  it("follows the app's language when it changes: the open panel shows that translation", async () => {
+    renderSettingsPage();
+    fireEvent.click(await screen.findByRole("button", { name: /What's new/ }));
+    const dialog = await screen.findByRole("dialog", { name: "What's new" });
+
+    const english = await within(dialog).findByText(firstItemOf(changelog));
+    expect(english.closest("ul")).toHaveAttribute("lang", "en");
+
+    act(() => setKitLang("fr"));
+    const french = await within(dialog).findByText(firstItemOf(changelogFr));
+    expect(french.closest("ul")).toHaveAttribute("lang", "fr");
+    expect(within(dialog).queryByText(firstItemOf(changelog))).toBeNull();
   });
 
   it("shows the error log to administrators only", async () => {

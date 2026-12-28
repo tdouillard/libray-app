@@ -11,6 +11,7 @@ import { SharingPanel } from "../components/SharingPanel";
 import { SourcesPanel } from "../components/sources/SourcesPanel";
 import { useAuth } from "../auth/AuthContext";
 import { I18nProvider, useI18n } from "../i18n/I18nContext";
+import { isLanguage, type Language } from "../i18n";
 import { auth } from "../services/hub";
 
 /* The app's own sections are drawn into the section by a React root of their own (the settings page itself is the kit's
@@ -30,8 +31,16 @@ function renderSection(content: ReactElement) {
   };
 }
 
-/* The changelog is read only when the "What's new" panel opens: its own chunk, the CHANGELOG.md file as text. */
-const loadChangelog = () => import("../../../CHANGELOG.md?raw").then((module) => module.default);
+/* The changelogs are read only when the "What's new" panel opens. Each language is its own chunk: CHANGELOG.md is English, and
+   CHANGELOG.<lang>.md is the translation of it (the same versions, dates and sections). */
+const CHANGELOG_FILES: Record<Language, () => Promise<string>> = {
+  en: () => import("../../../CHANGELOG.md?raw").then((module) => module.default),
+  fr: () => import("../../../CHANGELOG.fr.md?raw").then((module) => module.default),
+  de: () => import("../../../CHANGELOG.de.md?raw").then((module) => module.default),
+};
+
+/* The panel asks for the language of the page, and for English. An unknown language gets English. */
+const loadChangelog = (lang: string) => (isLanguage(lang) ? CHANGELOG_FILES[lang] : CHANGELOG_FILES.en)();
 
 /* The settings page: the kit's shared page (Account, Preferences) followed by this app's sections and the app version,
    which opens the "What's new" panel. */
@@ -39,7 +48,7 @@ export function SettingsPage() {
   const ref = useRef<HTMLElement>(null);
   const changelogRef = useRef<HTMLElement>(null);
   const { user, isAdmin } = useAuth();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const config = useMemo(() => {
     const base = settingsConfig(t);
@@ -95,10 +104,18 @@ export function SettingsPage() {
     if (changelogRef.current) Object.assign(changelogRef.current, { load: loadChangelog });
   }, []);
 
+  // lang is an attribute, so React sets it: a change of the app's language reaches the panel, which then shows that translation.
   return (
     <>
       <hub-settings ref={ref} />
-      <hub-changelog ref={changelogRef} className="mt-6" version={version} app-id="libray-app" />
+      <hub-changelog
+        ref={changelogRef}
+        className="mt-6"
+        version={version}
+        app-id="libray-app"
+        lang={lang}
+        langs="fr de"
+      />
     </>
   );
 }

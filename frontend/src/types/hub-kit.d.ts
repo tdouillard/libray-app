@@ -1,4 +1,4 @@
-/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.4.2). The kit is plain JavaScript;
+/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.5.0). The kit is plain JavaScript;
    these declarations describe the parts this app uses. See the kit's README for the behaviour. */
 declare module "hub/kit" {
   export interface HubUser {
@@ -131,6 +131,14 @@ declare module "hub/kit" {
   }
   export function parseChangelog(text: string): ChangelogEntry[];
   export function changelogSections(entry: ChangelogEntry): ChangelogSection[];
+  /* The lists of a version in its translation: for each English section, the translated items when the translation has the same
+     version and that section with the same number of items; otherwise the English items (translated: false). */
+  export interface TranslatedSection extends ChangelogSection {
+    translated: boolean;
+  }
+  export function translatedSections(entry: ChangelogEntry, translatedEntry?: ChangelogEntry | null): TranslatedSection[];
+  /* The URL of a language's changelog next to src: CHANGELOG.md -> CHANGELOG.fr.md. null when src does not end in .md. */
+  export function changelogTranslationUrl(src: string, lang: string): string | null;
 
   /* App settings (kit/settings-schema.js). */
   export type Label = string | { en?: string; fr?: string; de?: string };

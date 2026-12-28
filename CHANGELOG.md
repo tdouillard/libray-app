@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.55.0 - 2026-12-28
+
+### Minor Changes
+
+- The What's new panel shows the changes in the app's language: English, French or German.
+
 ## 0.54.0 - 2026-12-28
 
 ### Minor Changes
