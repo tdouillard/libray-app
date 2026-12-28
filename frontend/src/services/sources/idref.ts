@@ -46,11 +46,11 @@ export function nameSimilarity(typed: string, known: string): number {
 }
 
 /** The names of the authors close to `name`, best first, at most 5. Empty when none is close. */
-export async function findAuthors(name: string, signal?: AbortSignal): Promise<string[]> {
+export async function findAuthors(name: string, signal?: AbortSignal, timeoutMs?: number): Promise<string[]> {
   const q = idrefQuery(name);
   if (q === "") return [];
   const url = withParams(SOLR, { q, wt: "json", rows: String(ROWS), fl: "affcourt_z,ppn_z" });
-  const response = await get(url, signal);
+  const response = await get(url, signal, timeoutMs);
   let answer: { response?: { docs?: Array<{ affcourt_z?: string | string[] }> } };
   try {
     answer = await response.json();

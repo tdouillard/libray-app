@@ -1,4 +1,5 @@
 import { editSimilarity } from "./shelfAnalysis";
+import { CatalogueError } from "./catalogueError";
 import { cachedPage, keepPage } from "./catalogueCache";
 import { createCatalogueGates, type CatalogueGates, type Gate } from "./catalogueGate";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, isOverload, openLibraryRecords, openLibraryUrl, parseBnfPage, waitOf, type BnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
@@ -228,6 +229,10 @@ interface ThoroughInput {
 const IDREF_SPANS = 2;
 /** A match that explains this much of the text (strictly read) stays first when the author is asked: a surname alone does not. */
 const KEPT_EXPLAINED = 0.8;
+/** The authority file answers in 2 to 3 seconds: a scan waits no longer than this, its end must not hang on it. */
+const IDREF_TIMEOUT_MS = 6000;
+/** After this many answers that came too late, the scan stops asking the authority file. */
+const IDREF_LATE = 2;
 /** The closest names of the authority file that are looked for, per span: their books are asked too. */
 const NAMES_PER_SPAN = 2;
 
@@ -526,6 +531,8 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
   const texts = new Set<string>();
   const covered = new Set<string>();
   const series: SeriesRequest[] = [];
+  /** Requests to the authority file that timed out in this scan. */
+  let idrefLate = 0;
 
   const stopped = new Promise<never>((_, reject) => {
     if (signal?.aborted) reject(abortError());
@@ -696,7 +703,17 @@ export function createShelfSearcher(signal?: AbortSignal, gates: CatalogueGates 
     const { pool, complete } = await poolOf(spine);
     const bnf: Search = (cql, limit, start = 1) => mapAsked(bnfPage(cql, limit, start, THOROUGH_PRIORITY), (page) => page.records);
     const bnfExtra: Search = (cql, limit, start = 1) => mapAsked(bnfPage(cql, limit, start, EXTRA_PRIORITY), (page) => page.records);
-    const authors = (name: string): Asked<string[]> => once("idref", `idref:${name}`, gates.idref, THOROUGH_PRIORITY, () => findAuthors(name, signal));
+    const authors = (name: string): Asked<string[]> => once("idref", `idref:${name}`, gates.idref, THOROUGH_PRIORITY, async () => {
+      // The name is only a help: an answer that is late is no name, and the spine keeps what the catalogues said.
+      if (idrefLate >= IDREF_LATE) return [];
+      try {
+        return await findAuthors(name, signal, IDREF_TIMEOUT_MS);
+      } catch (error) {
+        if (!(error instanceof CatalogueError && error.timeout)) throw error;
+        idrefLate += 1;
+        return [];
+      }
+    });
     return thoroughSearch(spine, { bnf, bnfExtra, openLibrary, authors, pool, complete, confirmSeries, timer }, signal);
   }
 
