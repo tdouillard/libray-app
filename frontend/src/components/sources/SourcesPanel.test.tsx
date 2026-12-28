@@ -137,4 +137,13 @@ describe("SourcesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await switchOf("BnF")).toBeInTheDocument();
   });
+
+  it("forgets an old error when the form opens, and reads the sources again", async () => {
+    rest.mockRejectedValueOnce(new Error("the table is not there yet"));
+    show();
+    expect(await screen.findByRole("alert")).toHaveTextContent("the table is not there yet");
+    fireEvent.click(screen.getByRole("button", { name: "Add a source" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(rest).toHaveBeenCalledTimes(2));
+  });
 });

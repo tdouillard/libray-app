@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/I18nContext";
 import { deleteSource, forgetKey, switchSource } from "../../services/sources/admin";
 import { usesKey } from "../../services/sources/definition";
@@ -24,9 +24,15 @@ export function SourcesPanel() {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    refreshSources().then(setRows, (failure: unknown) => setError(describeError(failure, t)));
-  }, [t]);
+  const load = useCallback(() => refreshSources().then(setRows, (failure: unknown) => setError(describeError(failure, t))), [t]);
+  useEffect(() => void load(), [load]);
+
+  // An error of the list does not follow into the form; the rows are read again, in case they could not be before.
+  const open = (source: CustomSource | "new") => {
+    setError("");
+    setEditing(source);
+    void load();
+  };
 
   const enabledOf = (id: string) => rows.find((row) => row.id === id)?.enabled ?? true;
   // While a switch is saved, it shows the position it is going to; a failure puts it back.
@@ -62,8 +68,8 @@ export function SourcesPanel() {
   // After the form closes: the rows are read again; a warning (saved without its key) is shown.
   const done = (warning?: string) => {
     setEditing(null);
-    if (warning) setError(warning);
-    refreshSources().then(setRows, (failure: unknown) => setError(describeError(failure, t)));
+    setError(warning ?? "");
+    void load();
   };
 
   return (
@@ -78,7 +84,7 @@ export function SourcesPanel() {
         <SourceForm source={editing === "new" ? null : editing} taken={rows.map((row) => row.id)} onDone={done} />
       ) : (
         <>
-          <button type="button" onClick={() => setEditing("new")} disabled={busy !== null} className={buttonClass}>
+          <button type="button" onClick={() => open("new")} disabled={busy !== null} className={buttonClass}>
             {t("sources.add")}
           </button>
           <ul className="space-y-2">
@@ -103,7 +109,7 @@ export function SourcesPanel() {
                 keyStored={usesKey(row.definition) ? row.has_key : undefined}
                 busy={busy !== null}
                 onToggle={() => toggle({ id: row.id, name: row.name }, !shownOn(row.id))}
-                onEdit={() => setEditing(row)}
+                onEdit={() => open(row)}
                 onForget={() => forget(row)}
                 onDelete={() => remove(row)}
               />

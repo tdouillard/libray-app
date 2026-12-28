@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CatalogueError } from "../catalogueError";
 import { parseBody, readAnswer, suggestMapping, valuesAt } from "./readAnswer";
+import { SOURCE_TEMPLATES } from "./templates";
 import type { SourceOperation } from "./types";
 
 const operation = (fields: SourceOperation["fields"], extra: Partial<SourceOperation> = {}): SourceOperation => ({
@@ -209,7 +210,7 @@ describe("suggestMapping", () => {
 <datafield tag="245" ind1="1" ind2="0"><subfield code="a">Autre</subfield></datafield>
 </record></recordData></record>
 </records></searchRetrieveResponse>`;
-    const suggestion = suggestMapping(xml, "xml");
+    const suggestion = suggestMapping(xml, "xml", "isbn");
     expect(suggestion.items).toBe("searchRetrieveResponse.records.record");
     expect(suggestion.paths).toContainEqual({ path: "recordData.record.datafield[tag=245].subfield[code=a]", sample: "Kafka. Der Verschollene" });
     expect(suggestion.fields).toMatchObject({
@@ -225,28 +226,28 @@ describe("suggestMapping", () => {
     const body = JSON.stringify({
       data: [{ id: "1", attributes: { canonicalTitle: "Naruto", volumeCount: 72, synopsis: "<p>x</p>" } }],
     });
-    const suggestion = suggestMapping(body, "json");
+    const suggestion = suggestMapping(body, "json", "series");
     expect(suggestion.items).toBe("data");
-    expect(suggestion.fields).toMatchObject({ title: "attributes.canonicalTitle", volumes: "attributes.volumeCount" });
+    expect(suggestion.fields).toEqual({ series: "attributes.canonicalTitle", volumes: "attributes.volumeCount" });
     expect(suggestion.paths).toContainEqual({ path: "attributes.volumeCount", sample: "72" });
   });
 
   it("gives the bracket path of a list of typed identifiers", () => {
     const body = JSON.stringify({ items: [{ identifiers: [{ type: "ISBN_13", identifier: "9782070612758" }], title: "A" }] });
-    const suggestion = suggestMapping(body, "json");
+    const suggestion = suggestMapping(body, "json", "isbn");
     expect(suggestion.paths.map((entry) => entry.path)).toContain("identifiers[type=ISBN_13].identifier");
     expect(suggestion.fields.isbn).toBe("identifiers[type=ISBN_13].identifier");
   });
 
   it("takes the rows of a CSV as the items", () => {
-    const suggestion = suggestMapping("title,volumes\nA,3\n", "csv");
+    const suggestion = suggestMapping("title,volumes\nA,3\n", "csv", "series");
     expect(suggestion.items).toBe("");
-    expect(suggestion.fields).toMatchObject({ title: "title", volumes: "volumes" });
+    expect(suggestion.fields).toEqual({ series: "title", volumes: "volumes" });
   });
 
   it("gives at most 100 paths, each sample at most 80 characters", () => {
     const item = Object.fromEntries(Array.from({ length: 150 }, (_, index) => [`f${index}`, "x".repeat(200)]));
-    const suggestion = suggestMapping(JSON.stringify({ items: [item] }), "json");
+    const suggestion = suggestMapping(JSON.stringify({ items: [item] }), "json", "isbn");
     expect(suggestion.paths).toHaveLength(100);
     expect(suggestion.paths.every((entry) => entry.sample.length <= 80)).toBe(true);
   });
@@ -261,7 +262,7 @@ describe("library catalogues", () => {
   const one = answer(record("9783833310195", "\u0098Die\u009C Verwandlung"));
 
   it("suggests from one record what also reads several", () => {
-    const { items, fields } = suggestMapping(one, "xml");
+    const { items, fields } = suggestMapping(one, "xml", "isbn");
     const operation = { method: "GET" as const, url: "https://catalogue.example/{query}", items, fields };
     expect(readAnswer(one, "xml", operation, "isbn", "9783833310195")).toMatchObject([{ title: "Die Verwandlung", authors: ["Franz Kafka"] }]);
     const two = answer(record("9782070612758", "Autre"), record("9783833310195", "Die Verwandlung"));
@@ -282,5 +283,49 @@ it("matches a series named in another script", () => {
 
 it("suggests the names written with underscores", () => {
   const body = '{"docs":[{"title":"Blacksad","author_name":["Juan Díaz Canales"],"first_publish_year":2000,"isbn":["9782205049657"]}]}';
-  expect(suggestMapping(body, "json")).toMatchObject({ items: "docs", fields: { title: "title", authors: "author_name", year: "first_publish_year", isbn: "isbn" } });
+  expect(suggestMapping(body, "json", "isbn")).toMatchObject({ items: "docs", fields: { title: "title", authors: "author_name", year: "first_publish_year", isbn: "isbn" } });
+});
+
+describe("what each answer needs (the search of Hardcover)", () => {
+  const hits = (...documents: object[]) =>
+    JSON.stringify({ data: { search: { results: { hits: documents.map((document) => ({ document, highlights: [{ snippet: "x" }] })) } } } });
+  const books = hits({
+    author_names: ["Juan Díaz Canales"],
+    description: "A cat",
+    featured_series: { series: { name: "Blacksad", primary_books_count: 7 } },
+    featured_series_position: 1,
+    image: { url: "https://covers.example/a.jpg" },
+    isbns: ["9781595823939", "9782205049657"],
+    release_date: "2000-11-01",
+    release_year: 2000,
+    title: "Blacksad",
+  });
+  const series = hits({ author: { name: "Juan" }, author_name: "Juan Díaz Canales", books_count: 12, name: "Blacksad", primary_books_count: 7 });
+
+  it("suggests only the fields a search uses", () => {
+    expect(suggestMapping(books, "json", "search")).toMatchObject({ items: "data.search.results.hits" });
+    expect(suggestMapping(books, "json", "search").fields).toEqual({
+      isbn: "document.isbns",
+      title: "document.title",
+      authors: "document.author_names",
+      volume: "document.featured_series_position",
+      year: "document.release_year",
+    });
+  });
+
+  it("suggests the name and the count of a series, and nothing else", () => {
+    expect(suggestMapping(series, "json", "series").fields).toEqual({ series: "document.name", volumes: "document.primary_books_count" });
+  });
+
+  it("reads both with the template, a French edition first", () => {
+    const { search, series: total } = SOURCE_TEMPLATES.find(({ id }) => id === "hardcover")!.definition.operations;
+    expect(readAnswer(books, "json", search!, "search", "Blacksad")).toMatchObject([{ isbn: "9782205049657", title: "Blacksad", year: 2000 }]);
+    expect(readAnswer(series, "json", total!, "series", "blacksad")).toMatchObject([{ series: "Blacksad", volumes: 7 }]);
+  });
+
+  it("does not take the picture for the address of the book", () => {
+    const { fields } = suggestMapping('[{"title":"A","isbn":"9782205049657","image":{"url":"https://covers.example/a.jpg"}}]', "json", "isbn");
+    expect(fields.cover).toBe("image.url");
+    expect(fields.url).toBeUndefined();
+  });
 });

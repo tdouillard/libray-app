@@ -25,6 +25,11 @@ every source on or off, the built-in ones too. No code, no deployment, no key in
 | Database | `supabase/schema.sql` | `sources`, `source_secrets`, `source_usage`, `source_answers`, `source_fetch`, `test_source`, `set_source_key` |
 | Screen | `components/sources/` | List with switches, 3-step form |
 
+## Fields of each answer
+
+`OPERATION_FIELDS` (`types.ts`) says which fields the app uses in each answer: the main ones (shown), the ones that
+complete them (under Advanced) and the required ones. The form, the suggestion and the check read this table only.
+
 ## Paths
 
 One syntax for the three formats. XML is first turned into objects (attributes and child elements by local name, text as

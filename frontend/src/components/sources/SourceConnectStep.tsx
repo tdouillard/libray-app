@@ -4,6 +4,7 @@ import { SOURCE_TEMPLATES } from "../../services/sources/templates";
 import { usesKey } from "../../services/sources/definition";
 import { CAPABILITIES, type CustomSource, type SourceDefinition } from "../../services/sources/types";
 import { Field, inputClass } from "./Field";
+import { SourceAddress } from "./SourceAddress";
 import { SourceAdvanced } from "./SourceAdvanced";
 import { EMPTY_TEMPLATES, patchOperation, setOperation, type Settings } from "./sourceDraft";
 
@@ -24,24 +25,23 @@ export function SourceConnectStep({ settings, patch, definition, setDefinition, 
 
   return (
     <div className="space-y-4">
-      {!editing && (
-        <Field label={t("sources.template")}>
-          {(id) => (
-            <select id={id} value={settings.templateId} onChange={(e) => onTemplate(e.target.value)} className={inputClass}>
-              {SOURCE_TEMPLATES.map((template) => (
-                <option key={template.id} value={template.id}>
-                  {template.name}
-                </option>
-              ))}
-              {EMPTY_TEMPLATES.map((empty) => (
-                <option key={empty.id} value={empty.id}>
-                  {t(`sources.template.${empty.id}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
+      <Field label={t(editing ? "sources.templateReplace" : "sources.template")} hint={editing ? t("sources.templateReplaceHint") : undefined}>
+        {(id) => (
+          <select id={id} value={settings.templateId} onChange={(e) => onTemplate(e.target.value)} className={inputClass}>
+            {editing && <option value="">{t("sources.templateKeep")}</option>}
+            {SOURCE_TEMPLATES.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.name}
+              </option>
+            ))}
+            {EMPTY_TEMPLATES.map((empty) => (
+              <option key={empty.id} value={empty.id}>
+                {t(`sources.template.${empty.id}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
 
       <Field label={t("sources.name")} hint={settings.name.trim() ? undefined : t("sources.nameMissing")}>
         {(id) => <input id={id} value={settings.name} onChange={(e) => patch({ name: e.target.value })} className={inputClass} />}
@@ -63,19 +63,12 @@ export function SourceConnectStep({ settings, patch, definition, setDefinition, 
       </fieldset>
 
       {CAPABILITIES.filter((capability) => definition.operations[capability]).map((capability) => (
-        <Field key={capability} label={t(`sources.address.${capability}`)} hint={t("sources.addressHint")}>
-          {(id) => (
-            <input
-              id={id}
-              type="url"
-              value={definition.operations[capability]!.url}
-              onChange={(e) =>
-                setDefinition((d) => patchOperation(d, capability, (operation) => ({ ...operation, url: e.target.value })))
-              }
-              className={`${inputClass} font-mono text-xs`}
-            />
-          )}
-        </Field>
+        <SourceAddress
+          key={capability}
+          capability={capability}
+          operation={definition.operations[capability]!}
+          onOperation={(change) => setDefinition((d) => patchOperation(d, capability, change))}
+        />
       ))}
 
       {usesKey(definition) && (

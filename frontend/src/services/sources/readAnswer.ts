@@ -2,9 +2,10 @@ import { cleanPersonName } from "../bookLookup";
 import { CatalogueError } from "../catalogueError";
 import { parseCsv } from "../csv";
 import { normalizeIsbn } from "../isbn";
+import { isFrenchIsbn } from "../shelfCatalogue";
 import { tokensOf } from "../shelfText";
 import { personName } from "./shared";
-import { SOURCE_FIELDS, type Capability, type SourceField, type SourceFormat, type SourceOperation, type SourceRecord } from "./types";
+import { OPERATION_FIELDS, type Capability, type SourceField, type SourceFormat, type SourceOperation, type SourceRecord } from "./types";
 
 /**
  * The engine of the sources an administrator describes: it reads an answer (JSON, XML or CSV) with the paths of an
@@ -47,22 +48,22 @@ const FOUR_DIGITS = /\b\d{4}\b/g;
 
 /**
  * Names a catalogue gives each field, lowercase and without "_" or "-". A value inside brackets ("245a") or a dotted pair ("publisher.name")
- * counts more than a last name alone, so "name" is a title only when no better path has a title.
+ * counts more than a last name alone, so "name" is a title only when no better path has a title. The best name first.
  */
 const SYNONYMS: Record<SourceField, string[]> = {
-  isbn: ["isbn", "isbn13", "isbn10", "identifier", "020a"],
+  isbn: ["isbn13", "isbn", "isbns", "isbn10", "identifier", "020a"],
   title: ["title", "titre", "titel", "name", "canonicaltitle", "245a"],
   subtitle: ["subtitle", "soustitre", "untertitel", "245b"],
-  series: ["series", "serie", "série", "reihe", "seriesname", "490a"],
-  volume: ["volume", "volumenumber", "tome", "band", "number", "245n"],
-  authors: ["author", "authors", "auteur", "auteurs", "creator", "creators", "artist", "artists", "writer", "writers", "contributor", "author.name", "100a", "700a", "authorname"],
+  series: ["series", "serie", "série", "reihe", "seriesname", "seriesnames", "490a"],
+  volume: ["volume", "volumenumber", "tome", "band", "number", "position", "featuredseriesposition", "245n"],
+  authors: ["author", "authors", "auteur", "auteurs", "creator", "creators", "artist", "artists", "writer", "writers", "contributor", "author.name", "100a", "700a", "authorname", "authornames"],
   publisher: ["publisher", "publishers", "editeur", "éditeur", "verlag", "publisher.name", "264b", "260b"],
   year: ["year", "publishedyear", "publicationyear", "releaseyear", "publisheddate", "releasedate", "date", "yearbegan", "264c", "260c", "firstpublishyear"],
   language: ["language", "langue", "sprache", "lang", "languagecode", "041a"],
   description: ["description", "synopsis", "summary", "resume", "résumé", "abstract"],
   cover: ["cover", "coverurl", "image", "image.url", "thumbnail"],
   url: ["url", "link", "lien", "weblink", "infolink", "href"],
-  volumes: ["volumes", "volumecount", "numberofvolumes", "issuedescriptors", "issues"],
+  volumes: ["volumes", "volumecount", "numberofvolumes", "issuedescriptors", "issues", "primarybookscount", "bookscount"],
 };
 
 const isLeaf = (value: unknown): value is string | number | boolean =>
@@ -276,8 +277,8 @@ export function readAnswer(body: string, format: SourceFormat, operation: Source
     if (!where.every(([path, expected]) => valuesAt(item, path).some((value) => String(value) === expected))) return [];
     const read = (path?: string) => (path ? valuesAt(item, path) : []);
     const isbns = isbnsOf(read(fields.isbn));
-    // The ISBN asked for, when the record lists it among several; else the first one.
-    const isbn = isbns.find((candidate) => candidate === wanted) ?? isbns[0];
+    // The ISBN asked for, when the record lists it among several; else a French edition, else the first one.
+    const isbn = isbns.find((candidate) => candidate === wanted) ?? isbns.find(isFrenchIsbn) ?? isbns[0];
     if (capability === "isbn" && fields.isbn && isbn !== wanted) return [];
 
     const record: SourceRecord = {
@@ -381,30 +382,37 @@ function collect(node: unknown, prefix: string, depth: number, found: Map<string
   }
 }
 
-/** The names a path can be guessed by, with their strength: 0 bracket values, 1 the whole dotted path, 2 the last name. */
+/** The names a path can be guessed by, with their strength: 0 bracket values, 1 the last two names, 2 the last name. */
 function guessKeys(path: string): [string, number][] {
   const names = splitOutside(path, ".").map((step) => step.replace(/\[.*/, "").replace(/[_-]/g, "").toLowerCase());
   const brackets = Array.from(path.matchAll(BRACKET_VALUE), (match) => match[1]);
   const found: [string, number][] = [];
   if (brackets.length > 0) found.push([brackets.join("").replace(/[_-]/g, "").toLowerCase(), 0]);
-  if (names.length > 1) found.push([names.join("."), 1]);
+  if (names.length > 1) found.push([names.slice(-2).join("."), 1]);
   found.push([names[names.length - 1], 2]);
   return found;
 }
 
-/** For each field, the path with the strongest name, the shallowest when tied. */
-function guessFields(paths: string[]): Partial<Record<SourceField, string>> {
+/** For each field an answer uses, the path with the strongest name, then the shallowest, then the best name. Each path serves once. */
+function guessFields(paths: string[], capability: Capability): Partial<Record<SourceField, string>> {
+  const { main, more } = OPERATION_FIELDS[capability];
   const fields: Partial<Record<SourceField, string>> = {};
-  for (const field of SOURCE_FIELDS) {
-    let best: { path: string; strength: number; depth: number } | undefined;
-    for (const path of paths) {
-      const strength = Math.min(...guessKeys(path).filter(([name]) => SYNONYMS[field].includes(name)).map(([, rank]) => rank));
-      const depth = splitOutside(path, ".").length;
-      if (Number.isFinite(strength) && (!best || strength < best.strength || (strength === best.strength && depth < best.depth))) {
-        best = { path, strength, depth };
-      }
+  const used = new Set<string>();
+  for (const field of [...main, ...more]) {
+    // What a list of series calls "name" or "title" is the series.
+    const synonyms = capability === "series" && field === "series" ? [...SYNONYMS.series, ...SYNONYMS.title] : SYNONYMS[field];
+    const [best] = paths
+      .filter((path) => !used.has(path))
+      .flatMap((path) =>
+        guessKeys(path)
+          .filter(([name]) => synonyms.includes(name))
+          .map(([name, strength]) => ({ path, rank: [strength, splitOutside(path, ".").length, synonyms.indexOf(name)] }))
+      )
+      .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
+    if (best) {
+      fields[field] = best.path;
+      used.add(best.path);
     }
-    if (best) fields[field] = best.path;
   }
   return fields;
 }
@@ -417,12 +425,12 @@ function commonParent(paths: string[]): string {
 }
 
 /** Reads an example answer for the admin form: the list of books, every leaf path below a book, and the guessed fields. */
-export function suggestMapping(body: string, format: SourceFormat): MappingSuggestion {
+export function suggestMapping(body: string, format: SourceFormat, capability: Capability): MappingSuggestion {
   const doc = parseBody(body, format);
   const suggest = (items: string): MappingSuggestion => {
     const found = new Map<string, string>();
     for (const book of pick(doc, items, identity).filter(isRecord).slice(0, MAX_BOOKS_READ)) collect(book, "", 0, found);
-    return { items, fields: guessFields([...found.keys()]), paths: [...found].map(([path, sample]) => ({ path, sample })) };
+    return { items, fields: guessFields([...found.keys()], capability), paths: [...found].map(([path, sample]) => ({ path, sample })) };
   };
   const listed = suggest(listPath(doc));
   if (listed.items !== "" || Array.isArray(doc)) return listed;

@@ -34,6 +34,17 @@ export const SOURCE_FIELDS = [
 export type SourceField = (typeof SOURCE_FIELDS)[number];
 
 /**
+ * The fields the app uses in each answer (custom.ts turns them into its own shapes): the main ones, and the ones that
+ * only complete them. An operation cannot be used without its required fields. The form, the suggestion and the check
+ * all read this table.
+ */
+export const OPERATION_FIELDS: Record<Capability, { main: SourceField[]; more: SourceField[]; required: SourceField[] }> = {
+  isbn: { main: ["isbn", "title", "authors", "publisher", "year", "cover"], more: ["subtitle", "volume", "description", "url"], required: ["title"] },
+  search: { main: ["isbn", "title", "authors"], more: ["subtitle", "series", "volume", "publisher", "year", "language"], required: ["title", "isbn"] },
+  series: { main: ["series", "volumes"], more: [], required: ["volumes"] },
+};
+
+/**
  * One request and how its answer is read. In `url` and `body`, `{query}` is what is looked for and `{key}` the secret
  * key (server only); both are encoded for where they stand. Paths: see readAnswer.ts.
  */

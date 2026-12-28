@@ -165,4 +165,33 @@ describe("SourceForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue without a result" }));
     expect(next()).toBeEnabled();
   });
+
+  it("shows the main fields of an answer, and the others under Advanced", async () => {
+    renderForm();
+    startFromTemplate();
+    fireEvent.click(next());
+    await testIsbn();
+    expect(screen.getByLabelText("Title").closest("details")).toBeNull();
+    expect(screen.getByLabelText("Subtitle").closest("details")).not.toBeNull();
+    // Not used for a book asked by its ISBN.
+    expect(screen.queryByLabelText("Number of volumes")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
+    expect(screen.getByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
+    expect(next()).toBeDisabled();
+  });
+
+  it("updates an added source from a template: its id, name, limits and key stay", async () => {
+    const old = { ...DEMO_DEFINITION, headers: { "X-Old": "{key}" } };
+    renderForm({ id: "demo", name: "Mine", enabled: true, definition: old, daily_limit: 50, cache_days: 2, has_key: true });
+    fireEvent.change(screen.getByLabelText("Replace with"), { target: { value: "demo" } });
+    fireEvent.click(next());
+    await testIsbn();
+    fireEvent.click(next());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(admin.saveSource).toHaveBeenCalled());
+    const [row, key] = vi.mocked(admin.saveSource).mock.calls[0];
+    expect(row).toMatchObject({ id: "demo", name: "Mine", daily_limit: 50, cache_days: 2, definition: { headers: DEMO_DEFINITION.headers } });
+    expect(key).toBeUndefined();
+  });
 });
