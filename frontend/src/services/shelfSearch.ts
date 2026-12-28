@@ -190,6 +190,21 @@ function variantQueries(words: string[]): string[] {
   return queries;
 }
 
+/**
+ * Truncated words, all of them ANDed in the title index: the end of a long word is cut ("belles" read "belle", the
+ * plural and the end of "dessinée" differ), a short one is a beginning ("plu*" for "plus"). A four-letter word is left
+ * out: a cut beginning ("ches" of "planches") matches nothing. Four words at most. Undefined with fewer than two.
+ */
+function truncatedQuery(words: string[]): string | undefined {
+  const named = [...new Set(words.filter((word) => !isVolumeNumber(word)))];
+  const truncated = named
+    .filter((word) => word.length === 3 || word.length >= 5)
+    .sort(byLength)
+    .slice(0, 4)
+    .map((word) => (word.length === 3 ? `${word}*` : `${word.slice(0, -1)}*`));
+  return truncated.length >= 2 ? `(bib.title all "${truncated.join(" ")}")` : undefined;
+}
+
 interface ThoroughInput {
   bnf: Search;
   openLibrary: (query: string) => Asked<CatalogueRecord[]>;
@@ -422,8 +437,10 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, authors,
       const spellings = convincing() ? [] : wanted.slice(0, Math.max(0, EXTRA_REQUESTS - extra));
       const variantAheads = spellings.map((query) => ask(bnf(query, 50)));
       if (await judge("pairs", pairsAhead, words.length >= 2 && match.confidence === "none")) return settle(match);
+      // Judged while the match is not settled: a convincing wrong book ("Plus belle la série") must not hide the
+      // spelling that finds the right one. The requests were sent already, so nothing more is asked.
       for (const variant of variantAheads) {
-        const needed = !convincing();
+        const needed = !settled(match);
         if (needed) extra += 1;
         if (await judge("variant", variant, needed)) return settle(match);
       }
@@ -441,6 +458,13 @@ async function thoroughSearch(spine: DetectedSpine, { bnf, openLibrary, authors,
 
       // Several good French editions: asking another catalogue would only add noise to the choice.
       if (await judge("openLibrary", openLibraryAhead, !convincing() && words.length > 0)) return settle(match);
+      // The truncated words, last of all: asked only when nothing else has settled the match (no request for a spine that settles).
+      // It is one of the extra spellings of the spine: asked only while the budget has room.
+      const truncated = truncatedQuery(words);
+      if (truncated && extra < EXTRA_REQUESTS && !settled(match)) {
+        extra += 1;
+        if (await judge("truncated", ask(bnf(truncated, 50)), true)) return settle(match);
+      }
       if (topScore(match) > topScore(best)) best = match;
       if (best.candidates.length > 0) break;
     }

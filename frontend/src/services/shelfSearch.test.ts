@@ -965,3 +965,18 @@ describe("a misspelt name on the spine: the authority file gives the author, and
     expect(idrefCalls(fetchMock)).toHaveLength(1);
   });
 });
+
+describe("'plu belle ches de le bande dessinée': the truncated words find the book the cut words hide", () => {
+  const PLANCHES = novel(isbn13("979102040310"), "Les 100 plus belles planches de la bande dessinée", "Vincent Bernière", "Beaux-arts éditions", "2016");
+  const PLUS = novel(isbn13("978220311953"), "Plus belle la série", "Émilie Harel", "Casterman", "2017");
+
+  it("finds the book first, and asks it as a question, not as the likely book", async () => {
+    stubByQuery((cql) => {
+      if (cql.includes('bell*') && cql.includes('plu*')) return bnfXml(PLANCHES);
+      return cql.includes("plu") || cql.includes("belle") ? bnfXml(PLUS) : bnfXml();
+    });
+    const match = await findCandidates({ title: "plu belle ches de le bande dessinée" });
+    expect(match.candidates[0]).toMatchObject({ title: "Les 100 plus belles planches de la bande dessinée" });
+    expect(match.confidence).toBe("unsure");
+  });
+});
