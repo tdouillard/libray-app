@@ -787,26 +787,29 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
     const answers: ProviderAnswer[] = [...settled];
     const trace: ProviderTrace[] = settled.map(toTrace);
     let merged = mergeResults(answers);
-    // The free catalogues by ISBN, one after the other, while the book has no title or no author yet. The merge keeps
-    // the first value of each field, so a fallback only fills what the catalogues above left empty.
+    if (!merged && hub.session) {
+      // Last resort: the bookstore page, fetched by the database (no CORS on the site) and parsed here.
+      try {
+        const html = await rest<string | null>("/rpc/bookstore_page", { method: "POST", body: { isbn } });
+        const value = html ? parseBookstorePage(html, isbn) : null;
+        const status: ProviderStatus = value ? "found" : "not-found";
+        trace.push({ name: BOOKSTORE, status, url: value?.url });
+        answers.push({ name: BOOKSTORE, value, status });
+      } catch (error) {
+        console.info(`${BOOKSTORE} lookup failed`, error);
+        trace.push({ name: BOOKSTORE, status: "error" });
+      }
+      merged = mergeResults(answers);
+    }
+    // The free catalogues by ISBN come after the bookstore, one after the other, while the book has no title or no
+    // author yet: this holds when the bookstore is unavailable too. The merge keeps the first value of each field,
+    // so a fallback only fills what is still empty.
     for (const provider of fallbackProviders) {
       if (merged?.title && merged.author) break;
       const answer = await runProvider(provider, isbn);
       answers.push(answer);
       trace.push(toTrace(answer));
       merged = mergeResults(answers);
-    }
-    if (!merged && hub.session) {
-      // Last resort: the bookstore page, fetched by the database (no CORS on the site) and parsed here.
-      try {
-        const html = await rest<string | null>("/rpc/bookstore_page", { method: "POST", body: { isbn } });
-        const value = html ? parseBookstorePage(html, isbn) : null;
-        trace.push({ name: BOOKSTORE, status: value ? "found" : "not-found", url: value?.url });
-        merged = mergeResults([{ name: BOOKSTORE, value }]);
-      } catch (error) {
-        console.info(`${BOOKSTORE} lookup failed`, error);
-        trace.push({ name: BOOKSTORE, status: "error" });
-      }
     }
     if (!merged) {
       return { result: null, trace };

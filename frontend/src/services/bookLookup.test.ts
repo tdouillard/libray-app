@@ -4,6 +4,7 @@ import BOOKSTORE_HTML from "./__fixtures__/leslibraires-9782413091851.html?raw";
 import { buildBookFormFromMetadata, cleanBnfCreator, fromCatalogueRecord, lookupBookByIsbn, lookupBookReport } from "./bookLookup";
 import { parseSruPage } from "./sources/swisscovery";
 import labyrinthesXml from "./sources/__fixtures__/swisscovery-labyrinthes.xml?raw";
+import isbnAnswers from "./sources/__fixtures__/inventaire-isbn-labyrinthes.json";
 
 const BNF_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <srw:searchRetrieveResponse xmlns:srw="http://www.loc.gov/zing/srw/">
@@ -30,8 +31,10 @@ function mockProviders(handlers: {
   /** swisscovery answer (SRU XML) by ISBN, and its HTTP status when it fails. */
   swisscovery?: string;
   swisscoveryStatus?: number;
-  /** Inventaire answer for the by-uris requests. */
-  inventaire?: unknown;
+  /** Inventaire answer for the by-uris requests, by the uris asked. */
+  inventaire?: (uris: string[]) => unknown;
+  /** The bookstore page request fails (HTTP error). */
+  bookstoreError?: boolean;
 }) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -53,19 +56,26 @@ function mockProviders(handlers: {
       return new Response("{}", { status: 404 });
     }
     if (url.includes("/rest/v1/rpc/bookstore_page")) {
+      if (handlers.bookstoreError) return new Response("boom", { status: 500 });
       return new Response(JSON.stringify(handlers.bookstore ?? null), { status: 200 });
     }
     if (url.includes("swisscovery.slsp.ch")) {
       return new Response(handlers.swisscovery ?? EMPTY_SRU, { status: handlers.swisscoveryStatus ?? 200 });
     }
     if (url.includes("inventaire.io")) {
-      return new Response(JSON.stringify(handlers.inventaire ?? { entities: {}, redirects: {} }), { status: 200 });
+      const uris = (new URL(url).searchParams.get("uris") ?? "").split("|");
+      return new Response(JSON.stringify(handlers.inventaire ? handlers.inventaire(uris) : { entities: {}, redirects: {}, notFound: uris }), {
+        status: 200,
+      });
     }
     throw new Error(`unexpected url ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
+
+/** The bookstore page without the author lines (the title stays): a book whose author the bookstore does not give. */
+const BOOKSTORE_NO_AUTHOR = BOOKSTORE_HTML.replaceAll('itemprop="author"', 'itemprop="writer"');
 
 describe("lookupBookByIsbn", () => {
   beforeEach(() => {
@@ -235,7 +245,43 @@ describe("lookupBookReport", () => {
       const { result, trace } = await lookupBookReport("9782413091851");
 
       expect(result).toBeNull();
-      expect(trace.at(-1)).toEqual({ name: "Leslibraires.fr", status: "not-found", url: undefined });
+      expect(trace.filter((entry) => entry.name === "Leslibraires.fr")).toEqual([{ name: "Leslibraires.fr", status: "not-found", url: undefined }]);
+    });
+
+    it("asks swisscovery and Inventaire after the bookstore, only while the book has no author", async () => {
+      mockProviders({ openLibrary: {}, bnf: "<r/>", bookstore: BOOKSTORE_NO_AUTHOR, swisscovery: EMPTY_SRU });
+
+      const { trace } = await lookupBookReport("9782413091851", { kind: "BD" });
+
+      const names = trace.map((entry) => entry.name);
+      expect(names.indexOf("Leslibraires.fr")).toBeGreaterThan(names.indexOf("Sudoc"));
+      expect(names.indexOf("swisscovery")).toBeGreaterThan(names.indexOf("Leslibraires.fr"));
+      expect(names.indexOf("Inventaire")).toBeGreaterThan(names.indexOf("swisscovery"));
+    });
+
+    it("asks the free catalogues when the bookstore is unavailable (HTTP error), and still reports it", async () => {
+      // The swisscovery answer is the record of 9782413091851: the same Labyrinthes answer, with this ISBN.
+      const record = labyrinthesXml.replaceAll("9782265155558", "9782413091851");
+      mockProviders({ openLibrary: {}, bnf: "<r/>", bookstoreError: true, swisscovery: record });
+
+      const { result, trace } = await lookupBookReport("9782413091851");
+
+      expect(trace).toContainEqual({ name: "Leslibraires.fr", status: "error" });
+      expect(trace).toContainEqual({ name: "swisscovery", status: "found" });
+      expect(result).toMatchObject({ sources: ["swisscovery"] });
+      expect(result?.author).toBeTruthy();
+    });
+
+    it("keeps the bookstore's title: a free catalogue only fills the fields that are still empty", async () => {
+      const record = labyrinthesXml.replaceAll("9782265155558", "9782413091851");
+      mockProviders({ openLibrary: {}, bnf: "<r/>", bookstore: BOOKSTORE_NO_AUTHOR, swisscovery: record });
+
+      const { result } = await lookupBookReport("9782413091851", { kind: "BD" });
+
+      expect(result?.title).toBe("Les Songes du roi griffu - Les Frères ennemis");
+      expect(result?.sources).toContain("Leslibraires.fr");
+      expect(result?.sources).toContain("swisscovery");
+      expect(result?.author).toBeTruthy();
     });
 
     it("does not ask the bookstore when a catalogue found the book", async () => {
@@ -250,21 +296,28 @@ describe("lookupBookReport", () => {
 
 describe("free catalogues by ISBN (fallback when the book lacks a title or an author)", () => {
   const LABYRINTHES = "9782265155558";
+  // The ISBN the real Inventaire answers are for (a different edition of Labyrinthes).
+  const INVENTAIRE_ISBN = "9782266332576";
+  const titleOnlyInventaire = { [`ISBN:${INVENTAIRE_ISBN}`]: { title: "Labyrinthes" } };
   const labyrinthesRecord = parseSruPage(labyrinthesXml).find((record) => record.isbn === LABYRINTHES);
   // Open Library knows the title only: no author, no publisher, no year.
   const titleOnly = { [`ISBN:${LABYRINTHES}`]: { title: "Les Labyrinthes" } };
-  // Inventaire: the edition carries the ISBN (redirected by its isbn: uri), its work has one author.
-  const inventaireAnswer = {
-    entities: {
-      "inv:edition": { uri: "inv:edition", claims: { "wdt:P212": [LABYRINTHES], "wdt:P629": ["wd:work"] } },
-      "wd:work": {
-        uri: "wd:work",
-        labels: { fr: "Les Labyrinthes" },
-        claims: { "wdt:P50": ["wd:author"] },
-      },
-      "wd:author": { uri: "wd:author", labels: { fr: "Jean Dupont" } },
-    },
-    redirects: { [`isbn:${LABYRINTHES}`]: "inv:edition" },
+  // Inventaire, the real answers captured for 9782266332576 (by-uris, 2026-12-28); any other uri comes back notFound.
+  const inventaireLabyrinthes = (uris: string[]) => {
+    const parts = [isbnAnswers["isbn-9782266332576"], isbnAnswers["work-labyrinthes"], isbnAnswers["names-labyrinthes"]] as Array<{
+      entities: Record<string, unknown>;
+      redirects: Record<string, string>;
+    }>;
+    const entities: Record<string, unknown> = Object.assign({}, ...parts.map((part) => part.entities));
+    const redirects: Record<string, string> = Object.assign({}, ...parts.map((part) => part.redirects));
+    const known = (uri: string) => uri in entities || uri in redirects;
+    // A redirected uri comes with the entity it redirects to, as the API answers it.
+    const keys = uris.flatMap((uri) => (uri in redirects ? [redirects[uri]] : [])).concat(uris.filter((uri) => uri in entities));
+    return {
+      entities: Object.fromEntries([...new Set(keys)].filter((uri) => uri in entities).map((uri) => [uri, entities[uri]])),
+      redirects: Object.fromEntries(uris.filter((uri) => uri in redirects).map((uri) => [uri, redirects[uri]])),
+      notFound: uris.filter((uri) => !known(uri)),
+    };
   };
 
   beforeEach(() => {
@@ -318,27 +371,33 @@ describe("free catalogues by ISBN (fallback when the book lacks a title or an au
   });
 
   it("asks Inventaire when swisscovery knows nothing, and takes the author from the edition's work", async () => {
-    const fetchMock = mockProviders({ openLibrary: titleOnly, swisscovery: EMPTY_SRU, inventaire: inventaireAnswer });
+    const fetchMock = mockProviders({ openLibrary: titleOnlyInventaire, swisscovery: EMPTY_SRU, inventaire: inventaireLabyrinthes });
 
-    const { result, trace } = await lookupBookReport(LABYRINTHES);
+    const { result, trace } = await lookupBookReport(INVENTAIRE_ISBN);
 
-    expect(result).toMatchObject({ title: "Les Labyrinthes", author: "Jean Dupont", sources: ["Open Library", "Inventaire"] });
+    expect(result).toMatchObject({
+      title: "Labyrinthes",
+      author: "Franck Thilliez",
+      publisher: "Pocket",
+      year: 2023,
+      sources: ["Open Library", "Inventaire"],
+    });
     expect(trace).toEqual(
       expect.arrayContaining([
         { name: "swisscovery", status: "not-found" },
         { name: "Inventaire", status: "found", url: undefined },
       ])
     );
-    expect(fetchMock.mock.calls.some(([url]) => decodeURIComponent(String(url)).includes(`isbn:${LABYRINTHES}`))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => decodeURIComponent(String(url)).includes(`isbn:${INVENTAIRE_ISBN}`))).toBe(true);
   });
 
   it("goes on to Inventaire when swisscovery fails, and still reports the failure", async () => {
-    mockProviders({ openLibrary: titleOnly, swisscoveryStatus: 500, inventaire: inventaireAnswer });
+    mockProviders({ openLibrary: titleOnlyInventaire, swisscoveryStatus: 500, inventaire: inventaireLabyrinthes });
 
-    const { result, trace } = await lookupBookReport(LABYRINTHES);
+    const { result, trace } = await lookupBookReport(INVENTAIRE_ISBN);
 
     expect(trace).toContainEqual({ name: "swisscovery", status: "error" });
-    expect(result?.author).toBe("Jean Dupont");
+    expect(result?.author).toBe("Franck Thilliez");
   });
 
   it("asks both free catalogues when no catalogue knows the book, and the trace says so", async () => {

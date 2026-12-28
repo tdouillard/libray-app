@@ -344,8 +344,11 @@ export async function inventaireRecordOfIsbn(isbn: string, signal?: AbortSignal)
   try {
     const known: Known = new Map();
     await fetchEntities(known, [`isbn:${isbn}`], signal);
+    // The edition is found by its ISBN claims (ISBN-13 P212, ISBN-10 P957), whatever key the answer gives it under.
     const carriesIsbn = (entity: Entity) =>
-      claim(entity, "wdt:P212").some((value) => normalizeIsbn(value.split(/[(:;]/)[0]) === isbn);
+      [...claim(entity, "wdt:P212"), ...claim(entity, "wdt:P957")].some(
+        (value) => normalizeIsbn(value.split(/[(:;]/)[0]) === isbn
+      );
     const edition = [...known.values()].find((entity) => carriesIsbn(entity) && claim(entity, "wdt:P629").length > 0);
     const workUri = firstClaim(edition, "wdt:P629");
     if (!edition || !workUri) return null;
