@@ -217,6 +217,20 @@ export const isReady = (b: ScannedBook) => b.status !== "loading" && b.status !=
 /** A scanned entry can be saved once it is ready and it is not already in the library. */
 export const isSavable = (b: ScannedBook) => !b.owned && isReady(b);
 
+/** The column of an entry in the review list: to choose, auto-selected (or being looked up), or validated by the user. */
+export type ScanGroup = "choose" | "auto" | "validated";
+
+/** Where an entry shows in the review list. A choice is always the user's to make, even when the entry was validated before. */
+export function groupOf(b: ScannedBook): ScanGroup {
+  if (b.status === "choose") return "choose";
+  if (b.confirmed) return "validated";
+  if (b.status === "notFound") return "choose";
+  return "auto";
+}
+
+/** The user can validate an entry while its lookup is pending too: it is looked at again if the lookup fails. */
+export const canValidate = (b: ScannedBook) => b.status === "loading" || isReady(b);
+
 export function toBooks(items: ScannedBook[]): Book[] {
   return items.map((item) => ({
     id: crypto.randomUUID(),
@@ -383,6 +397,23 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     [commit]
   );
 
+  /**
+   * Applies changes to an entry. When they validate it, an entry of the rescan list moves to the top of the review
+   * list, in the same change: the user has checked it, so it is no longer to look at.
+   */
+  const patchValidated = useCallback(
+    (id: string, changes: Partial<ScannedBook>) => {
+      const { main, rescan } = stateRef.current;
+      const entry = rescan.find((b) => b.id === id);
+      if (!entry || !changes.confirmed) {
+        patch(id, changes);
+        return;
+      }
+      commit({ main: [{ ...entry, ...changes }, ...main], rescan: rescan.filter((b) => b.id !== id) });
+    },
+    [patch, commit]
+  );
+
   /** Logs the shelf lookups collected so far as ONE row, and starts afresh. Nothing when none was collected. */
   const flushLookups = useCallback(() => {
     clearTimeout(lookupIdleRef.current);
@@ -460,7 +491,8 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
           }
           const trace = report?.trace ?? [];
           const reason = failureReason(report ? trace : undefined);
-          patch(id, { status: "notFound", reason, trace });
+          // A book validated before its lookup failed is looked at again: it goes back to the choose column.
+          patch(id, { status: "notFound", reason, trace, confirmed: false });
           logScanFailure({ isbn: entry.isbn, kind: entry.kind, reason, trace });
         })
         .finally(() => {
@@ -618,7 +650,10 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     [add, commit]
   );
 
-  /** Gives a shelf entry its ISBN, the first time or instead of a wrong choice. Returns false (and changes nothing) when that book is already in the batch. */
+  /**
+   * Gives a shelf entry its ISBN, the first time or instead of a wrong choice. Returns false (and changes nothing) when that
+   * book is already in the batch. The user's pick counts as validation, so the entry is validated at once.
+   */
   const chooseCandidate = useCallback(
     (id: string, isbn: string): boolean => {
       const all = [...stateRef.current.main, ...stateRef.current.rescan];
@@ -626,23 +661,25 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
       const entry = all.find((b) => b.id === id);
       // The book already selected: the user confirms it, and nothing is looked up again.
       if (entry?.isbn === isbn && entry.status !== "notFound") {
-        patch(id, { autoSelected: undefined, guessedVolume: undefined, askVolume: undefined });
+        patchValidated(id, { autoSelected: undefined, guessedVolume: undefined, askVolume: undefined, confirmed: true });
         return true;
       }
       // The ISBN can be one of a book's other editions.
       const chosen = entry?.candidates?.flatMap((c) => [c, ...(c.editions ?? [])]).find((c) => c.isbn === isbn);
-      patch(id, { ...NO_BOOK, isbn, status: "loading", ...(chosen ? known(chosen) : {}) });
+      patchValidated(id, { ...NO_BOOK, isbn, status: "loading", confirmed: true, ...(chosen ? known(chosen) : {}) });
       enqueue(id);
       return true;
     },
-    [patch, enqueue]
+    [patchValidated, enqueue]
   );
 
   /**
    * Gives an entry another book, picked by the user (from a search, or from a barcode): the entry keeps its place, its
    * id, its kind and what was read on its spine; the flags and the metadata of the old book go. A candidate fills the
-   * title and the author at once, the ISBN lookup completes the rest, as for chooseCandidate. The answer of the lookup
-   * of the old ISBN is ignored (see pump). Another entry of the batch with this ISBN: "duplicate", nothing changes.
+   * title and the author at once, the ISBN lookup completes the rest, as for chooseCandidate. A candidate is the user
+   * having seen and picked the book, so the entry is validated; a bare ISBN is not, and the entry stays where it is.
+   * The answer of the lookup of the old ISBN is ignored (see pump). Another entry of the batch with this ISBN:
+   * "duplicate", nothing changes.
    */
   const replaceBook = useCallback(
     (id: string, rawIsbn: string, candidate?: Candidate): ReplaceResult => {
@@ -651,17 +688,18 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
       const all = [...stateRef.current.main, ...stateRef.current.rescan];
       if (!all.some((b) => b.id === id)) return "invalid";
       if (all.some((b) => b.id !== id && b.isbn === isbn)) return "duplicate";
-      patch(id, { ...NO_BOOK, title: undefined, isbn, status: "loading", confirmed: false, ...(candidate ? known(candidate) : {}) });
+      patchValidated(id, { ...NO_BOOK, title: undefined, isbn, status: "loading", confirmed: Boolean(candidate), ...(candidate ? known(candidate) : {}) });
       enqueue(id);
       return "replaced";
     },
-    [patch, enqueue]
+    [patchValidated, enqueue]
   );
 
   /** Searches again with a text corrected by the user, who then always picks the book. */
   const searchText = useCallback(
     async (id: string, text: string) => {
-      patch(id, { ...NO_BOOK, isbn: "", status: "loading", title: text });
+      // Corrected text is no longer what the user validated: the entry goes back to the choose column.
+      patch(id, { ...NO_BOOK, isbn: "", status: "loading", title: text, confirmed: false });
       const match = await findCandidates({ title: text }).catch(() => null);
       const candidates = match?.candidates ?? [];
       patch(id, {
@@ -688,8 +726,11 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
   const toggleConfirmed = useCallback(
     (id: string) => {
       const entry = stateRef.current.main.find((b) => b.id === id);
-      // Confirming is the user checking an auto-selected book: its badge goes.
-      if (entry) patch(id, { confirmed: !entry.confirmed, ...(entry.confirmed ? {} : { autoSelected: undefined }) });
+      // Only a book that is known (or still being looked up) can be validated; un-confirming always works.
+      if (entry && (entry.confirmed || canValidate(entry))) {
+        // Confirming is the user checking an auto-selected book: its badge goes.
+        patch(id, { confirmed: !entry.confirmed, ...(entry.confirmed ? {} : { autoSelected: undefined }) });
+      }
     },
     [patch]
   );

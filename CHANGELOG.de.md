@@ -6,6 +6,15 @@ Die Versionen vor 0.39.0 wurden nachträglich aus dem Commit-Verlauf nummeriert:
 
 Die Datei CHANGELOG.md (auf Englisch) ist die Quelle; diese Übersetzung folgt ihr.
 
+## 0.56.0 - 2026-12-28
+
+### Minor Changes
+
+- Stapel-Scan: Die zu prüfenden Bücher stehen in drei Spalten: Auszuwählen (Band, Ausgabe oder nicht gefunden), Automatisch gewählt und Bestätigt.
+- Stapel-Scan: „Zur Bibliothek hinzufügen“ fügt nur die mit ✓ bestätigten Bücher hinzu. Die anderen bleiben in der Liste.
+- Stapel-Scan: Ein Buch, das Sie selbst in den Vorschlägen oder in der Suche wählen, wird sofort bestätigt.
+- Stapel-Scan: Vor dem Hinzufügen der Bücher zur Bibliothek wird eine Bestätigung verlangt.
+
 ## 0.55.1 - 2026-12-28
 
 ### Patch Changes

@@ -6,6 +6,15 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.56.0 - 2026-12-28
+
+### Minor Changes
+
+- Batch scan: the books to review are in three columns: to choose (volume, edition or not found), auto-selected, and validated.
+- Batch scan: "Add to library" only adds the books you have validated with ✓. The others stay in the list.
+- Batch scan: a book you pick yourself in the suggestions or in the search is validated at once.
+- Batch scan: a confirmation is asked before the books are added to the library.
+
 ## 0.55.1 - 2026-12-28
 
 ### Patch Changes

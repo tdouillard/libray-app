@@ -6,6 +6,15 @@ Les versions antérieures à 0.39.0 ont été numérotées après coup, d’apr�
 
 Le fichier CHANGELOG.md, en anglais, fait foi : cette traduction le suit.
 
+## 0.56.0 - 2026-12-28
+
+### Minor Changes
+
+- Scan en lot : les livres à vérifier sont dans trois colonnes : à choisir (tome, édition ou introuvable), sélection automatique, et validés.
+- Scan en lot : « Ajouter à la bibliothèque » n’ajoute que les livres validés avec ✓. Les autres restent dans la liste.
+- Scan en lot : un livre que vous choisissez vous-même dans les suggestions ou dans la recherche est validé aussitôt.
+- Scan en lot : une confirmation est demandée avant que les livres soient ajoutés à la bibliothèque.
+
 ## 0.55.1 - 2026-12-28
 
 ### Patch Changes

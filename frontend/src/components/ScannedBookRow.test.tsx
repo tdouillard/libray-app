@@ -303,3 +303,39 @@ describe("ScannedBookRow: replacing its book", () => {
     }
   });
 });
+
+describe("ScannedBookRow: validating with ✓", () => {
+  const renderMain = (book: ScannedBook) => {
+    const onConfirm = vi.fn();
+    render(
+      <I18nProvider>
+        <ul>
+          <ScannedBookRow
+            book={book} variant="main" onCycleKind={noop} onConfirm={onConfirm} onRescan={noop} onMoveBack={noop} onRelookup={noop} onRemove={noop}
+            onChoose={noop} onReplace={noop} onSearch={noop}
+          />
+        </ul>
+      </I18nProvider>
+    );
+    return { onConfirm, validate: screen.getByRole("button", { name: "Validate" }) };
+  };
+  const found: ScannedBook = { ...entry, status: "found", isbn: "9782800115948", title: "Strike", candidates: undefined, source: undefined, detected: undefined };
+
+  it("disables ✓ on a book still to choose, and enables it on a found book", async () => {
+    const { validate } = renderMain(entry);
+    expect(validate).toBeDisabled();
+    expect(validate).toHaveAttribute("aria-pressed", "false");
+    cleanup();
+    const { onConfirm, validate: ok } = renderMain(found);
+    expect(ok).toBeEnabled();
+    await userEvent.click(ok);
+    expect(onConfirm).toHaveBeenCalledWith("1");
+  });
+
+  it("shows a validated book as pressed, in the filled emerald style", () => {
+    const { validate } = renderMain({ ...found, confirmed: true });
+    expect(validate).toHaveAttribute("aria-pressed", "true");
+    expect(validate).toHaveClass("bg-emerald-700", "text-white");
+    expect(validate).not.toHaveClass("bg-white", "text-emerald-600", "hover:bg-slate-50");
+  });
+});

@@ -167,7 +167,6 @@ const de: Dictionary = {
   "scan.shelf.ownedEdition": "Andere Ausgabe im Bestand",
   "scan.shelf.editions": "Andere Ausgaben",
   "scan.shelf.askVolume": "Welcher Band?",
-  "scan.shelf.autoNotice": "{n} automatisch gewählt: vor dem Speichern prüfen",
   "scan.shelf.chooseAgain": "Nicht das richtige? Wähle ein anderes:",
   "scan.shelf.searchText": "Suchtext",
   "scan.shelf.search": "Suchen",

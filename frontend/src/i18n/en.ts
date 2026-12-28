@@ -167,7 +167,6 @@ const en = {
   "scan.shelf.ownedEdition": "Other edition owned",
   "scan.shelf.editions": "Other editions",
   "scan.shelf.askVolume": "Which volume?",
-  "scan.shelf.autoNotice": "{n} auto-selected: check them before saving",
   "scan.shelf.chooseAgain": "Not the right one? Pick another:",
   "scan.shelf.searchText": "Text to search",
   "scan.shelf.search": "Search",
