@@ -1,4 +1,4 @@
-import { isbn13To10, isbn10To13, isValidIsbn10, isValidIsbn13, normalizeIsbn } from "./isbn";
+import { cleanIsbn, isbn13To10, isbn10To13, isValidIsbn10, isValidIsbn13, normalizeIsbn } from "./isbn";
 
 describe("isbn helpers", () => {
   it("validates ISBN-13 checksums", () => {
@@ -23,6 +23,24 @@ describe("isbn helpers", () => {
     expect(normalizeIsbn("978-2-344-05948-7")).toBe("9782344059487");
     expect(normalizeIsbn(" 978 2344 059487 ")).toBe("9782344059487");
     expect(normalizeIsbn("2-07-061288-0")).toBe("9782070612888");
+  });
+
+  it("normalizes an ISBN-10 typed with a label, or without separators", () => {
+    expect(normalizeIsbn("2012100015")).toBe("9782012100015");
+    expect(normalizeIsbn("2-01-210001-5")).toBe("9782012100015");
+    expect(normalizeIsbn("ISBN 2012100015")).toBe("9782012100015");
+    expect(normalizeIsbn("ISBN-10 : 2012100015")).toBe("9782012100015");
+    expect(normalizeIsbn("isbn10:2012100015")).toBe("9782012100015");
+    expect(normalizeIsbn("ISBN-13: 978-2-01-210001-5")).toBe("9782012100015");
+  });
+
+  it("keeps the digits of a number that starts with 10 right after the label", () => {
+    expect(cleanIsbn("ISBN1032305665")).toBe("1032305665");
+    expect(cleanIsbn("ISBN-13 9791032305669")).toBe("9791032305669");
+  });
+
+  it("gives the ISBN-13 of an ISBN-10 that ends with a lower-case x", () => {
+    expect(normalizeIsbn("0-8044-2957-x")).toBe("9780804429573");
   });
 
   it("rejects non book barcodes and bad checksums", () => {

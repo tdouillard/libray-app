@@ -26,6 +26,18 @@ describe("matchesBook", () => {
   it("matches everything with an empty query", () => {
     expect(matchesBook(asterix, "  ")).toBe(true);
   });
+  it("finds an ISBN-13 book by its ISBN-10, with or without separators", () => {
+    const stored = book({ title: "Dune", isbn: "9782070612888" });
+    for (const query of ["2070612880", "2-07-061288-0", "2 07 061288 0"]) expect(matchesBook(stored, query)).toBe(true);
+  });
+  it("finds an ISBN-10 book by its ISBN-13", () => {
+    expect(matchesBook(book({ title: "Dune", isbn: "2070612880" }), "9782070612888")).toBe(true);
+  });
+  it("does not match another valid ISBN, nor an ISBN with a wrong check digit", () => {
+    const stored = book({ title: "Dune", isbn: "2070612880" });
+    expect(matchesBook(stored, "2012100015")).toBe(false);
+    expect(matchesBook(stored, "2070612881")).toBe(false);
+  });
 });
 
 describe("findDuplicate", () => {

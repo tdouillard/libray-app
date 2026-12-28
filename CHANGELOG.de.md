@@ -6,6 +6,13 @@ Die Versionen vor 0.39.0 wurden nachträglich aus dem Commit-Verlauf nummeriert:
 
 Die Datei CHANGELOG.md (auf Englisch) ist die Quelle; diese Übersetzung folgt ihr.
 
+## 0.55.1 - 2026-12-28
+
+### Patch Changes
+
+- Suche in der Bibliothek und in einer geteilten Bibliothek: Eine 10-stellige ISBN findet das Buch, das mit seiner 13-stelligen ISBN gespeichert ist, und umgekehrt.
+- Katalogsuche und ISBN-Felder: „ISBN-10:“ oder „ISBN-13:“ vor der Nummer wird ignoriert, und Open Library wird mit beiden Formen der ISBN abgefragt.
+
 ## 0.55.0 - 2026-12-28
 
 ### Minor Changes

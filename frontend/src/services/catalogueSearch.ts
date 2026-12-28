@@ -216,9 +216,11 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
 
   if (isbn) {
     const isbn10 = isbn13To10(isbn);
+    // Both forms in one request each, as the ISBN lookup asks them; a 979 ISBN has no ISBN-10: only the ISBN-13.
     const cql = [isbn, isbn10].filter(Boolean).map((value) => `bib.isbn adj "${value}"`).join(" or ");
+    const openLibraryQuery = [isbn, isbn10].filter(Boolean).map((value) => `isbn:${value}`).join(" OR ");
     list = () => groupEditions({ title: text }, uniqueByIsbn(records).map((record) => ({ ...record, score: 1 })));
-    asks.push(ask(bnfFrom, () => bnf(cql)), ask(openLibraryFrom, () => openLibrary(`isbn:${isbn}`)));
+    asks.push(ask(bnfFrom, () => bnf(cql)), ask(openLibraryFrom, () => openLibrary(openLibraryQuery)));
   } else if (words.length > 0) {
     // The sets of words that may be an author's name: the text itself when it is short, then the names found for it.
     const authorSets: string[][] = [];

@@ -31,7 +31,8 @@ const hardcoverSearch = (type: "Book" | "Series") =>
   });
 
 const googleBooksFields = {
-  isbn: "volumeInfo.industryIdentifiers[type=ISBN_13].identifier",
+  // An ISBN-10 only book is read too: the first alternative with a value wins.
+  isbn: "volumeInfo.industryIdentifiers[type=ISBN_13].identifier|volumeInfo.industryIdentifiers[type=ISBN_10].identifier",
   title: "volumeInfo.title",
   subtitle: "volumeInfo.subtitle",
   authors: "volumeInfo.authors",

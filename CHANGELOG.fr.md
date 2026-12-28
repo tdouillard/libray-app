@@ -6,6 +6,13 @@ Les versions antérieures à 0.39.0 ont été numérotées après coup, d’apr�
 
 Le fichier CHANGELOG.md, en anglais, fait foi : cette traduction le suit.
 
+## 0.55.1 - 2026-12-28
+
+### Patch Changes
+
+- Recherche dans la bibliothèque et dans une bibliothèque partagée : un ISBN à 10 chiffres trouve le livre enregistré avec son ISBN à 13 chiffres, et inversement.
+- Recherche dans les catalogues et champs ISBN : « ISBN-10 : » ou « ISBN-13 : » devant le numéro est ignoré, et Open Library est interrogé avec les deux formes de l’ISBN.
+
 ## 0.55.0 - 2026-12-28
 
 ### Minor Changes
