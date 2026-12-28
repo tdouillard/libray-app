@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { statusKey } from "../bookStatus";
-import type { ScannedBook } from "../hooks/useScanBatch";
+import { canValidate, type ScannedBook } from "../hooks/useScanBatch";
 import { useI18n } from "../i18n/I18nContext";
 import type { PhotoRef } from "../services/scanStore";
 import type { Candidate } from "../services/shelfSearch";
@@ -35,8 +35,9 @@ interface ScannedBookRowProps {
   onShowPhoto?: (photo: PhotoRef) => void;
 }
 
-const iconButton =
-  "flex h-9 w-9 shrink-0 items-center sm:h-10 sm:w-10 justify-center rounded-xl border border-slate-200 bg-white text-base transition hover:bg-slate-50 active:scale-95";
+const iconLayout =
+  "flex h-9 w-9 shrink-0 items-center sm:h-10 sm:w-10 justify-center rounded-xl border text-base transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40";
+const iconButton = `${iconLayout} border-slate-200 bg-white hover:bg-slate-50`;
 
 /** "Zheng Shi 1 · La rivière des perles": a volume with its own title also shows its series and number. */
 const headline = (book: ScannedBook, unknownTitle: string) => {
@@ -255,7 +256,12 @@ export function ScannedBookRow({
           <>
             <button
               type="button"
-              className={`${iconButton} text-emerald-600`}
+              className={
+                book.confirmed
+                  ? `${iconLayout} border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800`
+                  : `${iconButton} text-emerald-600`
+              }
+              disabled={!canValidate(book)}
               aria-label={t("scanPage.validate")}
               aria-pressed={book.confirmed}
               onClick={() => onConfirm(book.id)}

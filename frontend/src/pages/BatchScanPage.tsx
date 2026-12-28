@@ -7,7 +7,7 @@ import { ScannedBookRow } from "../components/ScannedBookRow";
 import { ScanRestoreNotice } from "../components/ScanRestoreNotice";
 import { ScanSaveBar } from "../components/ScanSaveBar";
 import { ScanToast, type ScanToastMessage } from "../components/ScanToast";
-import { isReady, isSavable, toBooks, useScanBatch, type ReplaceResult, type ScannedBook } from "../hooks/useScanBatch";
+import { groupOf, isReady, isSavable, toBooks, useScanBatch, type ReplaceResult, type ScanGroup, type ScannedBook } from "../hooks/useScanBatch";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useWakeLock } from "../hooks/useWakeLock";
 import { useLibraryData } from "../hooks/useLibraryData";
@@ -33,6 +33,29 @@ const kindActive: Record<BookKind, string> = {
 const TOAST_MS = 5000;
 /** The bar fixed at the bottom is measured; until then it is taken to be this tall, in px. */
 const DEFAULT_BAR_PX = 96;
+
+/** A tab of the list: the three columns of the review list, then the rescan list. */
+type Tab = ScanGroup | "rescan";
+
+/** A column of the page: its heading, what it shows, and its colours. */
+interface Section {
+  tab: Tab;
+  label: string;
+  empty: string;
+  books: ScannedBook[];
+  variant: "main" | "rescan";
+  color: string;
+  border: string;
+}
+
+/** The tab a restored batch opens on: the books to look at first. */
+function firstTab(main: ScannedBook[], rescan: ScannedBook[]): Tab {
+  const groups = main.map(groupOf);
+  if (groups.includes("choose")) return "choose";
+  if (groups.includes("auto")) return "auto";
+  if (groups.includes("validated")) return "validated";
+  return rescan.length > 0 ? "rescan" : "auto";
+}
 
 function beep() {
   try {
@@ -64,7 +87,7 @@ export function BatchScanPage() {
   const kindRef = useRef(kind);
   kindRef.current = kind;
 
-  const [tab, setTab] = useState<"main" | "rescan">("main");
+  const [tab, setTab] = useState<Tab>(() => firstTab(batch.main, batch.rescan));
   const [flash, setFlash] = useState(false);
   const [manualIsbn, setManualIsbn] = useState("");
   const [showManual, setShowManual] = useState(false);
@@ -119,8 +142,8 @@ export function BatchScanPage() {
     beforeDone: batch.flush,
     usedPhotos: () => [...batch.main, ...batch.rescan].flatMap((b) => (b.photo ? [b.photo] : [])),
     onIdle: (totals, count) => {
-      // On a phone the list to validate is the one to look at once the photos are done.
-      setTab("main");
+      // On a phone the books to look at are shown once the photos are done: the ones to choose first.
+      setTab(totals.choose > 0 ? "choose" : "auto");
       if (totals.added + totals.likely + totals.choose + totals.unmatched + totals.duplicate === 0) return;
       beep();
       // One photo: the panel above the list already says it.
@@ -140,6 +163,8 @@ export function BatchScanPage() {
       const result = batch.add(isbn, kindRef.current);
       if (result === "added") {
         setMessage("");
+        // The new book is in the auto-selected column, being looked up.
+        setTab("auto");
         setFlash(true);
         window.setTimeout(() => setFlash(false), 300);
         navigator.vibrate?.(50);
@@ -245,12 +270,15 @@ export function BatchScanPage() {
 
   // Owned books are left out of the save unless the user adds them for this batch.
   const saveable = (b: ScannedBook) => (includeOwned ? isReady(b) : isSavable(b));
-  const savableMain = batch.main.filter(saveable);
-  const savableRescan = batch.rescan.filter(saveable);
-  // The books the app picked for the user, among those to save: they are checked before saving.
-  const autoMain = savableMain.filter((b) => b.autoSelected);
-  const heldOwned = [...batch.main, ...batch.rescan].filter((b) => b.owned && isReady(b)).length;
-  const mainRef = useRef<HTMLElement>(null);
+  // The three columns of the review list: each book is in one of them.
+  const groups: Record<ScanGroup, ScannedBook[]> = { choose: [], auto: [], validated: [] };
+  for (const b of batch.main) groups[groupOf(b)].push(b);
+  // Only the validated books (✓) are added to the library.
+  const savable = groups.validated.filter(saveable);
+  // Validated books the library already has: held back from the save, and said in the bar.
+  const heldOwned = groups.validated.filter((b) => b.owned && isReady(b)).length;
+  // The books not validated yet: they are not added.
+  const pendingCount = groups.choose.length + groups.auto.length;
   const pendingLookups = [...batch.main, ...batch.rescan].filter((b) => b.status === "loading").length;
 
   const save = async (items: ScannedBook[]) => {
@@ -278,12 +306,16 @@ export function BatchScanPage() {
     }
   };
 
-  /** Shows the list to review, and goes to the first book the app picked for the user. */
-  const showAuto = () => {
-    setTab("main");
-    // On a phone the list is hidden while the rescan tab is open: it is shown first, then scrolled to.
+  /** The column of the sections, by tab, to scroll to. */
+  const columnRefs = useRef<Partial<Record<Tab, HTMLElement | null>>>({});
+
+  /** Shows the books not validated yet: the column to choose, else the auto-selected one, then scrolls to it. */
+  const showPending = () => {
+    const next: Tab = groups.choose.length > 0 ? "choose" : "auto";
+    setTab(next);
+    // On a phone the column is hidden while another tab is open: it is shown first, then scrolled to.
     window.setTimeout(() => {
-      mainRef.current?.querySelector<HTMLElement>('[data-auto-selected="true"]')?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      columnRefs.current[next]?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }, 0);
   };
 
@@ -303,14 +335,13 @@ export function BatchScanPage() {
     onShowPhoto: setShownPhoto,
   };
 
-  const renderList = (variant: "main" | "rescan") => {
-    const list = variant === "main" ? batch.main : batch.rescan;
-    if (list.length === 0) {
-      return <p className="p-6 text-center text-sm text-slate-400">{t(variant === "main" ? "scanPage.emptyMain" : "scanPage.emptyRescan")}</p>;
+  const renderList = (books: ScannedBook[], variant: "main" | "rescan", empty: string) => {
+    if (books.length === 0) {
+      return <p className="p-6 text-center text-sm text-slate-400">{empty}</p>;
     }
     return (
       <ul className="space-y-2">
-        {list.map((book) => (
+        {books.map((book) => (
           <ScannedBookRow key={book.id} book={book} variant={variant} showDiagnostics={isAdmin} {...rowProps} />
         ))}
       </ul>
@@ -318,12 +349,55 @@ export function BatchScanPage() {
   };
 
   const tabClass = (active: boolean) =>
-    `flex-1 rounded-full px-3 py-2 text-sm font-semibold transition ${
+    `min-w-0 rounded-xl px-2 py-2 text-xs font-semibold transition sm:text-sm ${
       active ? "bg-indigo-600 text-white" : "text-slate-600"
     }`;
 
+  const sections: Section[] = [
+    {
+      tab: "choose",
+      label: t("scanPage.columnChoose", { n: groups.choose.length }),
+      empty: t("scanPage.emptyChoose"),
+      books: groups.choose,
+      variant: "main",
+      color: "text-amber-700",
+      border: "border-slate-200",
+    },
+    {
+      tab: "auto",
+      label: t("scanPage.columnAuto", { n: groups.auto.length }),
+      empty: t("scanPage.emptyAuto"),
+      books: groups.auto,
+      variant: "main",
+      color: "text-teal-700",
+      border: "border-slate-200",
+    },
+    {
+      tab: "validated",
+      label: t("scanPage.columnValidated", { n: groups.validated.length }),
+      empty: t("scanPage.emptyValidated"),
+      books: groups.validated,
+      variant: "main",
+      color: "text-emerald-700",
+      border: "border-emerald-200",
+    },
+    {
+      tab: "rescan",
+      label: t("scanPage.rescanTab", { n: batch.rescan.length }),
+      empty: t("scanPage.emptyRescan"),
+      books: batch.rescan,
+      variant: "rescan",
+      color: "text-slate-500",
+      border: "border-slate-200",
+    },
+  ];
+
+  // From 2xl the page leaves the app's 1216px column: the camera and the three columns need the width.
   return (
-    <div className="w-full max-w-full overflow-x-hidden lg:overflow-x-visible" style={{ paddingBottom: barHeight + 16 }}>
+    <div
+      className="w-full max-w-full overflow-x-hidden lg:overflow-x-visible 2xl:mx-[calc((1216px-min(100vw-4rem,1760px))/2)] 2xl:w-auto 2xl:max-w-none"
+      style={{ paddingBottom: barHeight + 16 }}
+    >
       {/* Read by screen readers when a scan has a result: the text does not change on each render, so it is said once. */}
       <p className="sr-only" aria-live="polite">
         {announcement}
@@ -533,53 +607,46 @@ export function BatchScanPage() {
               ))}
             </div>
           )}
-          <div className="flex rounded-full border border-slate-200 bg-white p-1 lg:hidden" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === "main"} className={tabClass(tab === "main")} onClick={() => setTab("main")}>
-              {t("scanPage.toReview", { n: batch.main.length })}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === "rescan"} className={tabClass(tab === "rescan")} onClick={() => setTab("rescan")}>
-              {t("scanPage.rescanTab", { n: batch.rescan.length })}
-            </button>
+          {/* Below lg one column is shown at a time: the tab picks it. From lg all of them are shown. */}
+          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-white p-1 sm:grid-cols-4 lg:hidden" role="tablist">
+            {sections.map((s) => (
+              <button key={s.tab} type="button" role="tab" aria-selected={tab === s.tab} className={tabClass(tab === s.tab)} onClick={() => setTab(s.tab)}>
+                {s.label}
+              </button>
+            ))}
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 lg:mt-0 lg:grid-cols-2">
-            <section ref={mainRef} className={`rounded-3xl border border-slate-200 bg-white p-3 ${tab === "main" ? "" : "hidden lg:block"}`}>
-              <h2 className="mb-2 px-2 text-xs font-bold uppercase tracking-widest text-slate-500">
-                {t("scanPage.toReview", { n: batch.main.length })}
-              </h2>
-              {renderList("main")}
-            </section>
-
-            <section className={`rounded-3xl border border-slate-200 bg-white p-3 ${tab === "rescan" ? "" : "hidden lg:block"}`}>
-              <h2 className="mb-2 px-2 text-xs font-bold uppercase tracking-widest text-slate-500">
-                {t("scanPage.rescanTab", { n: batch.rescan.length })}
-              </h2>
-              {renderList("rescan")}
-              {savableRescan.length > 0 && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void save(savableRescan)}
-                  className="mt-3 w-full rounded-xl border border-slate-300 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  {t("scanPage.rescanSave", { n: savableRescan.length })}
-                </button>
-              )}
-            </section>
+          {/* From lg each column scrolls by itself, so a long one does not push the others away. */}
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:mt-0 lg:grid-cols-2 lg:items-start 2xl:grid-cols-3">
+            {sections.map((s) => (
+              <section
+                key={s.tab}
+                ref={(el) => {
+                  columnRefs.current[s.tab] = el;
+                }}
+                aria-label={s.label}
+                className={`min-w-0 scroll-mt-20 flex-col rounded-3xl border ${s.border} bg-white p-3 lg:max-h-[75vh] ${
+                  tab === s.tab ? "flex" : "hidden lg:flex"
+                }`}
+              >
+                <h2 className={`mb-2 px-2 text-xs font-bold uppercase tracking-widest ${s.color}`}>{s.label}</h2>
+                <div className="min-h-0 lg:overflow-y-auto">{renderList(s.books, s.variant, s.empty)}</div>
+              </section>
+            ))}
           </div>
         </div>
       </div>
 
       <ScanSaveBar
         barRef={barRef}
-        count={savableMain.length}
+        count={savable.length}
         saving={saving}
         saveError={saveError}
-        autoCount={autoMain.length}
+        pendingCount={pendingCount}
         ownedCount={includeOwned ? 0 : heldOwned}
         pendingLookups={pendingLookups}
-        onSave={() => void save(savableMain)}
-        onShowAuto={showAuto}
+        onSave={() => void save(savable)}
+        onShowPending={showPending}
         onAddOwned={() => setIncludeOwned(true)}
       />
 

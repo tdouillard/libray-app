@@ -167,7 +167,6 @@ const fr: Dictionary = {
   "scan.shelf.ownedEdition": "Autre édition possédée",
   "scan.shelf.editions": "Autres éditions",
   "scan.shelf.askVolume": "Quel tome ?",
-  "scan.shelf.autoNotice": "{n} en sélection auto : vérifiez-les avant d’enregistrer",
   "scan.shelf.chooseAgain": "Pas le bon ? Choisissez-en un autre :",
   "scan.shelf.searchText": "Texte à chercher",
   "scan.shelf.search": "Chercher",

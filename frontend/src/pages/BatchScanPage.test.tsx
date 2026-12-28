@@ -297,7 +297,7 @@ describe("BatchScanPage (shelf photos)", () => {
     expect(mocks.readDevice).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the To review list once a photo is done, even after the Rescan tab was open", async () => {
+  it("shows the auto-selected column once a photo is done, even after the Rescan tab was open", async () => {
     mocks.readDevice.mockImplementation(async (_photo, events) => {
       events.onSpines([{ id: "a" }]);
       events.onRead("a", [{ title: "GOETZ FANE" }]);
@@ -309,10 +309,10 @@ describe("BatchScanPage (shelf photos)", () => {
 
     choosePhoto("shelf.jpg");
     expect(await screen.findByText("Done: 1 found.")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /To review/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Auto-selected/ })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("says how many books the app picked for the user, above the save button", async () => {
+  it("says how many books are not validated yet, above the save button; tapping it goes to the first of them", async () => {
     mocks.readDevice.mockImplementation(async (_photo, events) => {
       events.onSpines([{ id: "a" }]);
       events.onRead("a", [{ title: "GOETZ FANE" }]);
@@ -322,10 +322,16 @@ describe("BatchScanPage (shelf photos)", () => {
 
     choosePhoto("shelf.jpg");
 
-    const notice = await screen.findByRole("button", { name: "1 auto-selected: check them before saving" });
-    // Tapping it goes to the list to review, where the picked book is.
-    await userEvent.click(notice);
-    expect(screen.getByRole("button", { name: "Add 1 book to library" })).toBeEnabled();
+    const pending = await screen.findByRole("button", { name: "1 book not validated yet: not added" });
+    await userEvent.click(pending);
+    expect(screen.getByRole("tab", { name: /Auto-selected/ })).toHaveAttribute("aria-selected", "true");
+    // Nothing is added until the book is validated with ✓, then the save asks once more.
+    expect(screen.getByRole("button", { name: "Add 0 validated books to library" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Validate" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 validated book to library" }));
+    expect(mocks.library.addBooks).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, add" }));
+    expect(mocks.library.addBooks).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -434,12 +440,17 @@ describe("BatchScanPage (the batch is kept)", () => {
     choosePhoto("shelf.jpg");
 
     expect(await screen.findByText("Owned")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add 0 books to library" })).toBeDisabled();
-    expect(screen.getByText("1 book already in your library: not added")).toBeInTheDocument();
+    // Not validated yet: nothing is added, and the owned book is not counted as held back.
+    expect(screen.getByRole("button", { name: "Add 0 validated books to library" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Validate" }));
+    expect(screen.getByRole("button", { name: "Add 0 validated books to library" })).toBeDisabled();
+    expect(screen.getByText("1 validated book already in your library: not added")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Add them too" }));
     expect(screen.queryByText(/already in your library/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Add 1 book to library" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 validated book to library" }));
+    expect(mocks.library.addBooks).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, add" }));
 
     expect(mocks.library.addBooks).toHaveBeenCalledTimes(1);
     expect(mocks.library.addBooks.mock.calls[0][0]).toEqual([expect.objectContaining({ isbn: ISBN_ROW })]);
@@ -448,16 +459,19 @@ describe("BatchScanPage (the batch is kept)", () => {
 
   it("says the whole main controls in French, with no English left", async () => {
     window.localStorage.setItem(LANG_KEY, "fr");
-    saveDraft([savedBook({ kind: "Book" })]);
+    saveDraft([savedBook({ kind: "Book", confirmed: true })]);
     renderPage();
 
     expect(await screen.findByText("1 livre de votre dernier scan est revenu.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ajouter 1 livre à la bibliothèque" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "À vérifier (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ajouter 1 livre validé à la bibliothèque" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Validés (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "À choisir (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Sélection auto (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "À rescanner (0)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "📖 Livre" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Relancer/ })).toBeInTheDocument();
     const text = document.body.textContent ?? "";
-    for (const english of ["Restart", "Apply to all", "New scans", "To review", "Type ISBN", "Validate", "Rescan later", "Remove", "Add 1 book"]) {
+    for (const english of ["Restart", "Apply to all", "New scans", "To review", "To choose", "Auto-selected", "Validated", "Type ISBN", "Validate", "Rescan later", "Remove", "Add 1 book"]) {
       expect(text).not.toContain(english);
     }
   });
@@ -600,5 +614,135 @@ describe("BatchScanPage (replacing a book)", () => {
     expect(mocks.search).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Search" }));
     expect(mocks.search).toHaveBeenCalledWith("STRIKE", expect.anything());
+  });
+});
+
+describe("BatchScanPage (the review columns)", () => {
+  const VALIDATED_ISBN = "9780000000002";
+  const CHOICE_ISBN = ISBN;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mocks.library.books = [];
+    mocks.library.addBooks.mockResolvedValue(undefined);
+    mocks.auth.user = undefined;
+    mocks.scan.onIsbn = undefined;
+    mocks.readDevice.mockResolvedValue(undefined);
+    mocks.readAi.mockResolvedValue(undefined);
+    mocks.quick.mockResolvedValue(none);
+    mocks.thorough.mockResolvedValue(none);
+    mocks.lookup.mockImplementation(async () => ({ result: { title: "Strike" }, trace: [] }));
+  });
+
+  /** One book of each column, and one of the rescan list. */
+  const columnsDraft = () =>
+    saveDraft(
+      [
+        savedBook({ id: "c1", isbn: "", status: "choose", title: "Choice book", candidates: [{ isbn: CHOICE_ISBN, title: "Strike", french: true, score: 1 }] }),
+        savedBook({ id: "n1", isbn: "", status: "notFound", title: "Lost book", reason: "not-found" }),
+        savedBook({ id: "a1", isbn: "9780000000001", title: "Auto book", autoSelected: true }),
+        savedBook({ id: "v1", isbn: VALIDATED_ISBN, title: "Validated book", confirmed: true }),
+      ],
+      { rescan: [savedBook({ id: "r1", isbn: "9780000000003", title: "Rescan book" })] }
+    );
+
+  /** The ✓ button of the row that shows this title, in the column given. */
+  const tickButton = (column: HTMLElement, title: string) =>
+    within(within(column).getByText(title).closest<HTMLElement>('[data-testid="scanned-row"]') as HTMLElement).getByRole("button", { name: "Validate" });
+
+  it("puts each book in its column: to choose, auto-selected, validated, and rescan", () => {
+    columnsDraft();
+    renderPage();
+
+    // A choice shows its candidates (the title is in its search field).
+    const choose = screen.getByRole("region", { name: "To choose (2)" });
+    expect(within(choose).getByText("Strike")).toBeInTheDocument();
+    expect(within(choose).getByText("Lost book")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Auto-selected (1)" })).getByText("Auto book")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Validated (1)" })).getByText("Validated book")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Rescan (1)" })).getByText("Rescan book")).toBeInTheDocument();
+    // The batch has books to choose: that column opens first.
+    expect(screen.getByRole("tab", { name: "To choose (2)" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens on the validated column when nothing waits for a choice or a check", () => {
+    saveDraft([savedBook({ id: "v1", isbn: VALIDATED_ISBN, title: "Validated book", confirmed: true })]);
+    renderPage();
+    expect(screen.getByRole("tab", { name: "Validated (1)" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("adds only the validated books to the library, and the others stay in their columns", async () => {
+    columnsDraft();
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 validated book to library" }));
+    expect(mocks.library.addBooks).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, add" }));
+
+    expect(mocks.library.addBooks).toHaveBeenCalledTimes(1);
+    expect(mocks.library.addBooks.mock.calls[0][0]).toEqual([expect.objectContaining({ title: "Validated book" })]);
+    expect(await screen.findByRole("link", { name: "View library" })).toBeInTheDocument();
+    expect(screen.queryByText("Validated book")).toBeNull();
+    expect(screen.getByRole("region", { name: "Validated (0)" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Auto-selected (1)" })).getByText("Auto book")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "To choose (2)" })).getByText("Strike")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Rescan (1)" })).getByText("Rescan book")).toBeInTheDocument();
+  });
+
+  it("moves a book to Validated when ticked, and back to its column when unticked", async () => {
+    columnsDraft();
+    renderPage();
+
+    await userEvent.click(tickButton(screen.getByRole("region", { name: "Auto-selected (1)" }), "Auto book"));
+    const validated = screen.getByRole("region", { name: "Validated (2)" });
+    expect(within(validated).getByText("Auto book")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Auto-selected (0)" })).toBeInTheDocument();
+
+    await userEvent.click(tickButton(validated, "Auto book"));
+    expect(screen.getByRole("region", { name: "Validated (1)" })).not.toHaveTextContent("Auto book");
+    expect(within(screen.getByRole("region", { name: "Auto-selected (1)" })).getByText("Auto book")).toBeInTheDocument();
+  });
+
+  it("moves a choice to Validated once the user picks its book", async () => {
+    columnsDraft();
+    renderPage();
+
+    await userEvent.click(within(screen.getByRole("region", { name: "To choose (2)" })).getByText("Strike"));
+
+    const validated = screen.getByRole("region", { name: "Validated (2)" });
+    expect(await within(validated).findByText("Strike")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "To choose (1)" })).toHaveTextContent("Lost book");
+  });
+
+  it("says how many books wait for a check, and opens the column to choose on tap", async () => {
+    columnsDraft();
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Validated (1)" }));
+    expect(screen.getByRole("tab", { name: "Validated (1)" })).toHaveAttribute("aria-selected", "true");
+
+    // Two to choose and one auto-selected.
+    await userEvent.click(screen.getByRole("button", { name: "3 books not validated yet: not added" }));
+    expect(screen.getByRole("tab", { name: "To choose (2)" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the auto-selected column on tap when no book waits for a choice", async () => {
+    saveDraft([savedBook({ id: "a1", isbn: "9780000000001", title: "Auto book", autoSelected: true })]);
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "1 book not validated yet: not added" }));
+    expect(screen.getByRole("tab", { name: "Auto-selected (1)" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps the save button off while no book is validated", () => {
+    saveDraft([savedBook({ id: "a1", isbn: "9780000000001", title: "Auto book", autoSelected: true })]);
+    renderPage();
+    expect(screen.getByRole("button", { name: "Add 0 validated books to library" })).toBeDisabled();
+  });
+
+  it("opens the auto-selected column when a barcode is added", () => {
+    columnsDraft();
+    renderPage();
+    act(() => mocks.scan.onIsbn?.("9780306406157"));
+    expect(screen.getByRole("tab", { name: /Auto-selected/ })).toHaveAttribute("aria-selected", "true");
   });
 });

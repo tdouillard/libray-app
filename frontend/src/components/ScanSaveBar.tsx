@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useI18n } from "../i18n/I18nContext";
 
 interface ScanSaveBarProps {
@@ -7,13 +7,14 @@ interface ScanSaveBarProps {
   count: number;
   saving: boolean;
   saveError: string;
-  /** Books the app picked for the user: tapping the line goes to the first one. */
-  autoCount: number;
+  /** Books of the review list not validated yet: they are not added. Zero hides the line. */
+  pendingCount: number;
   /** Books already in the library, held back from the save. Zero hides the line. */
   ownedCount: number;
   pendingLookups: number;
   onSave: () => void;
-  onShowAuto: () => void;
+  /** Opens the books not validated yet (the line is tapped). */
+  onShowPending: () => void;
   onAddOwned: () => void;
 }
 
@@ -23,14 +24,21 @@ export function ScanSaveBar({
   count,
   saving,
   saveError,
-  autoCount,
+  pendingCount,
   ownedCount,
   pendingLookups,
   onSave,
-  onShowAuto,
+  onShowPending,
   onAddOwned,
 }: ScanSaveBarProps) {
   const { t } = useI18n();
+  // Adding to the library asks first, in place: the question replaces the save button.
+  const [asking, setAsking] = useState(false);
+  // Emptied or saving: the question closes by itself.
+  useEffect(() => {
+    if (count === 0 || saving) setAsking(false);
+  }, [count, saving]);
+  const question = t(count === 1 ? "scanPage.saveAskOne" : "scanPage.saveAskMany", { n: count });
   const label = saving
     ? t("scanPage.saving")
     : saveError
@@ -45,19 +53,45 @@ export function ScanSaveBar({
             {saveError}
           </p>
         )}
-        {autoCount > 0 && (
-          <button type="button" onClick={onShowAuto} className="text-xs font-semibold text-teal-800 underline">
-            {t("scan.shelf.autoNotice", { n: autoCount })}
+        {pendingCount > 0 && (
+          <button type="button" onClick={onShowPending} className="text-xs font-semibold text-slate-700 underline">
+            {t(pendingCount === 1 ? "scanPage.pendingOne" : "scanPage.pendingMany", { n: pendingCount })}
           </button>
         )}
-        <button
-          type="button"
-          disabled={count === 0 || saving}
-          onClick={onSave}
-          className="w-full rounded-2xl bg-slate-900 py-3 text-base font-bold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {label}
-        </button>
+        {asking && count > 0 && !saving ? (
+          <div role="group" aria-label={question} className="flex w-full flex-col gap-2">
+            <p className="text-center text-sm font-semibold text-slate-900">{question}</p>
+            <div className="flex w-full gap-2">
+              <button
+                type="button"
+                onClick={() => setAsking(false)}
+                className="min-h-[44px] flex-1 rounded-2xl border border-slate-300 bg-white text-base font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  setAsking(false);
+                  onSave();
+                }}
+                className="min-h-[44px] flex-1 rounded-2xl bg-emerald-700 text-base font-bold text-white transition hover:bg-emerald-800"
+              >
+                {t("scanPage.saveYes")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={count === 0 || saving}
+            onClick={() => setAsking(true)}
+            className="w-full rounded-2xl bg-slate-900 py-3 text-base font-bold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {label}
+          </button>
+        )}
         {ownedCount > 0 && (
           <p className="flex flex-wrap items-center justify-center gap-x-2 text-center text-xs text-slate-600">
             <span>{t(ownedCount === 1 ? "scanPage.ownedOne" : "scanPage.ownedMany", { n: ownedCount })}</span>
