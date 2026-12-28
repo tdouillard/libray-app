@@ -1,4 +1,4 @@
-/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.4.1). The kit is plain JavaScript;
+/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.4.2). The kit is plain JavaScript;
    these declarations describe the parts this app uses. See the kit's README for the behaviour. */
 declare module "hub/kit" {
   export interface HubUser {
