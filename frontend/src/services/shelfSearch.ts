@@ -294,18 +294,21 @@ async function byAuthor(spine: DetectedSpine, best: ShelfMatch, { bnf, authors, 
   const others = best.candidates.filter((candidate) => !explains(candidate));
 
   // The closest names of the authority file, the first two: "Perain" is closer than "Perrin" for "PEROIN".
-  const readings = found.flatMap(({ rest, names }) => names.slice(0, NAMES_PER_SPAN).map((author) => ({ rest, author })));
+  // The first name of a span is the closest one: its books are asked only when the title search finds nothing at all.
+  const readings = found.flatMap(({ rest, names }) => names.slice(0, NAMES_PER_SPAN).map((author, index) => ({ rest, author, first: index === 0 })));
   const outcomes = await Promise.all(
-    readings.map(async ({ rest, author }) => {
+    readings.map(async ({ rest, author, first }) => {
       const words = tokensOf(author);
       if (rest.length === 0) return { list: booksBy(spine, words, await authorBooks(words)), likely: undefined };
       const records = await guard(bnf(allWords([...rest, ...words]), 20).promise, []);
       const corrected: DetectedSpine = { ...spine, title: rest.join(" "), author, series: undefined };
       const match = timer.timeSync("rank", () => rank(corrected, [...pool, ...records]));
       const top = match.candidates[0];
-      // A correction is never sure; it is likely only when the title is read well too.
+      // A correction is never sure; it is likely only when the title is read well too. When neither the spine nor the
+      // corrected title finds a book, the books of the author are a question too, the ones closest to the rest first.
       const titled = top !== undefined && nameFit(corrected, top, true) >= LIKELY_FIT;
-      return { list: match.candidates, likely: settled(match) && titled ? match : undefined };
+      const books = first && best.candidates.length === 0 && match.candidates.length === 0 ? booksBy(spine, words, await authorBooks(words)) : [];
+      return { list: [...match.candidates, ...books], likely: settled(match) && titled ? match : undefined };
     })
   );
 
