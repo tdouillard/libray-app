@@ -238,7 +238,6 @@ const fr: Dictionary = {
   "settings.sortRating": "Note",
   "settings.sharing": "Partage",
   "settings.sharingHint": "Partagez une vue en lecture seule de votre bibliothèque.",
-  "settings.version": "Version {version}",
 };
 
 export default fr;

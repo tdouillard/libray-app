@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.51.0 - 2026-12-28
+
+### Minor Changes
+
+- The version at the bottom of the settings page opens a What's new panel with the changes of each version.
+
 ## 0.50.0 - 2026-12-28
 
 ### Minor Changes

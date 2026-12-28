@@ -1,7 +1,8 @@
 import { version } from "../../package.json";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import changelog from "../../../CHANGELOG.md?raw";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { createDeviceStore, defineHubElements, setLang as setKitLang, THEME_KEY } from "hub/kit";
+import { changelogSections, createDeviceStore, defineHubElements, parseChangelog, setLang as setKitLang, THEME_KEY } from "hub/kit";
 import { ProfileMenu } from "../components/ProfileMenu";
 import { SettingsPage } from "./SettingsPage";
 import { I18nProvider } from "../i18n/I18nContext";
@@ -84,7 +85,29 @@ describe("settings from the profile menu", () => {
     expect(screen.getByRole("button", { name: /Sharing/ })).not.toBeNull();
     expect(screen.queryByRole("button", { name: /AI reading/ })).toBeNull();
     expect(screen.getByText("Manage account on Hub")).not.toBeNull();
-    expect(screen.getByText(`Version ${version}`)).not.toBeNull();
+    expect(screen.getByText(`Version ${version} · What's new`)).not.toBeNull();
+  });
+
+  it("opens the What's new panel from the version line, with the top entry of the real CHANGELOG.md", async () => {
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    const line = await screen.findByRole("button", { name: /What's new/ });
+    expect(line.textContent).toContain(`Version ${version}`);
+    fireEvent.click(line);
+
+    const top = parseChangelog(changelog)[0];
+    expect(top.version).toBe(version);
+    const dialog = await screen.findByRole("dialog", { name: "What's new" });
+    expect(await within(dialog).findByRole("heading", { name: new RegExp(`Version ${top.version}`) })).not.toBeNull();
+    const firstItem = changelogSections(top)[0].items[0];
+    expect(await within(dialog).findByText(firstItem)).not.toBeNull();
+
+    // Escape closes the panel and the focus goes back to the line.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(line).toHaveFocus();
   });
 
   it("shows the error log to administrators only", async () => {

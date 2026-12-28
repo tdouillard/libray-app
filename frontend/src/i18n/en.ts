@@ -238,7 +238,6 @@ const en = {
   "settings.sortRating": "Rating",
   "settings.sharing": "Sharing",
   "settings.sharingHint": "Share a read-only view of your library.",
-  "settings.version": "Version {version}",
 };
 
 export type MessageKey = keyof typeof en;

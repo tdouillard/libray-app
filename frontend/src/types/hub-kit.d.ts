@@ -1,4 +1,4 @@
-/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.3.x). The kit is plain JavaScript;
+/* Types of the Hub kit (`hub/kit`, installed from the Hub repository, tag kit-v0.4.1). The kit is plain JavaScript;
    these declarations describe the parts this app uses. See the kit's README for the behaviour. */
 declare module "hub/kit" {
   export interface HubUser {
@@ -116,6 +116,21 @@ declare module "hub/kit" {
 
   /* Custom elements (kit/elements/index.js). */
   export function defineHubElements(): boolean;
+
+  /* The changelog rules of the "What's new" panel (kit/changelog.js). */
+  export interface ChangelogEntry {
+    heading: string;
+    version: string | null;
+    numbers: number[] | null;
+    date: string | null;
+    body: string;
+  }
+  export interface ChangelogSection {
+    kind: "new" | "fixed";
+    items: string[];
+  }
+  export function parseChangelog(text: string): ChangelogEntry[];
+  export function changelogSections(entry: ChangelogEntry): ChangelogSection[];
 
   /* App settings (kit/settings-schema.js). */
   export type Label = string | { en?: string; fr?: string; de?: string };

@@ -24,6 +24,7 @@ The family Library app: a personal library manager for books, BD (comics) and ma
 - **Import and export**: CSV or JSON backup out; CSV, JSON backup or Goodreads export in, with a preview.
 - **Sharing**: share links open a read-only view of the library, without an account.
 - **Accounts**: single sign-on through the [Hub](https://github.com/tdouillard/hub) (no password form in the app); the Account page keeps name, language, email change, password, other sessions, avatar and account deletion. An admin view lists scan failures.
+- **What's new**: the version at the bottom of the settings page opens the changes of each version (a dot marks the versions not yet seen).
 - English, French, German.
 
 ## Getting started

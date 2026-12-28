@@ -10,6 +10,7 @@ declare global {
       "hub-profile-menu": HubElementProps & { "no-settings"?: boolean; "settings-label"?: string };
       "hub-settings": HubElementProps & { "hash-nav"?: boolean };
       "hub-app-header": HubElementProps & { "app-name"?: string; "app-icon"?: string; "home-href"?: string };
+      "hub-changelog": HubElementProps & { version?: string; "app-id"?: string; lang?: string };
     }
   }
 }
