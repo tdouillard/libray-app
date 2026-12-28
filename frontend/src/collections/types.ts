@@ -106,7 +106,10 @@ export interface SeriesTotal {
   total: number | null;
   /** True when the source says the series is still running (total is then a lower bound). */
   ongoing: boolean;
-  source: "anilist" | "wikidata" | "openlibrary" | "manual" | "unknown";
+  /** A known source, or the id of a source the administrators added (its id is any text). */
+  source: "anilist" | "wikidata" | "openlibrary" | "manual" | "unknown" | (string & Record<never, never>);
+  /** No total because a source did not answer (refused, down): asked again soon, unlike a total nobody knows. */
+  failed?: boolean;
   /** Epoch milliseconds of the lookup. */
   fetchedAt: number;
 }

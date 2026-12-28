@@ -14,6 +14,8 @@ import {
   type ShelfMatch,
 } from "./shelfSearch";
 import { createScanTimer } from "./scanTimer";
+import { setSourceRows } from "./sources/registry";
+import type { SourceRow } from "./sources/types";
 
 const kept = vi.hoisted(() => ({ cachedPage: vi.fn(async (): Promise<string | null> => null), keepPage: vi.fn() }));
 vi.mock("./catalogueCache", () => kept);
@@ -1052,5 +1054,48 @@ describe("special editions", () => {
     stubScan(() => bnfXml(ORDINARY, edition(isbn13("978237650117"), "2024", "Nouvelle édition")), () => []);
     const match = await findCandidates({ title: "HOKA HEY! NEYEF" });
     expect(match.candidates[0].isbn).toBe(isbn13("978237650117"));
+  });
+});
+
+describe("the switches of the sources in the shelf search", () => {
+  afterEach(() => setSourceRows([]));
+
+  const row = (id: string, enabled: boolean, patch: Partial<SourceRow> = {}): SourceRow => ({ id, name: id, enabled, definition: null, daily_limit: null, cache_days: 7, has_key: false, ...patch });
+
+  it("asks neither the BnF nor Open Library when they are switched off, and never the added sources", async () => {
+    setSourceRows([
+      row("bnf", false),
+      row("openlibrary", false),
+      // The names of IdRef are asked for a two-word spine: it is off here, to keep the test on the catalogues.
+      row("idref", false),
+      row("mine", true, {
+        name: "Mine",
+        definition: {
+          transport: "browser",
+          format: "json",
+          headers: {},
+          operations: { search: { method: "GET", url: "https://added.test/s?q={query}", items: "", fields: { title: "title" } } },
+        },
+      }),
+    ]);
+    const fetchMock = stubByUrl(() => bnfXml(STRIKE));
+
+    const match = await findCandidates({ title: "Strike", series: "Jeremiah", volume: 13 });
+
+    const hosts = fetchMock.mock.calls.map(([url]) => new URL(url).hostname);
+    expect(hosts.some((host) => host.includes("bnf.fr") || host.includes("openlibrary"))).toBe(false);
+    expect(hosts).not.toContain("added.test");
+    expect(match.candidates).toEqual([]);
+  });
+
+  it("a switched-off BnF is not even read from the shared cache", async () => {
+    setSourceRows([row("bnf", false), row("openlibrary", false), row("idref", false)]);
+    const fetchMock = stubByUrl(() => bnfXml(STRIKE));
+    const searcher = createShelfSearcher();
+
+    await searcher.thorough({ title: "Strike", series: "Jeremiah", volume: 13 });
+
+    expect(kept.cachedPage).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("bnf.fr"))).toBe(false);
   });
 });

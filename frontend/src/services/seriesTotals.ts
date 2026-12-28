@@ -1,10 +1,13 @@
 import type { SeriesQuery, SeriesTotal } from "../collections/types";
 import { anilistSlot } from "./bookLookup";
+import { askSource, toSeriesTotal } from "./sources/custom";
+import { builtinName, customSources, isEnabled, sourcesReady } from "./sources/registry";
 
 /**
  * Published volume count of a series, looked up online:
  *  - Manga : AniList `volumes` / `status` (through the shared AniList queue), then Wikidata
  *  - BD / Book : Wikidata P2635 "number of parts of this work" (French labels first for BD)
+ *  - then the sources the administrators added, by the name and then the original title of the series
  * Anything unanswered is "unknown". The user can always type a total (manual wins).
  */
 
@@ -12,6 +15,8 @@ const CACHE_KEY = "libray.seriesTotals";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FRESH_MS = 30 * DAY_MS;
 const SHORT_FRESH_MS = 7 * DAY_MS;
+/** After a refusal or a failure. */
+const RETRY_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 10000;
 const RETRY_AFTER_DEFAULT_MS = 60000;
 
@@ -46,12 +51,13 @@ async function request(url: string, init: RequestInit = {}): Promise<HttpResult>
   }
 }
 
-/** Runs one source. A failing source is logged and treated as "no answer", never thrown. */
-async function safely<T>(name: string, run: () => Promise<T | null>): Promise<T | null> {
+/** Runs one source. A failing source is logged, reported and treated as "no answer", never thrown. */
+async function safely<T>(name: string, run: () => Promise<T | null>, onFailure: () => void): Promise<T | null> {
   try {
     return await run();
   } catch (error) {
     console.info(`${name} series lookup failed`, error);
+    onFailure();
     return null;
   }
 }
@@ -154,11 +160,16 @@ async function wikidataSeries(name: string, kind: SeriesQuery["kind"]): Promise<
 
 /** Looks the published volume count up from the online catalogues. Never throws: unknown -> total null. */
 export async function fetchSeriesTotal(query: SeriesQuery): Promise<SeriesTotal> {
+  await sourcesReady();
   let ongoing = false;
+  let failed = false;
+  const onFailure = () => {
+    failed = true;
+  };
 
-  if (query.kind === "Manga") {
+  if (query.kind === "Manga" && isEnabled("anilist")) {
     const search = (query.originalTitle || query.name).trim();
-    const anilist = search ? await safely("AniList", () => anilistSeries(search)) : null;
+    const anilist = search ? await safely(builtinName("anilist"), () => anilistSeries(search), onFailure) : null;
     if (anilist?.total != null) {
       return { total: anilist.total, ongoing: anilist.ongoing, source: "anilist", fetchedAt: Date.now() };
     }
@@ -167,7 +178,7 @@ export async function fetchSeriesTotal(query: SeriesQuery): Promise<SeriesTotal>
   }
 
   const name = query.name.trim();
-  const wikidata = name ? await safely("Wikidata", () => wikidataSeries(name, query.kind)) : null;
+  const wikidata = name && isEnabled("wikidata") ? await safely(builtinName("wikidata"), () => wikidataSeries(name, query.kind), onFailure) : null;
   if (wikidata?.total != null) {
     return {
       total: wikidata.total,
@@ -177,7 +188,16 @@ export async function fetchSeriesTotal(query: SeriesQuery): Promise<SeriesTotal>
     };
   }
 
-  return { total: null, ongoing, source: "unknown", fetchedAt: Date.now() };
+  // The sources the administrators added, one after the other: the name of the series, then its original title.
+  const queries = [...new Set([name, query.originalTitle?.trim() ?? ""].filter(Boolean))];
+  for (const source of customSources("series")) {
+    for (const text of queries) {
+      const total = await safely(source.name, async () => toSeriesTotal(await askSource(source, "series", text)), onFailure);
+      if (total != null) return { total, ongoing, source: source.id, fetchedAt: Date.now() };
+    }
+  }
+
+  return { total: null, ongoing, source: "unknown", ...(failed ? { failed } : {}), fetchedAt: Date.now() };
 }
 
 type CacheMap = Record<string, SeriesTotal>;
@@ -215,6 +235,7 @@ export function writeCachedTotal(id: string, total: SeriesTotal): void {
 export function isStale(total: SeriesTotal, now: number): boolean {
   if (total.source === "manual") return false;
   const age = now - total.fetchedAt;
+  if (total.failed) return age > RETRY_MS;
   if (total.ongoing || total.total === null) return age > SHORT_FRESH_MS;
   return age > FRESH_MS;
 }

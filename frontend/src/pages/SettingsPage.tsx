@@ -8,6 +8,7 @@ import { AiSettingsPanel } from "../components/AiSettingsPanel";
 import { DataPanel } from "../components/DataPanel";
 import { ErrorLogPanel } from "../components/ErrorLogPanel";
 import { SharingPanel } from "../components/SharingPanel";
+import { SourcesPanel } from "../components/sources/SourcesPanel";
 import { useAuth } from "../auth/AuthContext";
 import { I18nProvider, useI18n } from "../i18n/I18nContext";
 import { auth } from "../services/hub";
@@ -63,7 +64,14 @@ export function SettingsPage() {
       hint: t("ai.settings.hint"),
       render: renderSection(<AiSettingsPanel />),
     };
-    // The database refuses the log to everyone else: this only hides the section.
+    // The database refuses the sources and the log to everyone else: this only hides the sections.
+    const sources: SettingsSection = {
+      id: "sources",
+      title: t("sources.title"),
+      icon: "📚",
+      hint: t("sources.hint"),
+      render: renderSection(<SourcesPanel />),
+    };
     const errors: SettingsSection = {
       id: "errors",
       title: t("errors.title"),
@@ -71,7 +79,10 @@ export function SettingsPage() {
       hint: t("errors.hint"),
       render: renderSection(<ErrorLogPanel />),
     };
-    return { ...base, sections: [...base.sections, sharing, data, ...(AI_READING_AVAILABLE ? [ai] : []), ...(isAdmin ? [errors] : [])] };
+    return {
+      ...base,
+      sections: [...base.sections, sharing, data, ...(AI_READING_AVAILABLE ? [ai] : []), ...(isAdmin ? [sources, errors] : [])],
+    };
   }, [t, isAdmin]);
 
   // The kit's auth object follows the session; the config follows the language (the section titles are translated).

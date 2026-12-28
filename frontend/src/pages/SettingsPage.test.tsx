@@ -29,6 +29,8 @@ const { auth, user, access } = vi.hoisted(() => {
 });
 vi.mock("../services/hub", () => ({ auth, rest: vi.fn().mockResolvedValue([]) }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user, isAdmin: access.isAdmin }) }));
+// The sources screen has its own tests (components/sources): here only its section is checked.
+vi.mock("../components/sources/SourcesPanel", () => ({ SourcesPanel: () => "Sources panel" }));
 // No library shares in these tests: the Sharing section shows its "off" state.
 vi.mock("../services/sharing", () => ({
   getMyShare: vi.fn().mockResolvedValue(null),
@@ -124,6 +126,24 @@ describe("settings from the profile menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("button", { name: /Errors/ })).not.toBeNull();
     expect(await screen.findByText("No error recorded.")).not.toBeNull();
+  });
+
+  it("shows the sources to administrators only, before the errors", async () => {
+    const { unmount } = renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("button", { name: /Sharing/ });
+    expect(screen.queryByRole("button", { name: /Sources/ })).toBeNull();
+    expect(screen.queryByText("Sources panel")).toBeNull();
+    unmount();
+
+    access.isAdmin = true;
+    renderApp();
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText("Sources panel")).not.toBeNull();
+    const sections = screen.getAllByRole("button", { name: /Sources|Errors/ });
+    expect(sections.map((section) => section.textContent)).toEqual([expect.stringMatching(/Sources/), expect.stringMatching(/Errors/)]);
   });
 
   it("switches the theme from the menu: the page and the saved choice follow", () => {

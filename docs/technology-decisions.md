@@ -60,7 +60,8 @@ This document outlines the major technology choices for the libray-app project a
 - A text typed by the user (`catalogueSearch.ts`) asks the BnF, Open Library and swisscovery at once; IdRef corrects the author's name
 - French Wikipedia (its "did you mean" and its tolerant list of articles, no key) gives the right spelling of a title typed with a mistake; asked only when no book has every word typed, and no book is read from it
 - Inventaire is asked last, only when the others have nothing good: it blocks a client for 30 minutes after about 20 searches, and the app then leaves it alone
-- Not used: the search of leslibraires.fr (forbidden by its robots.txt), Bedetheque and epagine (closed to programs), Google Books (shared quota used up)
+- Every source has a switch, and administrators add others as data, without code (`services/sources/`, `docs/plans/sources-module.md`). A request with a key is sent by the database, so the key never reaches a browser
+- Not used: the search of leslibraires.fr (forbidden by its robots.txt), Bedetheque and epagine (closed to programs), Google Books without a key (shared quota used up; an administrator can add it with a key)
 - The best book is selected by the app when it clearly beats the next different book, and marked "Auto-selected"; it can be saved without a tap. Otherwise the user picks (`shelfRank.ts`)
 - The editions of a book are one suggestion. The edition is chosen by the publisher on the spine, then by the one the shelf uses for the series: the ISBN can be another edition when the spine shows no publisher
 - A missing volume number is only guessed between two known neighbours (2, ?, 4), never at the end of a run (`shelfContext.ts`)

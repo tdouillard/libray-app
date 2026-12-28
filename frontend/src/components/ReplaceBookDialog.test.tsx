@@ -122,7 +122,7 @@ describe("ReplaceBookDialog", () => {
     expect(mocks.search).toHaveBeenCalledWith("Strike Ross", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
-  it("searches a typed text 500 ms after the typing stops, from 3 characters", () => {
+  it("searches a typed text 500 ms after the typing stops, from 3 characters", async () => {
     vi.useFakeTimers();
     setup({ detected: "" });
     fireEvent.change(field(), { target: { value: "Go" } });
@@ -134,13 +134,15 @@ describe("ReplaceBookDialog", () => {
     fireEvent.change(field(), { target: { value: "Goetz" } });
     act(() => vi.advanceTimersByTime(TYPING_SEARCH_MS - 1));
     expect(mocks.search).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(1));
+    // The search starts once the text sources are read (a microtask after the timer).
+    await act(async () => vi.advanceTimersByTime(1));
     expect(mocks.search).toHaveBeenCalledTimes(1);
     expect(mocks.search).toHaveBeenCalledWith("Goetz", expect.anything());
   });
 
-  it("opened from the search field of a row, searches the text at once", () => {
+  it("opened from the search field of a row, searches the text at once", async () => {
     setup({ detected: "" }, { query: "Jeremiah Strike" });
+    await act(async () => {});
     expect(mocks.search).toHaveBeenCalledWith("Jeremiah Strike", expect.anything());
     expect(field()).toHaveValue("Jeremiah Strike");
   });
@@ -166,6 +168,7 @@ describe("ReplaceBookDialog", () => {
   it("shows the books as the catalogues answer, and says which are still searched and which did not answer", async () => {
     const searches = answerable();
     setup({ detected: "" }, { query: "Strike" });
+    await act(async () => {});
     expect(screen.getByRole("status")).toHaveTextContent("Searching…");
 
     await act(async () => searches[0].options.onUpdate?.({ candidates: [strike], pending: ["BnF", "Inventaire"], failed: [] }));
@@ -184,6 +187,7 @@ describe("ReplaceBookDialog", () => {
   it("says nothing was found, and suggests the author or the barcode", async () => {
     const searches = answerable();
     setup({ detected: "" }, { query: "Zzzz" });
+    await act(async () => {});
     await act(async () => searches[0].resolve({ candidates: [], pending: [], failed: [] }));
     expect(screen.getByRole("status")).toHaveTextContent("Nothing found. Try the author’s name, or scan the barcode.");
   });
@@ -197,6 +201,7 @@ describe("ReplaceBookDialog", () => {
   it("replaces the book with the one tapped, and closes", async () => {
     const searches = answerable();
     const { onPick, onClose } = setup({ detected: "" }, { query: "Strike" });
+    await act(async () => {});
     await act(async () => searches[0].resolve({ candidates: [strike], pending: [], failed: [] }));
     await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/ }));
     expect(onPick).toHaveBeenCalledWith(ISBN, strike);
@@ -206,6 +211,7 @@ describe("ReplaceBookDialog", () => {
   it("offers the other editions of a book one tap away, and replaces with the edition tapped", async () => {
     const searches = answerable();
     const { onPick } = setup({ detected: "" }, { query: "Strike" });
+    await act(async () => {});
     await act(async () => searches[0].resolve({ candidates: [withEdition], pending: [], failed: [] }));
     const group = screen.getByRole("group", { name: "Other editions" });
     await userEvent.click(within(group).getByRole("button", { name: /Poche · 1995 · 9782800000001/ }));
@@ -215,6 +221,7 @@ describe("ReplaceBookDialog", () => {
   it("keeps the dialog open and says so when the book is already in the batch", async () => {
     const searches = answerable();
     const { onClose } = setup({ detected: "" }, { query: "Strike" }, "duplicate");
+    await act(async () => {});
     await act(async () => searches[0].resolve({ candidates: [strike], pending: [], failed: [] }));
     await userEvent.click(screen.getByRole("button", { name: /Jeremiah · 13 · Strike/ }));
     expect(screen.getByRole("alert")).toHaveTextContent("This book is already in the batch.");
