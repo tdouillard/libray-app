@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.48.0 - 2026-12-28
+
+### Minor Changes
+
+- Shelf photos: when the title cannot be read but the author can, even with wrong letters ("Batrick Suskind Le Rartum"), the author's books are proposed, the closest to the text first. You always confirm the choice.
+
 ## 0.47.1 - 2026-12-28
 
 ### Patch Changes
