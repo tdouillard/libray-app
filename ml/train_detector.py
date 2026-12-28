@@ -31,6 +31,9 @@ OUT = Path(os.environ.get("OUT", HERE / "models/own"))
 HOLD = set(filter(None, os.environ.get("HOLD", "").split(",")))
 # Share of the examples drawn, and taken from our own photos.
 FAKE, OWN = 0.2, 0.4
+# Long side of a photo in the training picture, in pixels (log-uniform). The network reads photos at the size they are
+# read at (detect.py SIZE): SCALE=900,2000 trains for a 1536 input.
+SCALE = tuple(float(v) for v in os.environ.get("SCALE", "600,1350").split(","))
 CROP, STRIDE, BATCH = 704, 8, 4
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
@@ -142,7 +145,7 @@ class Shelves(torch.utils.data.Dataset):
         # Which way the books stand on this photo, so they can be made thinner (comics) without being shortened.
         lean = 0.5 * math.atan2(sum(math.sin(2 * b[4]) for b in boxes), sum(math.cos(2 * b[4]) for b in boxes))
         thin = rng.uniform(0.25, 1.0) if rng.random() < 0.65 and not fake else 1.0
-        size = math.exp(rng.uniform(math.log(600), math.log(1350))) / max(W, H)
+        size = math.exp(rng.uniform(math.log(SCALE[0]), math.log(SCALE[1]))) / max(W, H)
         turn = rng.choice([0, 90, 180, 270]) - (math.degrees(lean) if rng.random() < 0.8 else 0) + rng.gauss(0, 6)
         c, s = math.cos(lean), math.sin(lean)
         upright = np.array([[c, s], [-s, c]])
