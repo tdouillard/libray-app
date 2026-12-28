@@ -1,11 +1,7 @@
 /** Port of ml/detect.py: finds the spines on a photo with our own network (ml/train_detector.py). */
 import type { Matrix, Picture, Pixels, Point, RunModel, SpineBox } from "./types";
 
-/**
- * Input of the network (ml/export_size.py): read at 1280 rather than the 1024 it was trained at, which finds more spines
- * and tighter boxes on our held-out photos (ml/README.md).
- */
-const SIZE = 1280;
+const SIZE = 1024;
 /** Boxes that share this much of the smaller one are the same spine found twice. */
 export const MAX_OVERLAP = 0.35;
 /** Grey border added around the photo, as a share of its longest side: spines running edge to edge are cut wrongly without it. */

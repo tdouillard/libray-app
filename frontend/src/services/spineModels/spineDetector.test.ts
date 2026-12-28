@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bestSupported, convexIntersectionArea, corners, detectSpines, isBeside, joinPieces, overlap, pyRound, settle, suppress, type Box } from "./spineDetector";
 import type { Matrix, Picture, Point, RunModel } from "./types";
 
-const SIZE = 1280;
+const SIZE = 1024;
 /** Cells of the network: one answer every 8 pixels. */
 const STEP = 8;
 const GRID = SIZE / STEP;
