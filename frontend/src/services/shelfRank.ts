@@ -548,14 +548,15 @@ export const writtenBy = (words: string[], record: CatalogueRecord): boolean => 
 };
 
 /**
- * The books of the author named by `words`, newest French editions first, one candidate per book. A question, never
- * sure: the spine only names the author. Records by another author with the same surname are left out.
+ * The books of the author named by `words`, the ones closest to the rest of the spine first, then the newest French
+ * editions, one candidate per book. A question, never sure: the spine only names the author. Records by another
+ * author with the same surname are left out.
  */
 export function booksBy(spine: DetectedSpine, words: string[], records: CatalogueRecord[], limit = MAX_CANDIDATES): Candidate[] {
   const books = records
     .filter((record) => writtenBy(words, record))
     .sort((a, b) => Number(Boolean(b.french)) - Number(Boolean(a.french)) || (b.year ?? 0) - (a.year ?? 0))
-    .map((record) => ({ ...record, score: AUTHORS_ONLY }));
+    .map((record) => ({ ...record, score: AUTHORS_ONLY + REST_WEIGHT * restLikeness(spine, record) }));
   return groupEditions(spine, books).slice(0, limit);
 }
 
