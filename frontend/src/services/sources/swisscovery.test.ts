@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CatalogueError } from "../shelfCatalogue";
-import { parseSruPage, swisscovery, swisscoveryUrl } from "./swisscovery";
+import { parseSruPage, swisscovery, swisscoveryIsbnUrl, swisscoveryRecordOfIsbn, swisscoveryUrl } from "./swisscovery";
 import blacksadXml from "./__fixtures__/swisscovery-blacksad.xml?raw";
 import dongenXml from "./__fixtures__/swisscovery-dongen.xml?raw";
 import espadonXml from "./__fixtures__/swisscovery-espadon.xml?raw";
@@ -250,3 +250,38 @@ describe("swisscovery.search", () => {
     expect(thrown).not.toBeInstanceOf(CatalogueError);
   });
 });
+
+describe("swisscovery by ISBN (the lookup of one book)", () => {
+  it("asks the catalogue's ISBN index, with the ISBN alone", () => {
+    const url = new URL(swisscoveryIsbnUrl("9782265155558"));
+    expect(url.searchParams.get("query")).toBe("alma.isbn=9782265155558");
+    expect(url.searchParams.get("maximumRecords")).toBe("5");
+  });
+
+  it("gives the record that carries the ISBN asked for", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(labyrinthesXml, { status: 200 })));
+    const record = await swisscoveryRecordOfIsbn("9782265155558");
+    expect(record).toMatchObject({ isbn: "9782265155558" });
+    expect(record?.title).toBeTruthy();
+  });
+
+  it("gives nothing when the answer holds no record with that ISBN (another book is never used)", async () => {
+    // The answer is the Labyrinthes record; the ISBN asked is the one of another book (Tesson).
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(labyrinthesXml, { status: 200 })));
+    expect(await swisscoveryRecordOfIsbn("9782709668644")).toBeNull();
+  });
+
+  it("gives nothing for an empty answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response('<?xml version="1.0"?><srw:searchRetrieveResponse xmlns:srw="http://www.loc.gov/zing/srw/"><srw:numberOfRecords>0</srw:numberOfRecords></srw:searchRetrieveResponse>', { status: 200 }))
+    );
+    expect(await swisscoveryRecordOfIsbn("9782265155558")).toBeNull();
+  });
+
+  it("rejects an HTTP error, so the lookup reports the source as failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    await expect(swisscoveryRecordOfIsbn("9782265155558")).rejects.toHaveProperty("name", "CatalogueError");
+  });
+});
+

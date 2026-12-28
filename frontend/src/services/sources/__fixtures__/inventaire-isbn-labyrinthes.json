@@ -1,0 +1,387 @@
+{
+ "_comment": "Real Inventaire by-uris answers, captured live (2026-12-28), labels trimmed to fr/en. isbn: 9782266332576 is an edition; 9782290411667 is unknown (notFound).",
+ "isbn-9782266332576": {
+  "entities": {
+   "inv:593a7ebbadc204c8b303d4a52475de33": {
+    "_id": "593a7ebbadc204c8b303d4a52475de33",
+    "_rev": "3-7d71b0884b3511c6dedb0b27fc75a43d",
+    "type": "edition",
+    "labels": {},
+    "claims": {
+     "wdt:P31": [
+      "wd:Q3331189"
+     ],
+     "wdt:P629": [
+      "inv:c8538ff2a9c2dc63f92e523b6a1bb39b"
+     ],
+     "wdt:P212": [
+      "978-2-266-33257-6"
+     ],
+     "wdt:P957": [
+      "2-266-33257-0"
+     ],
+     "wdt:P407": [
+      "wd:Q150"
+     ],
+     "invp:P2": [
+      "5d5d1a606046af5fe311d790134473dcfb6246b4"
+     ],
+     "wdt:P1476": [
+      "Labyrinthes"
+     ],
+     "wdt:P577": [
+      "2023"
+     ],
+     "wdt:P648": [
+      "OL49902426M"
+     ],
+     "wdt:P268": [
+      "47279274h"
+     ],
+     "wdt:P123": [
+      "wd:Q2421005"
+     ]
+    },
+    "created": 1707992717496,
+    "version": 4,
+    "updated": 1770824602440,
+    "uri": "inv:593a7ebbadc204c8b303d4a52475de33",
+    "originalLang": "fr",
+    "image": {
+     "url": "/img/entities/5d5d1a606046af5fe311d790134473dcfb6246b4"
+    },
+    "invId": "593a7ebbadc204c8b303d4a52475de33"
+   }
+  },
+  "redirects": {
+   "isbn:9782266332576": "inv:593a7ebbadc204c8b303d4a52475de33"
+  }
+ },
+ "work-labyrinthes": {
+  "entities": {
+   "inv:c8538ff2a9c2dc63f92e523b6a1bb39b": {
+    "uri": "inv:c8538ff2a9c2dc63f92e523b6a1bb39b",
+    "_id": "c8538ff2a9c2dc63f92e523b6a1bb39b",
+    "_rev": "3-bd2246399652d5ddd0aa41014237d729",
+    "type": "work",
+    "labels": {
+     "fr": "Labyrinthes"
+    },
+    "claims": {
+     "wdt:P31": [
+      "wd:Q47461344"
+     ],
+     "wdt:P50": [
+      "wd:Q779144"
+     ],
+     "wdt:P648": [
+      "OL36956686W"
+     ]
+    },
+    "created": 1668686930448,
+    "version": 4,
+    "updated": 1763888870524,
+    "image": {},
+    "invId": "c8538ff2a9c2dc63f92e523b6a1bb39b"
+   }
+  },
+  "redirects": {}
+ },
+ "names-labyrinthes": {
+  "entities": {
+   "wd:Q2421005": {
+    "uri": "wd:Q2421005",
+    "wdId": "Q2421005",
+    "labels": {
+     "fr": "Pocket",
+     "en": "Presses Pocket"
+    },
+    "aliases": {
+     "fr": [
+      "Presses Pocket"
+     ],
+     "cs": [
+      "Pocket"
+     ],
+     "de": [
+      "Pocket"
+     ],
+     "en": [
+      "Pocket"
+     ],
+     "hr": [
+      "Pocket"
+     ],
+     "pl": [
+      "Pocket"
+     ],
+     "sk": [
+      "Pocket"
+     ]
+    },
+    "descriptions": {
+     "nl": "uitgeverij",
+     "fr": "maison d'édition française",
+     "en": "French publisher",
+     "ar": "دار نشر",
+     "bn": "ফরাসি প্রকাশক",
+     "as": "ফৰাচী প্ৰকাশক"
+    },
+    "sitelinks": {
+     "frwiki": {
+      "title": "Pocket",
+      "badges": []
+     },
+     "nlwiki": {
+      "title": "Pocket (uitgeverij)",
+      "badges": []
+     }
+    },
+    "claims": {
+     "wdt:P31": [
+      "wd:Q334453"
+     ],
+     "wdt:P749": [
+      "wd:Q3402586",
+      "wd:Q3047660"
+     ],
+     "wdt:P856": [
+      "http://www.pocket.fr/"
+     ],
+     "wdt:P1239": [
+      "1822"
+     ],
+     "wdt:P2002": [
+      "Pocket_Editions"
+     ],
+     "wdt:P3035": [
+      "978-2-266",
+      "978-2-86917"
+     ],
+     "wdt:P154": [
+      "Pocket logo noir.png"
+     ]
+    },
+    "lastrevid": 2539168320,
+    "image": {
+     "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pocket%20logo%20noir.png?width=1280",
+     "file": "Pocket logo noir.png",
+     "credits": {
+      "text": "Wikimedia Commons",
+      "url": "https://commons.wikimedia.org/wiki/File:Pocket logo noir.png"
+     }
+    }
+   },
+   "wd:Q779144": {
+    "uri": "wd:Q779144",
+    "wdId": "Q779144",
+    "type": "human",
+    "labels": {
+     "en": "Franck Thilliez",
+     "fr": "Franck Thilliez"
+    },
+    "aliases": {},
+    "descriptions": {
+     "it": "ingegnere e scrittore francese",
+     "de": "französischer Ingenieur und Schriftsteller",
+     "fa": "مهندس و نویسنده فرانسوی",
+     "nb": "fransk skribent og ingeniør",
+     "da": "fransk skribent og ingeniør",
+     "sv": "fransk författare och ingenjör",
+     "nn": "fransk skribent og ingeniør",
+     "nl": "Frans schrijver",
+     "en": "French writer (born 1973)",
+     "br": "skrivagner gall",
+     "fr": "écrivain français",
+     "hy": "ֆրանսիացի գրող",
+     "ga": "scríbhneoir",
+     "ko": "프랑스 작가",
+     "dv": "ލިޔުންތެރިއެއް",
+     "bg": "френски писател и сценарист",
+     "uk": "письменник",
+     "tr": "Fransız yazar (d. 1973)",
+     "cs": "francouzský spisovatel, inženýr nových informačních technologií",
+     "es": "escritor francés (nacido en 1973)",
+     "bn": "ফরাসি লেখক (জন্ম ১৯৭৩)",
+     "as": "ফৰাচী লেখক (জন্ম ১৯৭৩)"
+    },
+    "sitelinks": {
+     "arzwiki": {
+      "title": "فرانك ثيليز",
+      "badges": []
+     },
+     "bgwiki": {
+      "title": "Франк Тилие",
+      "badges": []
+     },
+     "bgwikiquote": {
+      "title": "Франк Тилие",
+      "badges": []
+     },
+     "brwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "commonswiki": {
+      "title": "Category:Franck Thilliez",
+      "badges": []
+     },
+     "dewiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "enwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "eswiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "fawiki": {
+      "title": "فرانک تیلیه",
+      "badges": []
+     },
+     "frwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "itwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "itwikiquote": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "mgwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "nlwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     },
+     "plwiki": {
+      "title": "Franck Thilliez",
+      "badges": []
+     }
+    },
+    "claims": {
+     "wdt:P31": [
+      "wd:Q5"
+     ],
+     "wdt:P213": [
+      "0000000121411595"
+     ],
+     "wdt:P214": [
+      "79185120"
+     ],
+     "wdt:P227": [
+      "132850753"
+     ],
+     "wdt:P244": [
+      "no2011000871"
+     ],
+     "wdt:P268": [
+      "144787132"
+     ],
+     "wdt:P269": [
+      "083985875"
+     ],
+     "wdt:P349": [
+      "01104390"
+     ],
+     "wdt:P569": [
+      "1973-10-15"
+     ],
+     "wdt:P648": [
+      "OL6978429A"
+     ],
+     "wdt:P800": [
+      "wd:Q3207176",
+      "wd:Q3227481",
+      "wd:Q26195918",
+      "wd:Q3536548"
+     ],
+     "wdt:P856": [
+      "http://www.franckthilliez.com"
+     ],
+     "wdt:P950": [
+      "XX4745407"
+     ],
+     "wdt:P1006": [
+      "299113094"
+     ],
+     "wdt:P1233": [
+      "201131"
+     ],
+     "wdt:P1412": [
+      "wd:Q150"
+     ],
+     "wdt:P1889": [
+      "wd:Q774879"
+     ],
+     "wdt:P2002": [
+      "fthilliez"
+     ],
+     "wdt:P2963": [
+      "704601"
+     ],
+     "wdt:P3630": [
+      "5052"
+     ],
+     "wdt:P5491": [
+      "43023"
+     ],
+     "wdt:P9707": [
+      "55283"
+     ],
+     "wdt:P27": [
+      "wd:Q142"
+     ],
+     "wdt:P103": [
+      "wd:Q150"
+     ],
+     "wdt:P106": [
+      "wd:Q6625963",
+      "wd:Q28389",
+      "wd:Q11892507",
+      "wd:Q36180",
+      "wd:Q81096"
+     ],
+     "wdt:P109": [
+      "Franck Thilliez (signature 2021).svg"
+     ],
+     "wdt:P166": [
+      "wd:Q137805097",
+      "wd:Q20723638",
+      "wd:Q137385810",
+      "wd:Q138309719"
+     ],
+     "wdt:P18": [
+      "Franck Thilliez - quai du polar 2021 (2).jpg"
+     ]
+    },
+    "originalLang": "fr",
+    "lastrevid": 2568044451,
+    "image": {
+     "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Franck%20Thilliez%20-%20quai%20du%20polar%202021%20%282%29.jpg?width=1280",
+     "file": "Franck Thilliez - quai du polar 2021 (2).jpg",
+     "credits": {
+      "text": "Wikimedia Commons",
+      "url": "https://commons.wikimedia.org/wiki/File:Franck Thilliez - quai du polar 2021 (2).jpg"
+     }
+    }
+   }
+  },
+  "redirects": {}
+ },
+ "isbn-9782290411667": {
+  "entities": {},
+  "redirects": {},
+  "notFound": [
+   "isbn:9782290411667"
+  ]
+ }
+}

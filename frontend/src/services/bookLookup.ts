@@ -3,6 +3,9 @@ import { epagineCoverUrl, openLibraryCoverUrl, probeCover } from "./covers";
 import { isbn13To10, normalizeIsbn } from "./isbn";
 import { parseBookstorePage } from "./bookstore";
 import { hub, rest } from "./hub";
+import type { CatalogueRecord } from "./shelfMatchTypes";
+import { swisscoveryRecordOfIsbn } from "./sources/swisscovery";
+import { inventaireRecordOfIsbn } from "./sources/inventaire";
 
 const BOOKSTORE = "Leslibraires.fr";
 
@@ -104,6 +107,11 @@ export function extractVolume(title: string | undefined): string | undefined {
 /** `url` points at the record that was found, so the UI can link to it. */
 type ProviderResult = (Omit<LookupResult, "sources"> & { url?: string }) | null;
 type Provider = { name: string; run: (isbn: string, signal: AbortSignal) => Promise<ProviderResult> };
+interface ProviderAnswer {
+  name: string;
+  value: ProviderResult;
+  status: ProviderStatus;
+}
 
 const PROVIDER_TIMEOUT_MS = 8000;
 const COVER_TIMEOUT_MS = 4000;
@@ -654,6 +662,56 @@ const COVER_SOURCES: Array<{ name: string; url: (isbn: string) => string | null 
 
 const providers: Provider[] = [openLibraryProvider, bnfProvider, sudocProvider, openLibrarySearchProvider];
 
+/* ------------------------------------------------------------------ free text catalogues, by ISBN (fallback only) */
+
+/** A record of a catalogue as a lookup result. The title keeps its series first, as the BnF writes it ("Blacksad - Âme rouge"). */
+export function fromCatalogueRecord(record: CatalogueRecord | null): ProviderResult {
+  if (!record?.title) return null;
+  const { series, title } = record;
+  return {
+    title: series && !title.toLowerCase().startsWith(series.toLowerCase()) ? `${series} - ${title}` : title,
+    author: record.author,
+    volume: record.volume === undefined ? undefined : String(record.volume),
+    year: record.year,
+    publisher: record.publisher,
+  };
+}
+
+/**
+ * Asked only when the catalogues above found nothing, or found no title or no author: a book they know is then
+ * completed, and an ordinary lookup makes no more requests. Each one has its own timeout, and every record is the
+ * one that carries the ISBN asked for.
+ */
+const fallbackProviders: Provider[] = [
+  {
+    name: "swisscovery",
+    async run(isbn, signal) {
+      return fromCatalogueRecord(await swisscoveryRecordOfIsbn(isbn, signal));
+    },
+  },
+  {
+    name: "Inventaire",
+    async run(isbn, signal) {
+      return fromCatalogueRecord(await inventaireRecordOfIsbn(isbn, signal));
+    },
+  },
+];
+
+/** One provider, with its own timeout (the shared one may be spent by the time a fallback runs). */
+async function runProvider(provider: Provider, isbn: string): Promise<ProviderAnswer> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+  try {
+    const value = await provider.run(isbn, controller.signal);
+    return { name: provider.name, value, status: value ? "found" : "not-found" };
+  } catch (error) {
+    console.info(`${provider.name} lookup failed`, error);
+    return { name: provider.name, value: null, status: "error" };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 function mergeResults(results: Array<{ name: string; value: ProviderResult }>): LookupResult | null {
   const found = results.filter((entry): entry is { name: string; value: NonNullable<ProviderResult> } =>
     Boolean(entry.value)
@@ -697,6 +755,12 @@ export interface LookupReport {
   trace: ProviderTrace[];
 }
 
+const toTrace = ({ name, status, value }: ProviderAnswer): ProviderTrace => ({
+  name,
+  status,
+  url: status === "found" ? value?.url : undefined,
+});
+
 /** Like `lookupBookByIsbn`, but also reports which sources were queried and what each one answered. */
 export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKind } = {}): Promise<LookupReport> {
   const isbn = normalizeIsbn(rawIsbn);
@@ -708,7 +772,7 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
   const timer = window.setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   try {
-    const settled = await Promise.all(
+    const settled: ProviderAnswer[] = await Promise.all(
       providers.map(async (provider) => {
         try {
           const value = await provider.run(isbn, controller.signal);
@@ -720,23 +784,32 @@ export async function lookupBookReport(rawIsbn: string, options: { kind?: BookKi
       })
     );
 
-    const trace: ProviderTrace[] = settled.map(({ name, status, value }) => ({
-      name,
-      status,
-      url: status === "found" ? value?.url : undefined,
-    }));
-    let merged = mergeResults(settled);
+    const answers: ProviderAnswer[] = [...settled];
+    const trace: ProviderTrace[] = settled.map(toTrace);
+    let merged = mergeResults(answers);
     if (!merged && hub.session) {
       // Last resort: the bookstore page, fetched by the database (no CORS on the site) and parsed here.
       try {
         const html = await rest<string | null>("/rpc/bookstore_page", { method: "POST", body: { isbn } });
         const value = html ? parseBookstorePage(html, isbn) : null;
-        trace.push({ name: BOOKSTORE, status: value ? "found" : "not-found", url: value?.url });
-        merged = mergeResults([{ name: BOOKSTORE, value }]);
+        const status: ProviderStatus = value ? "found" : "not-found";
+        trace.push({ name: BOOKSTORE, status, url: value?.url });
+        answers.push({ name: BOOKSTORE, value, status });
       } catch (error) {
         console.info(`${BOOKSTORE} lookup failed`, error);
         trace.push({ name: BOOKSTORE, status: "error" });
       }
+      merged = mergeResults(answers);
+    }
+    // The free catalogues by ISBN come after the bookstore, one after the other, while the book has no title or no
+    // author yet: this holds when the bookstore is unavailable too. The merge keeps the first value of each field,
+    // so a fallback only fills what is still empty.
+    for (const provider of fallbackProviders) {
+      if (merged?.title && merged.author) break;
+      const answer = await runProvider(provider, isbn);
+      answers.push(answer);
+      trace.push(toTrace(answer));
+      merged = mergeResults(answers);
     }
     if (!merged) {
       return { result: null, trace };
