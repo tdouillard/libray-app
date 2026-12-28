@@ -690,12 +690,12 @@ describe("scanShelf", () => {
     expect(add).toHaveBeenCalledTimes(1);
   });
 
-  it("a search the catalogue refused, and that found nothing, is an error to search again: it is not added as not found", async () => {
+  it("a search the catalogue refused, and that found nothing, is an error to search again: it stays in the batch", async () => {
     const searcher = fakeSearcher({
       quick: () => Promise.reject(new Error("offline")),
       thorough: () => Promise.reject(new Error("offline")),
     });
-    const add = makeAdd();
+    const add = makeAdd("unmatched");
     const { promise } = run((_, e) => {
       e.onSpines([{ id: "a" }]);
       e.onRead("a", [{ title: "Goetz" }]);
@@ -703,7 +703,7 @@ describe("scanShelf", () => {
     }, searcher, add);
     const state = await promise;
     expect(searcher.thorough).toHaveBeenCalledTimes(1);
-    expect(add).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith({ title: "Goetz" }, null);
     expect(state.items[0].status).toBe("error");
     expect(state).toMatchObject({ errors: 1, notFound: 0 });
   });

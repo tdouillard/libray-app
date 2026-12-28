@@ -40,7 +40,7 @@ export interface ShelfScanState {
   likely: number;
   choose: number;
   notFound: number;
-  /** Spines whose last search was refused by the catalogue, with nothing found: not added to the batch. */
+  /** Spines whose last search was refused by the catalogue, with nothing found: in the batch as failed searches. */
   errors: number;
   duplicate: number;
   ignored: number;
@@ -211,23 +211,22 @@ export function scanShelf(options: ScanShelfOptions): Promise<ShelfScanState> {
     };
 
     /**
+     * Settles an entry that has its answer. When its last search was refused and found nothing, it goes to the batch
+     * without an answer (a failed search, that the user can start again or replace) and is shown as an error.
+     */
+    const finish = (entry: Entry, publishers: Map<string, string>) => {
+      const refused = entry.refused && !entry.best?.candidates.length;
+      settle(entry, refused ? null : shelfAnswer(entry, publishers));
+      if (refused && entry.status === "notFound") {
+        entry.status = "error";
+        emit();
+      }
+    };
+
+    /**
      * The answer a held or interrupted entry is given: a volume the neighbours tell, and the edition the shelf uses.
      * Only what is read so far counts, so the answer is the same whether the scan ends or is stopped.
      */
-    /** A refused search that found nothing is an error: the spine is searched again, not given as not found. */
-    const markError = (entry: Entry) => {
-      entry.done = true;
-      entry.final = null;
-      entry.status = "error";
-      emit();
-    };
-
-    /** Settles an entry that has its answer, or marks it an error when its last search was refused and found nothing. */
-    const finish = (entry: Entry, publishers: Map<string, string>) => {
-      if (entry.refused && !entry.best?.candidates.length) markError(entry);
-      else settle(entry, shelfAnswer(entry, publishers));
-    };
-
     const shelfAnswer = (entry: Entry, publishers: Map<string, string>): ShelfMatch | null => {
       let match = entry.best ?? null;
       if (match?.askVolume) {
