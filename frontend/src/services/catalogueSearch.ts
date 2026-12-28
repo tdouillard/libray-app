@@ -1,3 +1,5 @@
+import { TYPED_PRIORITY, sharedCatalogueGates } from "./catalogueGate";
+import { waitOf } from "./catalogueError";
 import { isbn13To10, normalizeIsbn } from "./isbn";
 import { LONG_TIMEOUT_MS, TIMEOUT_MS, abortError, bnfUrl, get, openLibraryRecords, openLibraryUrl, parseBnfPage, type OpenLibraryDoc } from "./shelfCatalogue";
 import type { Candidate, CatalogueRecord, DetectedSpine } from "./shelfMatchTypes";
@@ -160,9 +162,14 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
       .then(() => release(name));
   };
 
+  // The BnF is shared with the shelf photos and the ISBN lookups, and the typed search goes first in its queue.
   const bnfPage = (cql: string, limit = PAGE, start = 1) =>
-    get(bnfUrl(cql, limit, start), signal, limit >= 100 ? LONG_TIMEOUT_MS : TIMEOUT_MS)
-      .then((response) => response.text())
+    sharedCatalogueGates()
+      .bnf(
+        () => get(bnfUrl(cql, limit, start), signal, limit >= 100 ? LONG_TIMEOUT_MS : TIMEOUT_MS).then((response) => response.text()),
+        TYPED_PRIORITY,
+        { signal, waitFor: waitOf }
+      )
       .then((body) => parseBnfPage(body));
   const bnf = (cql: string, limit = PAGE, start = 1): Promise<CatalogueRecord[]> => bnfPage(cql, limit, start).then((page) => page.records);
   const openLibrary = (query: string): Promise<CatalogueRecord[]> =>

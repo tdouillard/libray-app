@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetSharedCatalogueGates } from "./catalogueGate";
 import { searchCatalogues, type CatalogueSearchUpdate } from "./catalogueSearch";
 import type { CatalogueRecord } from "./shelfMatchTypes";
 import type { TextSource } from "./sources/types";
 
 afterEach(() => {
+  resetSharedCatalogueGates();
   vi.unstubAllGlobals();
 });
 
@@ -73,10 +75,11 @@ const queriesOf = (fetchMock: ReturnType<typeof stubCatalogues>) =>
   fetchMock.mock.calls.map(([url]) => new URL(url).searchParams.get("query") ?? "").filter((query) => query !== "");
 
 describe("a. a misspelt word: every request goes at once, and the book is found from the other words", () => {
-  it("asks the exact query, the title and author split and the tolerant query together, before any answer", () => {
+  it("asks the exact query, the title and author split and the tolerant query together, before any answer", async () => {
     const fetchMock = stubCatalogues(() => EMPTY);
     void searchCatalogues("labyrinthes frank thilliez");
-    // Nothing has been answered yet: all the BnF requests are already on their way.
+    // The requests start once the BnF gate has a slot, a tick later: all of them are on their way before any answer.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const queries = queriesOf(fetchMock);
     expect(queries).toContain('(bib.anywhere all "labyrinthes frank thilliez")');
     expect(queries).toContain('bib.author all "labyrinthes frank thilliez"');
