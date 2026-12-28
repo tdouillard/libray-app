@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.50.0 - 2026-12-28
+
+### Minor Changes
+
+- Search: a title typed with mistakes is found ("chanson douse", "la hordre du contrevant", "nimpheas noir busi"). French Wikipedia gives the right spelling when the catalogues find no book with the words typed.
+- Search: the book whose title is exactly the text typed comes first ("Le petit prince").
+
 ## 0.49.0 - 2026-12-28
 
 ### Minor Changes

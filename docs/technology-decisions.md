@@ -58,6 +58,7 @@ This document outlines the major technology choices for the libray-app project a
 - The BnF answers are kept in the shared database and fetched there with `pg_net` (asynchronous, so no connection is held), not with the synchronous `http` extension; members can ask for an answer but never write one (`docs/platform.md`, "Catalogue cache")
 - The text is matched on the BnF first, then Open Library
 - A text typed by the user (`catalogueSearch.ts`) asks the BnF, Open Library and swisscovery at once; IdRef corrects the author's name
+- French Wikipedia (its "did you mean" and its tolerant list of articles, no key) gives the right spelling of a title typed with a mistake; asked only when no book has every word typed, and no book is read from it
 - Inventaire is asked last, only when the others have nothing good: it blocks a client for 30 minutes after about 20 searches, and the app then leaves it alone
 - Not used: the search of leslibraires.fr (forbidden by its robots.txt), Bedetheque and epagine (closed to programs), Google Books (shared quota used up)
 - The best book is selected by the app when it clearly beats the next different book, and marked "Auto-selected"; it can be saved without a tap. Otherwise the user picks (`shelfRank.ts`)

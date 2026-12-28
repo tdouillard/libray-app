@@ -34,6 +34,8 @@ export interface CatalogueSearchOptions {
   sources?: TextSource[];
   /** The spellings of an author's name known to the authority file (IdRef): empty when unknown. */
   authors?: (name: string, signal?: AbortSignal) => Promise<string[]>;
+  /** Other spellings of a text that finds nothing good ("chanson douse"): empty when unknown. */
+  spellings?: (text: string, signal?: AbortSignal) => Promise<string[]>;
 }
 
 /** The most books one search lists: the best first. */
@@ -50,6 +52,10 @@ const SERIES_MIN = 2;
 const MAX_NAMES = 2;
 /** The score of the books of an author the text names, when they are more than the books of its title. */
 const AUTHOR_FIRST = SURE_SCORE + 0.1;
+/** One of the first books of the list has every word typed: the text is spelt well. */
+const SPELT_AMONG = 3;
+/** The book whose title is the whole text, word for word: "Le petit prince" comes before a book called "Prince". */
+const WHOLE_TITLE = 0.2;
 
 /** The words searched for: without the stopwords ("de", "le") when there are other words. */
 function wordsOf(text: string): string[] {
@@ -107,12 +113,14 @@ function volumesInOrder(spine: DetectedSpine, records: CatalogueRecord[]): Candi
  * kind that has the evidence: the author's books first when more records are by the author than have the words in
  * their title or series; otherwise they follow the titles (a Harry Potter who wrote law books comes after the novels).
  */
-function mergedRanking(spine: DetectedSpine, words: string[], unique: CatalogueRecord[], byAuthor: string[] | undefined): Candidate[] {
+function mergedRanking(spine: DetectedSpine, words: string[], unique: CatalogueRecord[], byAuthor: string[] | undefined, corrected: string[]): Candidate[] {
+  const texts = [spine.title, ...corrected].map((text) => tokensOf(text).join(" "));
   const byTitle = unique.filter((record) => titleHas(words, record)).length;
   const byName = byAuthor ? unique.filter((record) => writtenBy(byAuthor, record)).length : 0;
   const authorScore = byName > byTitle ? AUTHOR_FIRST : AUTHORS_ONLY;
   const scored = unique.map((record) => {
-    const score = scoreRecord(spine, record);
+    const alike = Math.max(scoreRecord(spine, record), ...corrected.map((title) => scoreRecord({ title }, record)));
+    const score = alike + (texts.includes(tokensOf(record.title).join(" ")) ? WHOLE_TITLE : 0);
     if (!byAuthor || !writtenBy(byAuthor, record)) return { ...record, score };
     // The French edition of the author's book first, as in the scan.
     return { ...record, score: Math.max(score, authorScore) + (record.french ? 0.01 : 0) };
@@ -122,13 +130,15 @@ function mergedRanking(spine: DetectedSpine, words: string[], unique: CatalogueR
 
 /** Searches every catalogue at once for a text typed by the user. Resolves with the last update; rejects only when aborted. */
 export async function searchCatalogues(text: string, options: CatalogueSearchOptions = {}): Promise<CatalogueSearchUpdate> {
-  const { signal, onUpdate, sources = [], authors } = options;
+  const { signal, onUpdate, sources = [], authors, spellings } = options;
   if (signal?.aborted) throw abortError();
 
   const records: CatalogueRecord[] = [];
   /** Requests still waiting, by catalogue. */
   const busy = new Map<string, number>();
   const answered = new Set<string>();
+  /** Other spellings of the text, searched too: a book is as good as its best one. */
+  const corrected: string[] = [];
   const refused = new Set<string>();
   /** How the records become candidates: set once the words of the text are known. */
   let list: () => Candidate[] = () => [];
@@ -270,13 +280,30 @@ export async function searchCatalogues(text: string, options: CatalogueSearchOpt
       const others = unique.filter((record) => !seriesIs(words, record) && titleHas(words, record)).length;
       if (volumes.length >= SERIES_MIN && volumes.length >= others) return volumesInOrder(spine, volumes);
       const byAuthor = authorSets.find((set) => unique.some((record) => writtenBy(set, record)));
-      return mergedRanking(spine, words, unique, byAuthor);
+      return mergedRanking(spine, words, unique, byAuthor, corrected);
     };
   }
 
   await Promise.all(asks);
-  // The catalogues that allow few searches are asked only when the others have nothing good.
   const nothingGood = () => (current().candidates[0]?.score ?? 0) < SURE_SCORE;
+  // No book has every word as it is typed: the title may be misspelt, and the catalogues only find the words as written.
+  const typed = tokensOf(text);
+  const spelt = (book: Candidate) => {
+    const written = new Set(tokensOf([book.series, book.volume, book.title, book.author, ...(book.authors ?? [])].join(" ")));
+    return words.every((word) => written.has(word)) && (words.length > 1 || typed.length === 1 || typed.every((word) => written.has(word)));
+  };
+  if (spellings && !isbn && words.length > 0 && !signal?.aborted && !current().candidates.slice(0, SPELT_AMONG).some(spelt)) {
+    hold("BnF");
+    corrected.push(...(await spellings(text, signal).catch(() => [] as string[])));
+    const queries = corrected.flatMap((title) => {
+      const right = wordsOf(title);
+      // The titles first: "chanson douce" is in the notes of hundreds of song books.
+      return [`bib.title all "${right.join(" ")}"`, right.length > 1 ? allWords(right) : undefined, tolerantQuery(right)].filter((query): query is string => Boolean(query));
+    });
+    if (!signal?.aborted) await Promise.all(queries.map((query) => ask("BnF", bnf(query))));
+    release("BnF");
+  }
+  // The catalogues that allow few searches are asked only when the others have nothing good.
   if (!isbn && words.length > 0 && !signal?.aborted && nothingGood()) {
     const last = sources.filter((source) => source.lastResort);
     await Promise.all(last.map((source) => ask(source.name, Promise.resolve().then(() => source.search(text, signal)))));

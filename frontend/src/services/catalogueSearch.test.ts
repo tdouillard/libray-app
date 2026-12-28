@@ -299,3 +299,39 @@ describe("last resort sources", () => {
     expect(candidates[0].isbn).toBe(book.isbn);
   });
 });
+
+describe("a misspelt title: its right spelling is searched too", () => {
+  const DOUCE = book(isbn13("978207019667"), "Chanson douce", "Leïla Slimani", "Gallimard", "2016");
+  const GUITARE = book(isbn13("978284228111"), "Chanson de guitare", "Nick Freeth", "Place des Victoires", "2002");
+
+  it("finds the book, and puts it first", async () => {
+    stubCatalogues((cql) => (cql === 'bib.title all "chanson douce"' ? bnfXml(DOUCE) : bnfXml(GUITARE)));
+    const spellings = vi.fn(async () => ["Chanson douce"]);
+    const final = await searchCatalogues("chanson douse", { spellings });
+    expect(spellings).toHaveBeenCalledTimes(1);
+    expect(final.candidates[0].title).toBe("Chanson douce");
+    expect(final.pending).toEqual([]);
+  });
+
+  it("is not asked for when a book has every word typed", async () => {
+    stubCatalogues(() => bnfXml(DOUCE));
+    const spellings = vi.fn(async () => []);
+    await searchCatalogues("chanson douce slimani", { spellings });
+    expect(spellings).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the service fails", async () => {
+    stubCatalogues(() => bnfXml(GUITARE));
+    const final = await searchCatalogues("chanson douse", { spellings: async () => Promise.reject(new Error("offline")) });
+    expect(final.candidates.map((candidate) => candidate.title)).toEqual(["Chanson de guitare"]);
+    expect(final.pending).toEqual([]);
+  });
+});
+
+it("the book whose title is the whole text comes before a shorter title", async () => {
+  const PRINCE = book(isbn13("978295000001"), "Prince", "Tony Lourenço", "Autre", "2024");
+  const PETIT = book(isbn13("978207040850"), "Le petit prince", "Antoine Saint-Exupéry", "Gallimard", "1999");
+  stubCatalogues(() => bnfXml(PRINCE, PETIT));
+  const final = await searchCatalogues("le petit prince");
+  expect(final.candidates[0].title).toBe("Le petit prince");
+});
