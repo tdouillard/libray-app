@@ -1,4 +1,5 @@
 /* Figures of the Statistics page, computed from the book list. Pure: the page wraps computeStats in useMemo. */
+import { isLent } from "../bookStatus";
 import type { Book, BookKind } from "../types";
 import { bookVolume, detectSeries, type DetectedSeries } from "./autoCollections";
 import { foldText } from "./bookSearch";
@@ -49,6 +50,8 @@ export interface LibraryStats {
     reading: number;
     borrowed: number;
     wishlist: number;
+    /** Books lent to someone (a name in `lentTo`), whatever their status. */
+    lent: number;
     /** Distinct people named as writer, artist or author. */
     authors: number;
     series: number;
@@ -219,10 +222,11 @@ export function computeStats(books: readonly Book[], now: Date = new Date()): Li
   const months = lastTwelveMonths(now);
   const firstMonth = monthIndex(now) - 11;
   const library: Book[] = [];
-  const totals = { wishlist: 0, owned: 0, reading: 0, borrowed: 0, rated: 0, ratingSum: 0, unrated: 0 };
+  const totals = { wishlist: 0, owned: 0, reading: 0, borrowed: 0, lent: 0, rated: 0, ratingSum: 0, unrated: 0 };
   const improve = { withoutCover: 0, withoutIsbn: 0, withoutRating: 0 };
 
   for (const book of books) {
+    if (isLent(book)) totals.lent += 1;
     if (book.status === "wishlist") {
       totals.wishlist += 1;
       continue;
@@ -272,6 +276,7 @@ export function computeStats(books: readonly Book[], now: Date = new Date()): Li
       reading: totals.reading,
       borrowed: totals.borrowed,
       wishlist: totals.wishlist,
+      lent: totals.lent,
       authors: authors.size,
       series: series.length,
       averageRating: totals.rated > 0 ? totals.ratingSum / totals.rated : null,

@@ -37,6 +37,8 @@ create table if not exists library.books (
   created_at timestamptz not null default now()
 );
 create index if not exists books_user_idx on library.books (user_id);
+-- Who the book is lent to, free text; empty when it is on the shelf. Private: the shared library does not return it.
+alter table library.books add column if not exists lent_to text not null default '';
 
 create table if not exists library.collections (
   id uuid primary key default gen_random_uuid(),

@@ -38,6 +38,7 @@ describe("computeStats: empty library", () => {
       reading: 0,
       borrowed: 0,
       wishlist: 0,
+      lent: 0,
       authors: 0,
       series: 0,
       averageRating: null,
@@ -78,6 +79,15 @@ describe("computeStats: totals", () => {
     });
     // The wishlist's 5 stars would move the mean to 4.67: it is not in the library.
     expect(stats.totals.averageRating).toBe(4.5);
+  });
+
+  it("counts the lent books whatever their status, a blank name being not lent", () => {
+    const stats = computeStats(
+      [book({ lentTo: "Alice" }), book({ status: "reading", lentTo: "Bob" }), book({ lentTo: "  " }), book()],
+      NOW
+    );
+    expect(stats.totals.lent).toBe(2);
+    expect(stats.totals.owned).toBe(3);
   });
 
   it("gives a null average when no book is rated", () => {

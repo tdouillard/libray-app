@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.57.0 - 2026-12-30
+
+### Minor Changes
+
+- Books: a book can be marked as lent, with the name of the person who has it, from its window. A chip on the card and in the list says who has it, and "Returned" clears it.
+- Library and collections: a "Lent" filter keeps the lent books, whatever their status. The statistics count them, and the spreadsheet export and import keep the name.
+
 ## 0.56.0 - 2026-12-28
 
 ### Minor Changes

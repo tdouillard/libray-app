@@ -1,4 +1,10 @@
-import type { BookStatus } from "./types";
+import type { Book, BookStatus } from "./types";
+
+/** True when the book is lent to someone (its `lentTo` names them). */
+export const isLent = (book: Pick<Book, "lentTo">) => Boolean(book.lentTo?.trim());
+
+/** Colours of the "lent" chip and filter: distinct from "borrowed" (amber), which is a book lent to the user. */
+export const LENT_META = { dot: "bg-rose-500", chip: "bg-rose-100 text-rose-700" } as const;
 
 export const STATUS_ORDER: readonly BookStatus[] = ["owned", "reading", "borrowed", "wishlist"];
 

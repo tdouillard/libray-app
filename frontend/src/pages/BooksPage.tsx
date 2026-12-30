@@ -12,7 +12,8 @@ import { useToast } from "../components/Toast";
 import { updateAppSetting, useAppSettings, type ViewMode } from "../appSettings";
 import { getLocale, type MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
-import { useBooksQuery, type StatusFilter } from "../hooks/useBooksQuery";
+import { matchesStatus, useBooksQuery, type StatusFilter } from "../hooks/useBooksQuery";
+import { isLent } from "../bookStatus";
 import { useLibraryData, type DeletedBooks } from "../hooks/useLibraryData";
 import { useMetadataRefresh } from "../hooks/useMetadataRefresh";
 import { matchesBook } from "../services/bookSearch";
@@ -131,15 +132,16 @@ export function BooksPage() {
 
   // Tab counts follow the search + type filters, so they always add up to what the list can show.
   const statusCounts = useMemo(() => {
-    const counts: Record<StatusFilter, number> = { all: scoped.length, owned: 0, reading: 0, borrowed: 0, wishlist: 0 };
+    const counts: Record<StatusFilter, number> = { all: scoped.length, owned: 0, reading: 0, borrowed: 0, wishlist: 0, lent: 0 };
     scoped.forEach((book) => {
       counts[book.status] += 1;
+      if (isLent(book)) counts.lent += 1;
     });
     return counts;
   }, [scoped]);
 
   const filteredBooks = useMemo(
-    () => sortBooks(status === "all" ? scoped : scoped.filter((book) => book.status === status), sort, locale),
+    () => sortBooks(status === "all" ? scoped : scoped.filter((book) => matchesStatus(book, status)), sort, locale),
     [scoped, status, sort, locale]
   );
 

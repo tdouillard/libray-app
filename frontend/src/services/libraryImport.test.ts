@@ -60,6 +60,7 @@ const imported = (b: Book): ImportedBook => ({
   tags: b.tags,
   cover: b.cover,
   rating: b.rating,
+  lentTo: b.lentTo ?? "",
 });
 
 const collections: Collection[] = [{ id: "c1", name: "Favourites", description: "", accent: "indigo", type: "Default", bookIds: [] }];
@@ -84,7 +85,7 @@ describe("round trips", () => {
       rating: 0,
       collectionIds: [],
     }),
-    book({ id: "b3", title: "=2+2 ; formula", isbn: "0261102214", volume: "", status: "wishlist", tags: ["one"] }),
+    book({ id: "b3", lentTo: "Alice", title: "=2+2 ; formula", isbn: "0261102214", volume: "", status: "wishlist", tags: ["one"] }),
   ];
   const expected = [imported(library[0]), imported(library[1]), { ...imported(library[2]), isbn: "9780261102217" }];
 
@@ -174,6 +175,7 @@ describe("French and German spreadsheets", () => {
       tags: ["Conte"],
       cover: "https://covers.example/petit.jpg",
       rating: 4.5,
+      lentTo: "",
     });
     expect(result.books.map((b) => [b.title, b.kind, b.volume, b.status])).toEqual([
       ["Le Petit Prince", "Book", "", "owned"],
@@ -272,7 +274,7 @@ describe("hostile JSON", () => {
     const result = readImport(text, "hostile.json");
     expect(result.books).toHaveLength(2);
     expect(Object.keys(result.books[0]).sort()).toEqual(
-      ["artist", "author", "cover", "description", "editorCollection", "isbn", "kind", "originalTitle", "publisher", "rating", "status", "tags", "title", "volume", "writer", "year"].sort()
+      ["artist", "author", "cover", "description", "editorCollection", "isbn", "kind", "originalTitle", "publisher", "rating", "status", "tags", "title", "volume", "writer", "year", "lentTo"].sort()
     );
     expect(result.books[0]).toMatchObject({ title: "Safe", year: 1999, rating: 4, tags: ["a", "b"], kind: "Book", status: "owned" });
     expect(result.books[1]).toMatchObject({ title: "Wrong types", volume: "6", publisher: "", description: "", isbn: "9780261103344" });

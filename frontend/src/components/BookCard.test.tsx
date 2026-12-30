@@ -87,4 +87,16 @@ describe("BookCard", () => {
     expect(within(card).getByText("Emprunté", { selector: "span.rounded-full" })).toBeTruthy();
     expect(screen.getByText("★ 3,5")).toBeTruthy();
   });
+
+  it("shows who a lent book is with, next to its status", () => {
+    render(<BookCard book={makeBook({ id: "2", status: "reading", lentTo: "Alice" })} />);
+    const card = screen.getByRole("button", { name: "Dune by Frank Herbert" });
+    expect(within(card).getByText("Lent to Alice", { selector: "span.rounded-full" })).toBeTruthy();
+    expect(within(card).getByText("Reading", { selector: "span.rounded-full" })).toBeTruthy();
+  });
+
+  it("shows no lent chip for a blank name", () => {
+    render(<BookCard book={makeBook({ id: "3", lentTo: "  " })} />);
+    expect(screen.queryByText(/Lent to/)).toBeNull();
+  });
 });

@@ -3,6 +3,7 @@
 export const en = {
   "bookList.title": "Books",
   "bookList.byline": "{title} by {author}",
+  "bookList.lentTo": "Lent to {name}",
   "bookList.rating": "★ {value}",
   "bookList.notRated": "Not rated",
   "bookList.coverOf": "Cover of {title}",
@@ -71,6 +72,7 @@ export const en = {
 export const fr: Record<keyof typeof en, string> = {
   "bookList.title": "Livres",
   "bookList.byline": "{title} de {author}",
+  "bookList.lentTo": "Prêté à {name}",
   "bookList.rating": "★ {value}",
   "bookList.notRated": "Non noté",
   "bookList.coverOf": "Couverture de {title}",
@@ -138,6 +140,7 @@ export const fr: Record<keyof typeof en, string> = {
 export const de: Record<keyof typeof en, string> = {
   "bookList.title": "Bücher",
   "bookList.byline": "{title} von {author}",
+  "bookList.lentTo": "Verliehen an {name}",
   "bookList.rating": "★ {value}",
   "bookList.notRated": "Nicht bewertet",
   "bookList.coverOf": "Cover von {title}",

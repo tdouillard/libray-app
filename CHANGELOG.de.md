@@ -6,6 +6,13 @@ Die Versionen vor 0.39.0 wurden nachträglich aus dem Commit-Verlauf nummeriert:
 
 Die Datei CHANGELOG.md (auf Englisch) ist die Quelle; diese Übersetzung folgt ihr.
 
+## 0.57.0 - 2026-12-30
+
+### Minor Changes
+
+- Bücher: Ein Buch lässt sich in seinem Fenster als verliehen markieren, mit dem Namen der Person, die es hat. Ein Etikett auf der Karte und in der Liste zeigt, wer es hat, und „Zurückgegeben“ entfernt es.
+- Bibliothek und Sammlungen: Ein Filter „Verliehen“ zeigt die verliehenen Bücher, egal welchen Status sie haben. Die Statistik zählt sie, und Tabellen-Export und -Import behalten den Namen.
+
 ## 0.56.0 - 2026-12-28
 
 ### Minor Changes

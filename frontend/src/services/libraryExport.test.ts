@@ -58,6 +58,7 @@ describe("spreadsheet export", () => {
       "collections",
       "description",
       "cover",
+      "lentTo",
       "createdAt",
     ]);
     expect(rows).toHaveLength(3);

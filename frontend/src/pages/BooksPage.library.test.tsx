@@ -119,6 +119,19 @@ describe("BooksPage library view", () => {
     expect(screen.getByRole("tab", { name: "Borrowed 0" })).not.toBeNull();
   });
 
+  it("keeps the lent books with the Lent tab, whatever their status, and writes it to the URL", () => {
+    libraryState = {
+      ...libraryState,
+      books: [library[0], { ...library[1], lentTo: "Alice" }, library[2]],
+    };
+    renderPage();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Lent 1" }));
+    expect(screen.getByRole("button", { name: "Berserk by Kentaro Miura" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Dune by Frank Herbert" })).toBeNull();
+    expect(urlOf()).toBe("?status=lent");
+  });
+
   it("filters by status and by type, and can clear the filters", () => {
     renderPage();
 

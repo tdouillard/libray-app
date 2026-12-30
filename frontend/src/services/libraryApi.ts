@@ -19,6 +19,7 @@ interface BookRow {
   tags: string[];
   cover: string;
   rating: number;
+  lent_to?: string;
   created_at?: string;
   collection_books?: { collection_id: string }[];
 }
@@ -51,6 +52,7 @@ const toBook = (r: BookRow): Book => ({
   cover: r.cover,
   rating: Number(r.rating),
   collectionIds: (r.collection_books ?? []).map((l) => l.collection_id),
+  lentTo: r.lent_to ?? "",
   createdAt: r.created_at,
 });
 
@@ -81,6 +83,7 @@ const bookColumns = (b: Partial<Book>) => {
     tags: b.tags,
     cover: b.cover,
     rating: b.rating,
+    lent_to: b.lentTo === undefined ? undefined : b.lentTo.trim(),
   };
   for (const k of Object.keys(row)) if (row[k] === undefined) delete row[k];
   return row;
