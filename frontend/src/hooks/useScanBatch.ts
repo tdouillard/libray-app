@@ -677,18 +677,29 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
    * Gives an entry another book, picked by the user (from a search, or from a barcode): the entry keeps its place, its
    * id, its kind and what was read on its spine; the flags and the metadata of the old book go. A candidate fills the
    * title and the author at once, the ISBN lookup completes the rest, as for chooseCandidate. A candidate is the user
-   * having seen and picked the book, so the entry is validated; a bare ISBN is not, and the entry stays where it is.
-   * The answer of the lookup of the old ISBN is ignored (see pump). Another entry of the batch with this ISBN:
-   * "duplicate", nothing changes.
+   * having seen and picked the book, so the entry is validated. A bare ISBN is not, and an entry of the review list
+   * stays where it is; an entry of the rescan list is one the user had set aside to check, so giving it a book
+   * validates it and it goes to the top of the review list, as with a candidate. The answer of the lookup of the old
+   * ISBN is ignored (see pump). Another entry of the batch with this ISBN: "duplicate", nothing changes.
    */
   const replaceBook = useCallback(
     (id: string, rawIsbn: string, candidate?: Candidate): ReplaceResult => {
       const isbn = normalizeIsbn(rawIsbn);
       if (!isbn) return "invalid";
-      const all = [...stateRef.current.main, ...stateRef.current.rescan];
+      const { rescan } = stateRef.current;
+      const all = [...stateRef.current.main, ...rescan];
       if (!all.some((b) => b.id === id)) return "invalid";
       if (all.some((b) => b.id !== id && b.isbn === isbn)) return "duplicate";
-      patchValidated(id, { ...NO_BOOK, title: undefined, isbn, status: "loading", confirmed: Boolean(candidate), ...(candidate ? known(candidate) : {}) });
+      const fromRescan = rescan.some((b) => b.id === id);
+      // If the lookup of this ISBN fails, the entry goes back to the choose column (see pump), validated or not.
+      patchValidated(id, {
+        ...NO_BOOK,
+        title: undefined,
+        isbn,
+        status: "loading",
+        confirmed: fromRescan || Boolean(candidate),
+        ...(candidate ? known(candidate) : {}),
+      });
       enqueue(id);
       return "replaced";
     },
@@ -745,12 +756,19 @@ export function useScanBatch(library: LibraryEntry[] | string[], userId?: string
     [commit]
   );
 
+  /**
+   * Moves an entry back from the rescan list to the top of the review list. A book the user has checked is validated,
+   * so it goes to the validated column. Only a found book counts: a lookup still pending has nothing to check yet, and a
+   * failed one goes to the choose column, as in pump (canValidate alone would take both).
+   */
   const moveBack = useCallback(
     (id: string) => {
       const { main, rescan } = stateRef.current;
       const entry = rescan.find((b) => b.id === id);
       if (!entry) return;
-      commit({ main: [entry, ...main], rescan: rescan.filter((b) => b.id !== id) });
+      const back: ScannedBook =
+        entry.status === "found" ? { ...entry, confirmed: true, autoSelected: undefined } : entry;
+      commit({ main: [back, ...main], rescan: rescan.filter((b) => b.id !== id) });
     },
     [commit]
   );

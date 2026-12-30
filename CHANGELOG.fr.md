@@ -6,6 +6,12 @@ Les versions antérieures à 0.39.0 ont été numérotées après coup, d’apr�
 
 Le fichier CHANGELOG.md, en anglais, fait foi : cette traduction le suit.
 
+## 0.58.1 - 2026-12-30
+
+### Patch Changes
+
+- Scan par lot : un livre résolu depuis la liste « À rescanner » (un nouvel ISBN, ou un livre choisi dans la recherche) passe dans la colonne « Validés », et non dans « Sélection auto ». Renvoyer un livre trouvé depuis cette liste le valide aussi.
+
 ## 0.56.0 - 2026-12-28
 
 ### Minor Changes
