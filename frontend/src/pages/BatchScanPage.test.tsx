@@ -746,3 +746,66 @@ describe("BatchScanPage (the review columns)", () => {
     expect(screen.getByRole("tab", { name: /Auto-selected/ })).toHaveAttribute("aria-selected", "true");
   });
 });
+
+describe("BatchScanPage (the camera on and off)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mocks.library.books = [];
+    mocks.auth.user = undefined;
+    mocks.scan.onIsbn = undefined;
+    mocks.scan.active = [];
+    mocks.readDevice.mockResolvedValue(undefined);
+    mocks.readAi.mockResolvedValue(undefined);
+    mocks.quick.mockResolvedValue(none);
+    mocks.thorough.mockResolvedValue(none);
+    mocks.lookup.mockResolvedValue({ result: { title: "Goetz" }, trace: [] });
+  });
+
+  it("runs the camera until the user turns it off, and runs it again when turned on", async () => {
+    renderPage();
+    expect(mocks.scan.active.at(-1)).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Turn camera off" }));
+    expect(mocks.scan.active.at(-1)).toBe(false);
+    expect(screen.getByText("Camera off")).toBeInTheDocument();
+    // Restart is of no use with the camera off; typing an ISBN still is.
+    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Type ISBN/ })).toBeEnabled();
+
+    // The placeholder and the overlay button both turn it on.
+    await userEvent.click(screen.getAllByRole("button", { name: "Turn camera on" })[0]);
+    expect(mocks.scan.active.at(-1)).toBe(true);
+    expect(screen.queryByText("Camera off")).toBeNull();
+    expect(screen.getByRole("button", { name: "Restart" })).toBeInTheDocument();
+  });
+
+  it("turns the camera off when shelf photos are taken, and does not turn it on again when they are read", async () => {
+    mocks.readDevice.mockImplementation(async (_photo, events) => {
+      events.onSpines([{ id: "a" }]);
+      events.onRead("a", [{ title: "GOETZ FANE" }]);
+    });
+    mocks.quick.mockResolvedValue(sure);
+    renderPage();
+
+    choosePhoto("shelf.jpg");
+    expect(await screen.findByText("Done: 1 found.")).toBeInTheDocument();
+    expect(mocks.scan.active.at(-1)).toBe(false);
+    expect(screen.getAllByRole("button", { name: "Turn camera on" }).length).toBeGreaterThan(0);
+    expect(screen.getByText("Camera off")).toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Turn camera on" })[0]);
+    expect(mocks.scan.active.at(-1)).toBe(true);
+  });
+
+  it("turns the camera off when photos are picked from the gallery too", () => {
+    mocks.readDevice.mockImplementation(never);
+    renderPage();
+
+    fireEvent.change(screen.getByTestId("shelf-gallery-input"), {
+      target: { files: [new File(["x"], "gallery.jpg", { type: "image/jpeg" })] },
+    });
+    expect(mocks.scan.active.at(-1)).toBe(false);
+    expect(screen.getByText("Camera off")).toBeInTheDocument();
+  });
+});

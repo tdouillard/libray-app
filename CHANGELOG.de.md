@@ -6,6 +6,13 @@ Die Versionen vor 0.39.0 wurden nachträglich aus dem Commit-Verlauf nummeriert:
 
 Die Datei CHANGELOG.md (auf Englisch) ist die Quelle; diese Übersetzung folgt ihr.
 
+## 0.58.0 - 2026-12-30
+
+### Minor Changes
+
+- Stapel-Scan: Die Kamera lässt sich in der Kameraansicht aus- und wieder einschalten, sodass sie nicht läuft, während Sie die Fotos oder die Bücher bearbeiten.
+- Stapel-Scan: Die Kamera wird ausgeschaltet, wenn Regalfotos aufgenommen werden, und bleibt aus, bis Sie sie wieder einschalten.
+
 ## 0.56.0 - 2026-12-28
 
 ### Minor Changes
