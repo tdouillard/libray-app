@@ -6,6 +6,13 @@ Les versions antérieures à 0.39.0 ont été numérotées après coup, d’apr�
 
 Le fichier CHANGELOG.md, en anglais, fait foi : cette traduction le suit.
 
+## 0.58.0 - 2026-12-30
+
+### Minor Changes
+
+- Scan en lot : la caméra peut être éteinte et rallumée depuis la vue de la caméra, pour qu’elle ne tourne pas pendant que vous manipulez les photos ou les livres.
+- Scan en lot : la caméra est éteinte quand des photos d’étagère sont prises, et reste éteinte jusqu’à ce que vous la rallumiez.
+
 ## 0.57.0 - 2026-12-30
 
 ### Minor Changes

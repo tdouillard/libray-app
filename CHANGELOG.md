@@ -6,6 +6,13 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.58.0 - 2026-12-30
+
+### Minor Changes
+
+- Batch scan: the camera can be turned off and on from the camera view, so it is not running while you handle the photos or the books.
+- Batch scan: the camera is turned off when shelf photos are taken, and stays off until you turn it on.
+
 ## 0.57.0 - 2026-12-30
 
 ### Minor Changes

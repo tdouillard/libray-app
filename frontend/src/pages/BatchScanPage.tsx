@@ -83,6 +83,8 @@ export function BatchScanPage() {
   const { t } = useI18n();
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  /** The camera runs only while this is on. The user turns it off to handle the photos or the shelf, and on again to scan. */
+  const [cameraOn, setCameraOn] = useState(true);
   const [kind, setKind] = useState<BookKind>("Book");
   const kindRef = useRef(kind);
   kindRef.current = kind;
@@ -192,7 +194,8 @@ export function BatchScanPage() {
   // Paused until the shelf photos are done: looking for barcodes takes the processor time the reading needs.
   // And while a replace dialog is open: a barcode held up to the camera is for the book it replaces, not a new row.
   // The dialog's own barcode scanner then has the camera to itself.
-  const scanner = useBarcodeScanner({ videoRef, active: !busy && !replaceTarget, continuous: true, onIsbn: handleIsbn });
+  // And while the user has turned the camera off: the stream is released.
+  const scanner = useBarcodeScanner({ videoRef, active: cameraOn && !busy && !replaceTarget, continuous: true, onIsbn: handleIsbn });
 
   const replaceWith = (isbn: string, candidate?: Candidate): ReplaceResult => {
     if (!replacing) return "invalid";
@@ -227,6 +230,8 @@ export function BatchScanPage() {
     input.value = "";
     if (files.length === 0) return;
     setMessage("");
+    // The camera is turned off while the photos are read: it stays off until the user turns it on.
+    setCameraOn(false);
     shelf.enqueue(files, { kind: kindRef.current, useAi: aiOn });
   };
 
@@ -429,18 +434,36 @@ export function BatchScanPage() {
         >
           <div className="relative h-56 overflow-hidden rounded-3xl bg-slate-900 sm:h-64">
             <video ref={videoRef} className="h-full w-full object-cover" playsInline muted autoPlay />
-            <div
-              className={`pointer-events-none absolute inset-x-[8%] top-1/2 h-24 -translate-y-1/2 rounded-xl border-2 transition ${
-                flash ? "border-emerald-400 shadow-[0_0_0_999px_rgba(34,197,94,0.2)]" : "border-white/70"
-              }`}
-            />
-            {scanner.isStarting && <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">{t("scanPage.startingCamera")}</p>}
-            <span className="absolute left-3 top-3 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{t("scanPage.live")}</span>
+            {cameraOn ? (
+              <>
+                <div
+                  className={`pointer-events-none absolute inset-x-[8%] top-1/2 h-24 -translate-y-1/2 rounded-xl border-2 transition ${
+                    flash ? "border-emerald-400 shadow-[0_0_0_999px_rgba(34,197,94,0.2)]" : "border-white/70"
+                  }`}
+                />
+                {scanner.isStarting && <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">{t("scanPage.startingCamera")}</p>}
+                <span className="absolute left-3 top-3 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{t("scanPage.live")}</span>
+              </>
+            ) : (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900 text-white/80">
+                <span aria-hidden="true" className="text-4xl opacity-70">
+                  📷
+                </span>
+                <p className="text-sm">{t("scanPage.cameraIsOff")}</p>
+                <button
+                  type="button"
+                  onClick={() => setCameraOn(true)}
+                  className="whitespace-nowrap rounded-full border border-white/40 bg-white/10 px-4 py-1.5 text-sm text-white"
+                >
+                  {t("scanPage.cameraTurnOn")}
+                </button>
+              </div>
+            )}
             <span className="absolute right-3 top-3 rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-slate-900">
               {t("scanPage.scannedCount", { n: batch.main.length + batch.rescan.length })}
             </span>
             <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-2 sm:p-3">
-              {scanner.torchAvailable ? (
+              {cameraOn && scanner.torchAvailable ? (
                 <button
                   type="button"
                   onClick={() => void scanner.toggleTorch()}
@@ -452,13 +475,15 @@ export function BatchScanPage() {
                 <span />
               )}
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={scanner.restart}
-                  className="whitespace-nowrap rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-xs text-white sm:text-sm"
-                >
-                  {t("scanPage.restart")}
-                </button>
+                {cameraOn && (
+                  <button
+                    type="button"
+                    onClick={scanner.restart}
+                    className="whitespace-nowrap rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-xs text-white sm:text-sm"
+                  >
+                    {t("scanPage.restart")}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowManual((v) => !v)}
@@ -466,6 +491,16 @@ export function BatchScanPage() {
                 >
                   {t("scanPage.typeIsbn")}
                 </button>
+                {/* Off: the placeholder above has the button that turns it back on. */}
+                {cameraOn && (
+                  <button
+                    type="button"
+                    onClick={() => setCameraOn(false)}
+                    className="whitespace-nowrap rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-xs text-white sm:text-sm"
+                  >
+                    {t("scanPage.cameraTurnOff")}
+                  </button>
+                )}
               </div>
             </div>
           </div>
