@@ -49,6 +49,7 @@ export const en = {
   "collections.detail.status.reading": "Reading",
   "collections.detail.status.borrowed": "Borrowed",
   "collections.detail.status.wishlist": "Wishlist",
+  "collections.detail.status.lent": "Lent",
 
   "collections.detail.tracker.title": "Volume tracker",
   "collections.detail.tracker.owned": "{owned} / {total} owned",
@@ -176,6 +177,7 @@ export const fr: Record<keyof typeof en, string> = {
   "collections.detail.status.reading": "En cours",
   "collections.detail.status.borrowed": "Empruntés",
   "collections.detail.status.wishlist": "Envie",
+  "collections.detail.status.lent": "Prêtés",
 
   "collections.detail.tracker.title": "Suivi des tomes",
   "collections.detail.tracker.owned": "{owned} / {total} possédés",
@@ -303,6 +305,7 @@ export const de: Record<keyof typeof en, string> = {
   "collections.detail.status.reading": "Am Lesen",
   "collections.detail.status.borrowed": "Ausgeliehen",
   "collections.detail.status.wishlist": "Wunschliste",
+  "collections.detail.status.lent": "Verliehen",
 
   "collections.detail.tracker.title": "Bandübersicht",
   "collections.detail.tracker.owned": "{owned} / {total} im Besitz",

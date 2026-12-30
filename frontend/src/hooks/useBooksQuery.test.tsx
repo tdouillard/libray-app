@@ -24,10 +24,13 @@ describe("useBooksQuery", () => {
     expect(result.current.query.sort).toBe("year");
     expect(result.current.query.search).toBe("asimov");
 
-    const invalid = setup("/?status=lent&kind=Film&sort=size");
+    const invalid = setup("/?status=sold&kind=Film&sort=size");
     expect(invalid.result.current.query.status).toBe("all");
     expect(invalid.result.current.query.kind).toBe("all");
     expect(invalid.result.current.query.sort).toBe("recent");
+
+    // "lent" is a filter of its own, not a status.
+    expect(setup("/?status=lent").result.current.query.status).toBe("lent");
   });
 
   it("uses the settings' sort when the address has none", () => {

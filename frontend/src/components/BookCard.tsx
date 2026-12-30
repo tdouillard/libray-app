@@ -1,5 +1,5 @@
 import { memo, useId } from "react";
-import { STATUS_META, statusKey } from "../bookStatus";
+import { LENT_META, STATUS_META, isLent, statusKey } from "../bookStatus";
 import { displayTitle } from "../bookTitle";
 import { getLocale } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
@@ -30,6 +30,9 @@ export const BookCard = memo(function BookCard({
   const statusLabel = t(statusKey(book.status));
   const title = displayTitle(book);
   const rated = book.rating > 0;
+  const lentLabel = isLent(book) ? t("bookList.lentTo", { name: book.lentTo?.trim() ?? "" }) : "";
+  const hasChip = book.status !== "owned" || Boolean(lentLabel);
+  const chipCount = (book.status !== "owned" ? 1 : 0) + (lentLabel ? 1 : 0);
 
   return (
     <button
@@ -48,7 +51,11 @@ export const BookCard = memo(function BookCard({
         {/* A generated cover stands in when the book has no picture: the card never looks empty.
             A chip sits at the bottom left, so a non-owned volume's number is lifted above it (the text layer is the cover's
             second child: the highlight comes first). */}
-        <DesignedCover book={book} size="lg" className={book.status !== "owned" ? "[&>div:nth-child(2)]:pb-12" : ""} />
+        <DesignedCover
+          book={book}
+          size="lg"
+          className={chipCount === 2 ? "[&>div:nth-child(2)]:pb-[4.75rem]" : chipCount === 1 ? "[&>div:nth-child(2)]:pb-12" : ""}
+        />
         {/* Hardcover spine: a bright hinge line, then a soft shadow falling onto the cover. */}
         <span
           aria-hidden="true"
@@ -58,11 +65,23 @@ export const BookCard = memo(function BookCard({
         {/* Owned is the default, so only the other statuses get a chip: colour alone must not carry them.
             Bottom left: the generated cover puts its kind and title at the top. The white base keeps the
             tint readable on any cover (dark mode remaps it to a solid surface). */}
-        {book.status !== "owned" && (
-          <span className="absolute bottom-2 left-4 max-w-[calc(100%-1.5rem)] rounded-full bg-white p-0.5 shadow-md ring-1 ring-black/5">
-            <span className={`block truncate rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.chip}`}>
-              {statusLabel}
-            </span>
+        {hasChip && (
+          <span className="absolute bottom-2 left-4 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1">
+            {book.status !== "owned" && (
+              <span className="max-w-full rounded-full bg-white p-0.5 shadow-md ring-1 ring-black/5">
+                <span className={`block truncate rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.chip}`}>
+                  {statusLabel}
+                </span>
+              </span>
+            )}
+            {/* A lent book gets its own chip, whatever its status: who has it is what the user looks for. */}
+            {lentLabel && (
+              <span className="max-w-full rounded-full bg-white p-0.5 shadow-md ring-1 ring-black/5">
+                <span className={`block truncate rounded-full px-2 py-0.5 text-[11px] font-semibold ${LENT_META.chip}`}>
+                  {lentLabel}
+                </span>
+              </span>
+            )}
           </span>
         )}
         {selectionMode && (
@@ -95,7 +114,7 @@ export const BookCard = memo(function BookCard({
         className={`mt-2 block h-[3px] w-7 rounded-full transition-all duration-200 group-hover:w-full group-focus-visible:w-full ${status.dot}`}
       />
       <span id={statusId} className="sr-only">
-        {statusLabel}
+        {lentLabel ? `${statusLabel}, ${lentLabel}` : statusLabel}
       </span>
     </button>
   );

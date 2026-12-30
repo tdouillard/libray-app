@@ -13,6 +13,7 @@ import { BookDetailInfo } from "./BookDetailInfo";
 import { BookDetailText } from "./BookDetailText";
 import type { BookDetailModalProps, Step } from "./BookDetailModal";
 import { BookEditForm } from "./BookEditForm";
+import { BookLentField } from "./BookLentField";
 import { BookRatingRow } from "./BookRatingRow";
 import { BookRefreshResult } from "./BookRefreshResult";
 import { trapTab } from "./bookDetailKeys";
@@ -158,6 +159,8 @@ export function BookDetailDialog({
             )}
 
             <BookRatingRow book={book} onRatingChange={onRatingChange} onStatusChange={onStatusChange} />
+
+            {onEdit && <BookLentField book={book} onChange={(id, lentTo) => onEdit(id, { lentTo })} />}
 
             {!editing && <BookDetailText book={book} onSearch={onSearch} />}
 

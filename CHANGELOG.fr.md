@@ -6,6 +6,13 @@ Les versions antérieures à 0.39.0 ont été numérotées après coup, d’apr�
 
 Le fichier CHANGELOG.md, en anglais, fait foi : cette traduction le suit.
 
+## 0.57.0 - 2026-12-30
+
+### Minor Changes
+
+- Livres : un livre peut être marqué comme prêté, avec le nom de la personne qui l’a, depuis sa fenêtre. Une pastille sur la carte et dans la liste indique qui l’a, et « Rendu » l’efface.
+- Bibliothèque et collections : un filtre « Prêtés » garde les livres prêtés, quel que soit leur statut. Les statistiques les comptent, et l’export et l’import en tableur gardent le nom.
+
 ## 0.56.0 - 2026-12-28
 
 ### Minor Changes

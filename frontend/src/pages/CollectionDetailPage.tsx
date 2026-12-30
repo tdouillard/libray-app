@@ -12,11 +12,13 @@ import { useLibraryData } from "../hooks/useLibraryData";
 import { useSeriesTotals } from "../hooks/useSeriesTotals";
 import type { MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
+import { isLent } from "../bookStatus";
 import { bookVolume } from "../services/autoCollections";
 import { foldText } from "../services/bookSearch";
 import type { Book, BookKind, BookStatus } from "../types";
 
-type StatusFilter = "all" | BookStatus;
+/** "lent" is not a status: it keeps the books lent to someone, whatever their status. */
+type StatusFilter = "all" | BookStatus | "lent";
 type SortKey = "volume" | "title" | "author" | "year" | "rating";
 type Layout = "grid" | "list";
 
@@ -156,7 +158,7 @@ export function CollectionDetailPage() {
     return members
       .filter(
         (book) =>
-          (status === "all" || book.status === status) &&
+          (status === "all" || (status === "lent" ? isLent(book) : book.status === status)) &&
           (!needle || foldText(`${book.title} ${book.author} ${book.volume} ${book.originalTitle}`).includes(needle))
       )
       .sort(compare);
@@ -196,6 +198,7 @@ export function CollectionDetailPage() {
     reading: members.filter((book) => book.status === "reading").length,
     borrowed: members.filter((book) => book.status === "borrowed").length,
     wishlist: members.filter((book) => book.status === "wishlist").length,
+    lent: members.filter(isLent).length,
   };
   const rated = members.filter((book) => book.rating > 0);
   const averageRating = rated.length
@@ -544,7 +547,7 @@ export function CollectionDetailPage() {
             </div>
 
             <div role="group" aria-label={t(key("collections.detail.toolbar.filterLabel"))} className="flex flex-wrap items-center gap-1">
-              {(["all", ...STATUSES] as StatusFilter[]).map((option) => (
+              {(["all", ...STATUSES, "lent"] as StatusFilter[]).map((option) => (
                 <button
                   key={option}
                   type="button"
@@ -728,6 +731,9 @@ function BookCard({ book, accent, selectable, selected, onToggle, removable, onR
         )}
       </p>
       <p className="truncate text-xs text-slate-500">{book.author}</p>
+      {isLent(book) && (
+        <p className="truncate text-xs font-medium text-rose-600">{t("bookList.lentTo", { name: book.lentTo?.trim() ?? "" })}</p>
+      )}
       <div className="mt-1.5 flex items-center justify-between text-xs">
         <span className="flex items-center gap-1.5 text-slate-600">
           <span className={`h-2 w-2 rounded-full ${style.dot}`} />
@@ -775,6 +781,9 @@ function BookRow({ book, accent, selectable, selected, onToggle, removable, onRe
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{book.title}</p>
         <p className="truncate text-sm text-slate-500">{book.author}</p>
+        {isLent(book) && (
+          <p className="truncate text-xs font-medium text-rose-600">{t("bookList.lentTo", { name: book.lentTo?.trim() ?? "" })}</p>
+        )}
       </div>
       <span className="hidden w-16 text-xs font-semibold text-slate-500 sm:block">{volume}</span>
       <span className="hidden w-12 text-sm text-slate-500 md:block">{book.year || ""}</span>

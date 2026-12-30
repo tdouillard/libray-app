@@ -1,4 +1,4 @@
-import { STATUS_META, statusKey } from "../../bookStatus";
+import { LENT_META, STATUS_META, statusKey } from "../../bookStatus";
 import { getLocale } from "../../i18n";
 import { useI18n } from "../../i18n/I18nContext";
 import { BOOK_KINDS } from "../../types";
@@ -33,6 +33,7 @@ export function StatsGrid({ stats }: { stats: LibraryStats }) {
     { key: "reading", label: t(statusKey("reading")), value: formatNumber(totals.reading), dot: STATUS_META.reading.dot, to: "/?status=reading" },
     { key: "borrowed", label: t(statusKey("borrowed")), value: formatNumber(totals.borrowed), dot: STATUS_META.borrowed.dot, to: "/?status=borrowed" },
     { key: "wishlist", label: t(statusKey("wishlist")), value: formatNumber(totals.wishlist), dot: STATUS_META.wishlist.dot, to: "/?status=wishlist" },
+    { key: "lent", label: t("stats.tile.lent"), value: formatNumber(totals.lent), dot: LENT_META.dot, to: "/?status=lent" },
     { key: "authors", label: t("stats.tile.authors"), value: formatNumber(totals.authors) },
     { key: "series", label: t("stats.tile.series"), value: formatNumber(totals.series), to: "/collections" },
     {

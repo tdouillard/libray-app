@@ -20,7 +20,7 @@ function makeProps(overrides: Partial<BooksToolbarProps> = {}): BooksToolbarProp
     onAdd: vi.fn(),
     status: "all",
     onStatusChange: vi.fn(),
-    statusCounts: { all: 5, owned: 2, reading: 1, borrowed: 1, wishlist: 1 },
+    statusCounts: { all: 5, owned: 2, reading: 1, borrowed: 1, wishlist: 1, lent: 1 },
     kind: "all",
     onKindChange: vi.fn(),
     ...overrides,

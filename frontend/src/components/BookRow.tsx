@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { STATUS_META, statusKey } from "../bookStatus";
+import { STATUS_META, isLent, statusKey } from "../bookStatus";
 import { displayTitle } from "../bookTitle";
 import { getLocale } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
@@ -58,6 +58,11 @@ export const BookRow = memo(function BookRow({ book, onSelectBook, selectionMode
       <span className="min-w-0">
         <span className="block truncate font-semibold text-slate-900">{title}</span>
         <span className="block truncate text-sm text-slate-500">{book.author}</span>
+        {isLent(book) && (
+          <span className="block truncate text-xs font-medium text-rose-600">
+            {t("bookList.lentTo", { name: book.lentTo?.trim() ?? "" })}
+          </span>
+        )}
       </span>
 
       <span className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:contents">

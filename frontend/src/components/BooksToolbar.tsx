@@ -1,5 +1,5 @@
 import type { KeyboardEvent, RefObject } from "react";
-import { STATUS_META, STATUS_ORDER, statusKey } from "../bookStatus";
+import { LENT_META, STATUS_META, STATUS_ORDER, statusKey } from "../bookStatus";
 import type { MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nContext";
 import type { SortKey, ViewMode } from "../appSettings";
@@ -206,9 +206,10 @@ export function BooksToolbar(props: BooksToolbarProps) {
       {/* Status tabs scroll sideways in their own row; on a phone the type chips take the next row. */}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-dashed border-slate-200 pt-2.5">
         <div className="flex min-w-0 max-w-full flex-1 basis-full items-center gap-0.5 overflow-x-auto sm:basis-auto" role="tablist" aria-label={t("books.statusLabel")}>
-          {(["all", ...STATUS_ORDER] as const).map((option) => {
+          {(["all", ...STATUS_ORDER, "lent"] as const).map((option) => {
             const active = status === option;
-            const activeTone = option === "all" ? "bg-slate-900 text-white" : STATUS_META[option].chip;
+            const meta = option === "all" ? null : option === "lent" ? LENT_META : STATUS_META[option];
+            const activeTone = meta ? meta.chip : "bg-slate-900 text-white";
             return (
               <button
                 key={option}
@@ -220,9 +221,9 @@ export function BooksToolbar(props: BooksToolbarProps) {
                   active ? `${activeTone} font-bold` : "font-medium text-slate-600 hover:bg-slate-200/70"
                 }`}
               >
-                {option !== "all" && <span aria-hidden="true" className={`h-2 w-2 rounded-full ${STATUS_META[option].dot}`} />}
+                {meta && <span aria-hidden="true" className={`h-2 w-2 rounded-full ${meta.dot}`} />}
                 <span>
-                  {option === "all" ? t("books.statusAll") : t(statusKey(option))}{" "}
+                  {option === "all" ? t("books.statusAll") : option === "lent" ? t("books.statusLent") : t(statusKey(option))}{" "}
                   <span className={active ? "opacity-70" : "text-slate-400"}>{statusCounts[option]}</span>
                 </span>
               </button>

@@ -23,6 +23,7 @@ export const EXPORT_COLUMNS = [
   "collections",
   "description",
   "cover",
+  "lentTo",
   "createdAt",
 ] as const;
 
@@ -60,6 +61,7 @@ export function booksToRows(books: readonly Book[], collections: readonly Collec
       bookCollections.join("; "),
       book.description,
       book.cover,
+      book.lentTo ?? "",
       book.createdAt ?? "",
     ]);
   }

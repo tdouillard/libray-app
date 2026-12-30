@@ -103,6 +103,7 @@ const COLUMN_NAMES = {
   tags: ["tags", "genre", "genres", "etiquettes", "schlagworte", "bookshelves"],
   description: ["description", "resume", "synopsis", "beschreibung", "summary"],
   cover: ["cover", "couverture", "coverurl", "image", "bild", "imageurl"],
+  lentTo: ["lentto", "pretea", "prete", "verliehenan", "verliehen"],
 } as const;
 
 type CsvKey = keyof typeof COLUMN_NAMES;
@@ -207,6 +208,8 @@ export function checkBook(values: Partial<Record<ImportKey, unknown>>, line: num
     tags: tagsOf(values.tags, line, problems),
     description: textOf(values.description, LIMITS.description, line, problems),
     cover: coverOf(values.cover, line, problems),
+    // Always a string, even empty: books written together must all have the same fields.
+    lentTo: textOf(values.lentTo, LIMITS.name, line, problems),
   };
   return { book, problems };
 }
@@ -252,6 +255,7 @@ function valuesOf(cells: string[], columns: Columns): Partial<Record<ImportKey, 
     tags: columns.tags.map((index) => cells[index] ?? "").filter(Boolean).join(";"),
     description: firstValue(cells, columns.description),
     cover: firstValue(cells, columns.cover),
+    lentTo: firstValue(cells, columns.lentTo),
   };
 }
 

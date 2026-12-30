@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { SORT_KEYS, type SortKey } from "../appSettings";
-import { STATUS_ORDER } from "../bookStatus";
-import { BOOK_KINDS, type BookKind, type BookStatus } from "../types";
+import { STATUS_ORDER, isLent } from "../bookStatus";
+import { BOOK_KINDS, type Book, type BookKind, type BookStatus } from "../types";
 
 /* The books page keeps its filters in the URL (?q, status, kind, sort, book): a link or a reload shows the same list,
    and the phone's Back button walks back through the book windows. */
 
-export type StatusFilter = "all" | BookStatus;
+/** "lent" is not a status: it keeps the books lent to someone, whatever their status. */
+export type StatusFilter = "all" | BookStatus | "lent";
+
+/** Whether a book passes the status filter. */
+export function matchesStatus(book: Book, filter: StatusFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "lent") return isLent(book);
+  return book.status === filter;
+}
 export type KindFilter = "all" | BookKind;
 
 /* Typing is written to the URL after this pause, not on every key. */
@@ -22,6 +30,7 @@ function isWindowState(state: unknown): boolean {
 
 // Unknown or misspelt values are ignored: the default applies.
 function parseStatus(value: string | null): StatusFilter {
+  if (value === "lent") return "lent";
   return value !== null && (STATUS_ORDER as readonly string[]).includes(value) ? (value as BookStatus) : "all";
 }
 
