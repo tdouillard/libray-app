@@ -6,6 +6,12 @@ Die Versionen vor 0.39.0 wurden nachträglich aus dem Commit-Verlauf nummeriert:
 
 Die Datei CHANGELOG.md (auf Englisch) ist die Quelle; diese Übersetzung folgt ihr.
 
+## 0.58.1 - 2026-12-30
+
+### Patch Changes
+
+- Stapel-Scan: Ein Buch, das Sie aus der Liste „Erneut scannen“ auflösen (eine neue ISBN oder ein Buch aus der Suche), landet in der Spalte „Bestätigt“ und nicht in „Automatisch gewählt“. Ein gefundenes Buch aus dieser Liste zurückzuholen bestätigt es ebenfalls.
+
 ## 0.58.0 - 2026-12-30
 
 ### Minor Changes

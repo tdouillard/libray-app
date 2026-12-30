@@ -6,6 +6,12 @@ in `package.json` and `frontend/package.json`; the app shows it at the bottom of
 
 Versions before 0.39.0 were numbered afterwards from the commit history: the app said 0.1.0 until then.
 
+## 0.58.1 - 2026-12-30
+
+### Patch Changes
+
+- Batch scan: a book you resolve from the rescan list (a new ISBN, or a book picked in the search) goes to the validated column, not to auto-selected. Moving a found book back from the rescan list validates it too.
+
 ## 0.58.0 - 2026-12-30
 
 ### Minor Changes

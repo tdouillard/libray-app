@@ -292,7 +292,9 @@ describe("useScanBatch: the pictures in the store", () => {
       result.current.replaceBook(strike.id, ISBN_A);
     });
     await settle();
-    expect(result.current.rescan.find((b) => b.id === strike.id)).toMatchObject({ isbn: ISBN_A, photo: PHOTO });
+    // A bare ISBN given to a rescan entry validates it: it moves to the top of the review list, the photo kept.
+    expect(result.current.rescan.find((b) => b.id === strike.id)).toBeUndefined();
+    expect(result.current.main[0]).toMatchObject({ id: strike.id, isbn: ISBN_A, photo: PHOTO, confirmed: true });
   });
 
   it("drops the unread entries of a photo, before it is read again", async () => {

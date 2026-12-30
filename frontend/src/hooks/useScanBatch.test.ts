@@ -705,7 +705,25 @@ describe("useScanBatch: replacing the book of an entry", () => {
     expect(result.current.main[0].cover).toBeUndefined();
   });
 
-  it("works on the rescan list too", async () => {
+  it("works on the rescan list too, and the book given by a bare ISBN is validated at the top of the review list", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.addDetected(spine, "BD", { confidence: "likely", candidates: [pick(ISBN_A, "Goetz")] });
+    });
+    await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", autoSelected: true }));
+    act(() => result.current.moveToRescan(result.current.main[0].id));
+    const id = result.current.rescan[0].id;
+    act(() => {
+      expect(result.current.replaceBook(id, ISBN_B)).toBe("replaced");
+    });
+    expect(result.current.rescan).toHaveLength(0);
+    expect(result.current.main[0]).toMatchObject({ id, isbn: ISBN_B, status: "loading", confirmed: true, autoSelected: undefined });
+    expect(groupOf(result.current.main[0])).toBe("validated");
+    await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", title: `Book ${ISBN_B}` }));
+    expect(groupOf(result.current.main[0])).toBe("validated");
+  });
+
+  it("validates a rescan entry given a bare ISBN, and it is not validated when its lookup then fails", async () => {
     const { result } = renderHook(() => useScanBatch([]));
     act(() => {
       result.current.add(ISBN_A, "Book");
@@ -713,12 +731,13 @@ describe("useScanBatch: replacing the book of an entry", () => {
     await waitFor(() => expect(result.current.main[0].status).toBe("found"));
     act(() => result.current.moveToRescan(result.current.main[0].id));
     const id = result.current.rescan[0].id;
+    lookupMock.mockResolvedValueOnce({ result: null, trace: [{ name: "Open Library", status: "not-found" }] });
     act(() => {
       expect(result.current.replaceBook(id, ISBN_B)).toBe("replaced");
     });
-    expect(result.current.main).toHaveLength(0);
-    expect(result.current.rescan[0]).toMatchObject({ id, isbn: ISBN_B, status: "loading" });
-    await waitFor(() => expect(result.current.rescan[0]).toMatchObject({ status: "found", title: `Book ${ISBN_B}` }));
+    expect(result.current.main[0]).toMatchObject({ id, isbn: ISBN_B, confirmed: true });
+    await waitFor(() => expect(result.current.main[0]).toMatchObject({ id, status: "notFound", confirmed: false }));
+    expect(groupOf(result.current.main[0])).toBe("choose");
   });
 
   it("validates an entry given a book by the user's candidate, and moves it from the rescan list to the top of the review list", async () => {
@@ -744,7 +763,7 @@ describe("useScanBatch: replacing the book of an entry", () => {
     expect(groupOf(result.current.main[0])).toBe("validated");
   });
 
-  it("keeps an entry given a bare ISBN where it is, not validated", async () => {
+  it("keeps an entry of the review list given a bare ISBN where it is, not validated", async () => {
     const { result } = renderHook(() => useScanBatch([]));
     act(() => {
       result.current.add(ISBN_A, "Book");
@@ -756,17 +775,22 @@ describe("useScanBatch: replacing the book of an entry", () => {
       expect(result.current.replaceBook(inMain, ISBN_C)).toBe("replaced");
     });
     expect(result.current.main[0]).toMatchObject({ id: inMain, isbn: ISBN_C, confirmed: false });
+    expect(groupOf(result.current.main[0])).toBe("auto");
+  });
 
+  it("validates a rescan entry given a candidate, and keeps the other rescan entries where they are", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
     act(() => {
       result.current.addDetected(spine, "BD", null);
+      result.current.addDetected({ title: "QUI EST RENARD BLEU" }, "BD", null);
     });
-    const inRescan = result.current.rescan[0].id;
+    const [first, second] = result.current.rescan.map((b) => b.id);
     act(() => {
-      expect(result.current.replaceBook(inRescan, ISBN_B)).toBe("replaced");
+      expect(result.current.replaceBook(first, ISBN_B, pick(ISBN_B, "Le Monde"))).toBe("replaced");
     });
-    expect(result.current.rescan.map((b) => b.id)).toEqual([inRescan]);
-    expect(result.current.main.map((b) => b.id)).toEqual([inMain]);
-    expect(result.current.rescan[0]).toMatchObject({ isbn: ISBN_B, confirmed: false });
+    expect(result.current.main[0]).toMatchObject({ id: first, isbn: ISBN_B, confirmed: true });
+    expect(result.current.rescan.map((b) => b.id)).toEqual([second]);
+    expect(result.current.rescan[0]).toMatchObject({ id: second, confirmed: false });
   });
 });
 
@@ -927,5 +951,46 @@ describe("useScanBatch: review columns and validation", () => {
     act(() => void result.current.relookup("1"));
     expect(result.current.main[0]).toMatchObject({ status: "loading", title: "GOETZ", confirmed: false });
     expect(findMock).toHaveBeenCalledWith({ title: "GOETZ" });
+  });
+
+  it("moves back a found entry from the rescan list validated, its auto-selected badge gone", async () => {
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.addDetected(spine, "BD", { confidence: "likely", candidates: [candidate(ISBN_A)] });
+    });
+    await waitFor(() => expect(result.current.main[0]).toMatchObject({ status: "found", autoSelected: true }));
+    const id = result.current.main[0].id;
+    act(() => result.current.moveToRescan(id));
+    act(() => result.current.moveBack(id));
+    expect(result.current.rescan).toHaveLength(0);
+    expect(result.current.main[0]).toMatchObject({ id, confirmed: true, autoSelected: undefined });
+    expect(groupOf(result.current.main[0])).toBe("validated");
+  });
+
+  it("moves back a not found entry from the rescan list to the choose column, not validated", async () => {
+    lookupMock.mockResolvedValue({ result: null, trace: [{ name: "Open Library", status: "not-found" }] });
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    await waitFor(() => expect(result.current.main[0].status).toBe("notFound"));
+    const id = result.current.main[0].id;
+    act(() => result.current.moveToRescan(id));
+    act(() => result.current.moveBack(id));
+    expect(result.current.main[0]).toMatchObject({ id, status: "notFound", confirmed: false });
+    expect(groupOf(result.current.main[0])).toBe("choose");
+  });
+
+  it("moves back an entry whose lookup is still pending to the auto-selected column, not validated", () => {
+    lookupMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useScanBatch([]));
+    act(() => {
+      result.current.add(ISBN_A, "Book");
+    });
+    const id = result.current.main[0].id;
+    act(() => result.current.moveToRescan(id));
+    act(() => result.current.moveBack(id));
+    expect(result.current.main[0]).toMatchObject({ id, status: "loading", confirmed: false });
+    expect(groupOf(result.current.main[0])).toBe("auto");
   });
 });
